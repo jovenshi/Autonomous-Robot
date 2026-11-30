@@ -1,7 +1,7 @@
 # 012: One motion choice per update
 
 - **Date:** 2026-11-30
-- **Status:** decided (open: which PS5 button sends STOP)
+- **Status:** decided (the STOP button: 016)
 
 ## Decision
 
@@ -24,6 +24,5 @@ Today a STOP in IDLE is ignored, so it can't stop hand driving.
 
 - `behavior/state_machine.step` / `_recovering`, `control/command.drive_for_state`,
   `main.control_step`, `control/manual.py`.
-- PS5 mapping (`PS5_BUTTONS`): Cross is START_STOP today, so START and STOP
-  share one button.
+- PS5 mapping: STOP moves to its own button, R1 (016).
 - BUILD_STATUS rows 8 and 9; DESIGN.md, "Turn service": motor-authority table.

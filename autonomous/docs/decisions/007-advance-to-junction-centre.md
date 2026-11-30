@@ -11,8 +11,9 @@
 - A new **time** cap, `TURN_ADVANCE_MAX_S` (proposed name), bounds the advance.
   `ADVANCE_AFTER_LINE_S` is not reused: it was measured from the crossing line
   passing `STOP_LINE_Y_FRAC`, a cue removed in Quiz 3.
-- Start value 4.0 s, marked START VALUE (not measured), from 0.65 m at
-  `APPROACH_SPEED` with a margin (Why).
+- Start value 4.0 s, marked as a start value, not measured. Its comment in
+  `config.py` says it comes from 0.65 m at the slower 0.235 m/s plus a margin,
+  so it is easy to retune.
 - If the cap runs out before s reaches 0: SAFE_STOP "advance did not reach the
   junction centre", as for the turn timeout (010).
 

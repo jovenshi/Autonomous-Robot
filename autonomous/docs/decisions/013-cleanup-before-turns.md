@@ -1,7 +1,7 @@
 # 013: Dead code and duplicates removed in their own PR first
 
 - **Date:** 2026-11-30
-- **Status:** decided (open: getting quiz3's later commits into main first)
+- **Status:** decided (branch order: 015)
 
 ## Decision
 
@@ -19,8 +19,9 @@
   crossing line, 002), `SIDE_CAM_X_M`, `pause_point_ready`, `JUNCTION_CORNER_M`.
 - New test: existing loop logs and recordings still load after the removals
   (replay, `steer_report` latency).
-- The branch starts from `main` after PR #6 is merged, so the PR holds only the
-  cleanup; `turn-and-side-cam` is then rebased onto it.
+- The branch starts from `main` once PR #6 and the `quiz3` follow-up PR (015)
+  are merged, so the PR holds only the cleanup; `turn-and-side-cam` is then
+  rebased onto it.
 
 ## Why
 

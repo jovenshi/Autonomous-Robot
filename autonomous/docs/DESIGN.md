@@ -111,7 +111,8 @@ dead worker only raises `VISION_STALE`.
 - Vectorised OpenCV and NumPy only; no per-pixel Python loops.
 - Newest value wins; nothing queues.
 - USB: one-frame buffer, continuous reads, opened by `/dev/v4l/by-id/…`.
-- Front exposure locked after warm-up (`EXPOSURE_MODE`).
+- Front exposure off auto (`EXPOSURE_MODE`): locked after warm-up, or managed
+  in small steps on plain road; which one is settled under daylight (P2b).
 
 ## Sensor errors and how the design handles them
 
@@ -119,10 +120,12 @@ dead worker only raises `VISION_STALE`.
 still (IDLE, STOP_HOLD) and subtracted; `road_yaw` re-anchored on straights; a
 turn uses the IMU for a few seconds only.
 
-**Lighting, layer by layer:** exposure off auto on the front camera; hue,
-saturation and ratio tests; the road threshold recomputed every frame; the
-white threshold relative to the frame; colours tuned on recordings made under
-the course lighting (`tools/tune_colors.py`).
+**Lighting, layer by layer:** the course has room lights and daylight from
+windows, which changes during a run (decision 021). Exposure is off auto on the
+front camera ('locked' or 'managed', compared under changing daylight in plan
+step P2b); hue, saturation and ratio tests; the road threshold recomputed every
+frame; the white threshold relative to the frame; colours tuned and tested on
+recordings made in both room light and daylight (`tools/tune_colors.py`).
 
 | Sensor | What goes wrong | How the design handles it | Warning |
 | --- | --- | --- | --- |
@@ -332,8 +335,8 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
 | `turn_steer(yaw, target, cfg)` | P on yaw error, clamped to ±1, at least `TURN_MIN_STEER` |
-| `turn_done(...)` | Baseline: within `TURN_TOL_DEG` (settling rule: proposed below). Assist (a) adds the front-camera handoff |
-| `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line (see open questions) |
+| `turn_done(...)` | Baseline: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row. Assist (a) adds the front-camera handoff |
+| `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line. Kept but not used: an IMU lost mid-turn is a SAFE_STOP (decision 019) until this is tested like an assist |
 | `hold_steer(yaw, target, cfg)` | Gentle P (`HOLD_KP`) to hold `road_yaw` |
 | `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
 | `drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw)` | The one motion selector: one `DriveCmd` per loop for the state (see Turn service, Motor authority) |
@@ -487,16 +490,26 @@ it supplies a motion recommendation and a status.
 
 The location service supplies it: the sign is voted from READ_SIGN on; DECIDE
 runs when `pause_point_ready` first holds (the PAUSE zone, s = −0.65); the
-advance ends at s ≥ 0, the junction centre at the rear axle (decision 007).
+advance ends at s ≥ `TURN_PIVOT_S_M` (s = 0 is the junction centre at the rear
+axle, decision 007; the offset corrects the estimate's error there, decision 018).
 
 ### Phases (baseline)
 
-1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥ 0.
-   Capped by `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower
-   measured 0.235 m/s plus a margin).
+0. **Entry:** if `road_yaw` was never anchored this run, SAFE_STOP "no road
+   direction". An old anchor is fine: `ROAD_YAW_STALE_S` (5 s) only raises the
+   ROAD_YAW_STALE warning and never makes `road_yaw` invalid, so a PAUSE hold
+   (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
+   while stopped.
+1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
+   `TURN_PIVOT_S_M` **(proposed, start value 0)**. s reads 2-6 cm short at the
+   true centre (Location service, Accuracy), so s ≥ 0 pivots 2-6 cm past it;
+   the course trials tune the offset against a tape (decision 018). Capped by
+   `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
+   0.235 m/s plus a margin), counted from TURN entry.
 2. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
-   `turn_done`: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row
-   **(proposed)**. `TURN_TIMEOUT_S` bounds it.
+   `turn_done`: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` (3, start value)
+   loops in a row. `TURN_TIMEOUT_S` counts from the start of the pivot only
+   (decision 017).
 3. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
 
 ### Motor authority
@@ -526,14 +539,14 @@ REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with
 
 | Situation | Handling | SAFE_STOP reason |
 | --- | --- | --- |
-| Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data | "IMU data stale" (exists); "IMU invalid" **(proposed)** for missing or `valid = False` |
+| Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data. `vision_turn_steer` is not used (decision 019) | "IMU data stale" (exists); "IMU invalid" for missing or `valid = False` |
 | Heading data unusable in REACQUIRE | Handoff refused while it lasts; the REACQUIRE timeout ends it | "lane not reacquired" |
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
-| Advance never reaches the centre | `TURN_ADVANCE_MAX_S` | "advance did not reach the junction centre" |
-| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S` | "turn timeout" |
-| Junction pass lost during the advance | Stop **(proposed)** | "junction position lost" **(proposed)** |
-| No `road_yaw` at TURN entry | Stop **(proposed)** | "no road direction" **(proposed)** |
+| Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
+| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S`, from the start of the pivot only | "turn timeout" |
+| Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
+| `road_yaw` never anchored this run, at TURN entry | Stop (an old anchor is fine: see Phases) | "no road direction" |
 | STOP command | Cancel the turn → IDLE | — |
 
 ### Other sign actions under the same contract
@@ -550,7 +563,7 @@ REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with
 | --- | --- | --- |
 | Baseline | IMU advance to s = 0, IMU pivot, handoff rule, failures | — |
 | Assist (a): front-camera handoff | `turn_done` may finish within `TURN_HANDOFF_DEG` once the front lane has conf ≥ `TURN_HANDOFF_CONF` | `TURN_FRONT_ASSIST_ENABLED` **(proposed)** |
-| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches 0 (within `SIDE_AXLE_LINE_TOL_M` **(proposed)**); s ≥ 0 stays the fallback | `TURN_SIDE_ASSIST_ENABLED` **(proposed)** |
+| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches 0 (within `SIDE_AXLE_LINE_TOL_M` **(proposed)**); s ≥ `TURN_PIVOT_S_M` stays the fallback | `TURN_SIDE_ASSIST_ENABLED` **(proposed)** |
 
 Each assist is turned on only when the trials show the baseline needs it.
 
@@ -559,8 +572,14 @@ Each assist is turned on only when the trials show the baseline needs it.
 | Course trial | Evidence | Where it runs |
 | --- | --- | --- |
 | Repeated left and right turns | Correct lane, usable finish (lateral and heading at the handoff, from the loop log), continuation to the next junction | Unit tests with scripted IMU, lane and location sequences check the logic; the evidence itself needs the course (loop log plus a recording per run) |
+| Pivot position | Where the rear axle really stops before the pivot, against a tape, left and right; sets `TURN_PIVOT_S_M` | Course |
 | Different approach positions and headings | The recovery range and its limits: start offsets of 0, ±3, ±6 cm and ±5°, ±10° | Scripted tests for the target and handoff logic; the range itself on the course |
 | Missing or ambiguous observations | The expected fault, never a false completion: IMU missing / stale, front camera covered after the pivot, wrong branch, location lost | Scripted tests for each fault; on the stand (wheels off the ground) for IMU and camera dropouts |
+
+Every course run starts on a straight far enough before the first junction for
+the lane to lock and `road_yaw` to anchor (the DIAGNOSTIC view shows it) before
+the sign is read; a run that never anchors ends its first turn in "no road
+direction". Trials run in room light and in daylight.
 
 Replay (`tools/replay.py`) runs perception and lane control but not behaviour, so
 turn evidence comes from scripted tests and course runs. Each course trial is
@@ -577,8 +596,9 @@ step.
 | | Step | Files | Done when |
 | --- | --- | --- | --- |
 | P1 | Cleanup: dead code and duplicates (decisions 013, 015) | approved list | Tests pass; old loop logs and recordings still load (replay, `steer_report` latency) |
-| P2 | Adaptive road cut back (decision 014) | `config.py`, `tools/tune_colors.py`, `perception/color.py` | Lane, flare and seam tests pass with a real clamp gap on the test-room recordings and `test/data/seam/`; 146 removed |
-| P3 | STOP on R1, Cross START only, space bar = START; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
+| P2 | Adaptive road cut back (decisions 014, 021) | `config.py`, `tools/tune_colors.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light and daylight recordings, and `test/data/seam/`; 146 removed |
+| P2b | Exposure mode under changing daylight (decision 021) | `config.EXPOSURE_MODE`, `hal/exposure.py` (no change expected) | 'locked' and 'managed' compared on back-to-back runs as the daylight changes (frame brightness, exposure and gain from the run recordings, lane conf from the loop log); the winner set in `config.py` |
+| P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
 | P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off |
 
 **Turn steps:**
@@ -587,9 +607,9 @@ step.
    - Files: `behavior/state_machine.py` (`step` passes the location in DRIVE;
      `_on_approach` → DECIDE on `pause_point_ready`; `_on_decide`;
      `_on_stop_hold`; `_handler`), `control/command.py`.
-   - Types/config: none new. DECIDE resolves in the same step (no stopped
-     loop) **(proposed)**. LEFT and RIGHT go to SAFE_STOP "turn not built" until
-     step 2.
+   - Types/config: none new. DECIDE resolves in the same step, so there is no
+     stopped loop between APPROACH and TURN or CROSS (decision 020). LEFT and
+     RIGHT go to SAFE_STOP "turn not built" until step 2.
    - Tests: DRIVE with scripted locations: STRAIGHT → CROSS, PAUSE →
      STOP_HOLD for `STOP_HOLD_S` → CROSS, NONE → `DEFAULT_ACTION`; the quiz is
      unchanged.
@@ -599,15 +619,20 @@ step.
    - Files: `behavior/state_machine.py` (`_enter(TURN)` sets direction,
      `yaw_target_deg`, phase; `_on_turn`), `control/command.py` (TURN branch),
      `control/turn_controller.py` (`turn_done` settling).
-   - Config: `TURN_ADVANCE_MAX_S` = 4.0 (start value), `TURN_SETTLE_FRAMES`
-     **(proposed)**; `ADVANCE_AFTER_LINE_S` removed.
-   - Tests: left and right with scripted IMU yaw: advance until s ≥ 0, pivot to
-     `road_yaw` ± 90°, `after_turn`, REACQUIRE; each phase's `DriveCmd`.
+   - Config: `TURN_ADVANCE_MAX_S` = 4.0, `TURN_SETTLE_FRAMES` = 3 (start
+     values), `TURN_PIVOT_S_M` = 0.0 **(proposed, start value)**;
+     `ADVANCE_AFTER_LINE_S` removed.
+   - Tests: left and right with scripted IMU yaw: advance until s ≥
+     `TURN_PIVOT_S_M`, pivot to `road_yaw` ± 90° and settle, `after_turn`,
+     REACQUIRE; each phase's `DriveCmd`.
    - Done when: tests pass; on the stand the robot pivots ±90° by the IMU; one
-     left and one right on the course with loop logs.
+     left and one right on the course with loop logs, the axle's stop measured
+     against a tape.
 3. **Fault outcomes and timeouts.**
    - Files: `behavior/state_machine.py` (`_check_safety`, `_on_turn`).
-   - Config: `TURN_TIMEOUT_S` used; reasons per the failure table.
+   - Config: `TURN_TIMEOUT_S` used, counted from the pivot start; reasons per
+     the failure table ("IMU invalid", "no road direction", "junction position
+     lost", "turn timeout", "advance did not reach the junction centre").
    - Tests: one per row of the failure table; no false completion.
    - Done when: every failure row has a passing test (BUILD_STATUS row 4
      closed).
@@ -640,7 +665,8 @@ step.
    - Files: `behavior/state_machine._on_turn`.
    - Config: `TURN_SIDE_ASSIST_ENABLED` = False, `SIDE_AXLE_LINE_TOL_M`
      **(proposed)**.
-   - Tests: off = baseline; on = pivot starts on the side line; no line → s ≥ 0.
+   - Tests: off = baseline; on = pivot starts on the side line; no line → s ≥
+     `TURN_PIVOT_S_M`.
    - Done when: course trials compare the pivot position with the baseline's
      2-6 cm.
 
@@ -656,7 +682,7 @@ number, with a QUIZ section).
 | Control | PS5 | Display keyboard | Terminal (main.py) |
 | --- | --- | --- | --- |
 | START (IDLE, SAFE_STOP) | Cross **(planned: START only)** | Space **(planned: START only)** | Enter |
-| STOP (any state) | R1 **(planned)** | — (STOP button on screen) | `s` + Enter |
+| STOP (any state) | R1 **(planned)** | `s` **(planned)**; STOP button on screen | `s` + Enter |
 | RECORD and START; again: STOP | D-pad Up | `r` | `r` + Enter |
 | Mode: Drive / Intersection / Signs (IDLE only) | Circle / Triangle / Square | 1 / 2 / 3 | 1 / 2 / 3 + Enter |
 | Next view | Options | `v` | — |
@@ -749,7 +775,7 @@ or the course; start values are marked; `None` means not measured.
 | Variable | Value | Used by |
 | --- | --- | --- |
 | `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "STRAIGHT", 3.0 s | modes, DECIDE, STOP_HOLD |
-| `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.2, 0.3, 0.3, 0.3 | `target_speed` |
+| `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.2, 0.3, 0.3, 0.3 (cruise below approach: no reason recorded, BUILD_STATUS row 40) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
 | `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |
@@ -762,11 +788,12 @@ or the course; start values are marked; `None` means not measured.
 | Variable | Value | Used by |
 | --- | --- | --- |
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
-| `TURN_ADVANCE_MAX_S` **(planned)** | 4.0 s (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
+| `TURN_ADVANCE_MAX_S` **(planned)** | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
-| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` **(proposed)** | 3°, — | `turn_done` |
+| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` **(planned)** | 3°, 3 loops (start value) | `turn_done` |
+| `TURN_PIVOT_S_M` **(proposed)** | 0.0 m (start value; tune from the course trials) | advance end |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
-| `TURN_TIMEOUT_S` | 4.0 s | TURN |
+| `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
 | `TURN_FRONT_ASSIST_ENABLED`, `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_GROUND_H` **(proposed)** | False, False, —, None | assists |
@@ -844,7 +871,8 @@ tool returns.
 
 **Order of testing on the robot**
 
-1. Record the course under the real lighting; tune colours on the recordings.
+1. Record the course in room light and in daylight; tune colours on the
+   recordings; compare exposure modes under changing daylight (P2b).
 2. Front camera: board session (`calib_ui`), then the camera check before every
    session.
 3. Signs: collect, sort, train, check held-out accuracy.
@@ -932,25 +960,11 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 
 - [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
   sign (decision 004). Today: `DEFAULT_ACTION`.
-- [ ] **Turn settling rule:** within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES`
-  loops (proposed), or within the tolerance once?
-- [ ] **IMU lost mid-turn:** SAFE_STOP "IMU invalid" (proposed), or finish with
-  `vision_turn_steer` as a fallback (needs testing like an assist)?
-- [ ] **No `road_yaw` at TURN entry** (no straight since the run started):
-  SAFE_STOP "no road direction" (proposed), or target IMU yaw at entry ± 90°?
-- [ ] **Junction pass lost during the advance:** SAFE_STOP "junction position
-  lost" (proposed)?
-- [ ] **DECIDE in the same step** (no stopped loop between APPROACH and TURN or
-  CROSS): proposed.
 - [ ] **Side camera (Phase 3):** where the frame is rotated, the skirt region,
   `SIDE_BOX`; `SIDE_EDGES_M`, `SIDE_FIX_GATE_M`, `SIDE_CAM_X_M` to measure.
   Whether the right drive wheel shows at the rear edge of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.
-- [ ] **Display keyboard STOP key:** the screen has a STOP button; should a key
-  (e.g. `s`, as in the terminal) send STOP too?
-- [ ] **Lighting:** room lights only, or daylight too? Decides `EXPOSURE_MODE`
-  and how wide the road clamp must be (P2).
 - [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if
   a front piece is added (the zones are taped at the rear axle, so they don't
   move).

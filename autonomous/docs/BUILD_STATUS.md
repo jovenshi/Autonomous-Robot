@@ -1,8 +1,8 @@
 # Build status: design vs code (nonconformity log)
 
 Taken **2026-11-30** at commit **`a9c1adf`** (branch `turn-and-side-cam`).
-Checked against `docs/DESIGN.md` plus the approved departures in
-`docs/quiz3_plan.md`, and against the coding rules (functions under 100 lines,
+Checked against the Oct 9 `docs/DESIGN.md` plus the approved departures in
+`docs/quiz3_plan.md` (both since folded into the rewritten DESIGN.md), and against the coding rules (functions under 100 lines,
 no duplicate helpers or variables, colour tests only in `perception/color.py`,
 architecture preserved, tested before merging, nothing guessed). This file
 lists only where the two differ; anything not listed matches.
@@ -16,7 +16,7 @@ lists only where the two differ; anything not listed matches.
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
-- **Counts:** 4 bugs, 3 not built, 9 rule breaches, 9 naming, 14 dead code.
+- **Counts:** 4 bugs, 3 not built, 9 rule breaches, 10 naming, 14 dead code.
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** side fixes are on with old-mount values (row 1); the road
   brightness cut no longer adapts (row 2); DECIDE / STOP_HOLD / TURN raise, and
@@ -59,7 +59,7 @@ nothing reaches it, or it only served a dropped design item.
 | 20 | `main.py:19`, `tools/replay.py:16`, `test/test_*.py` (7 docstrings) | Docstrings | "Run from the robot/ folder ... pytest tests": the folder is `autonomous/`, the tests `test/` | naming | Fix the text |
 | 21 | `config.py:372` | Comment | `SABER_BAUD` "must match the DIP switches": the 2x12's baud is set by command 15, not DIP switches | naming | Fix the comment |
 | 22 | `config.py:335-336` | `MEASURED` means measured | `ADVANCE_AFTER_OPENING_S` (0.4) and `ADVANCE_AFTER_LINE_S` (0.8) say "MEASURED on the course" but are the design's start values, and nothing uses them yet | naming | `ADVANCE_AFTER_LINE_S`: mark as a start value to measure (turn plan step 2). `ADVANCE_AFTER_OPENING_S`: see row 30 |
-| 23 | 16 references in 14 files (`main.py`, `config.py`, `perception/*.py`, `behavior/state_machine.py`, `estimation/location.py`, 7 tests) | Docs the code points to | They cite `docs/quiz3_plan.md` / `junction_plan.md`, which Phase 2 folds into DESIGN.md and deletes | naming | Repoint them to DESIGN.md sections in Phase 2 |
+| 23 | 16 references in 14 files (`main.py`, `config.py`, `perception/*.py`, `behavior/state_machine.py`, `estimation/location.py`, 7 tests) | Docs the code points to | They cite `docs/quiz3_plan.md` / `junction_plan.md`, now folded into DESIGN.md and deleted | naming | Repoint them to DESIGN.md sections in the cleanup PR (P1) |
 | 24 | `docs/DESIGN.md` throughout | Design names match the code | The design still uses `types.py`, `behaviour/`, `tests/`, `ui/process.py`, `Warning`, `intersection.py`, `side_lane.py`, `IntersectionObs`, `STOP`, `approach_score`, views Status/Front/Side/Split | naming | Phase 2 rewrite uses the code's names |
 | 25 | `docs/DESIGN.md` (side camera sections) | Design matches the hardware | Describes a down-facing side camera measuring the road edge, fused lateral, `SideBias`, `LaneFilter`, opening and edge-back cues; none can exist with the outward-facing mount | naming | Phase 2 rewrite |
 | 26 | `main.py:259`, `estimation/lane_fusion.py:18-37, 59-75` | Side lateral fusion (dropped) | `fuse_lane` is always called with `side=None`; `side_to_axle`, the side branch and `cam_gap_m` are unreachable in production | dead code | Remove the side branch: `fuse_lane(front, now, cfg)` |
@@ -76,3 +76,4 @@ nothing reaches it, or it only served a dropped design item.
 | 37 | `config.py:255` | `JUNCTION_CORNER_M` | Read only by tests and comments since the zones were taped | dead code | Keep as a documented course measurement or remove; tests use it |
 | 38 | `config.py:333, 343` | TURN (not built) | `TURN_SPEED`, `TURN_TIMEOUT_S` are unused until TURN exists | dead code (pending) | Used by turn plan steps 2-3 |
 | 39 | `control/command.py:14` | DECIDE runs for one step | DECIDE is in `_STOPPED_STATES`, so it sends speed 0 for one loop between APPROACH and TURN / CROSS | dead code (pending) | Settle with turn plan step 1 |
+| 40 | `config.py:309-310` | Every value's reason recorded in `config.py` | `CRUISE_SPEED` = 0.2 is below `APPROACH_SPEED` = 0.3 (and `CROSS_SPEED`, `REACQUIRE_SPEED` = 0.3), so the robot speeds up approaching a junction. Set from 0.6 to 0.2 in 4ba6dde (2026-10-26, "Latest work from the pi") with no reason; the approach speed has been 0.3 from the start | naming | Ask: if intended, say why in `config.py` and DESIGN.md; if not, set the speeds |

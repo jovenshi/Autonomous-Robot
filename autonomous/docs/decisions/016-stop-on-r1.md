@@ -1,7 +1,7 @@
 # 016: STOP on its own button
 
 - **Date:** 2026-11-30
-- **Status:** decided (open: whether the display keyboard gets a STOP key)
+- **Status:** decided
 
 ## Decision
 
@@ -10,6 +10,8 @@
   nothing.
 - The display's **space bar matches Cross**: START in IDLE and SAFE_STOP,
   nothing elsewhere.
+- The display keyboard's **`s` key sends STOP**, as `s` + Enter does in the
+  terminal.
 - The controller map in DESIGN.md and the on-screen help show this.
 
 ## Why

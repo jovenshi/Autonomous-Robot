@@ -20,8 +20,8 @@
 - New test: existing loop logs and recordings still load after the removals
   (replay, `steer_report` latency).
 - The branch starts from `main` once PR #6 and the `quiz3` follow-up PR (015)
-  are merged, so the PR holds only the cleanup; `turn-and-side-cam` is then
-  rebased onto it.
+  are merged, so the PR holds only the cleanup. `turn-and-side-cam` (docs only)
+  merges separately (015).
 
 ## Why
 

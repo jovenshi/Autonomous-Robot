@@ -134,6 +134,16 @@ def test_no_flare_when_the_view_starts_inside_the_junction():
         assert evidence_at(s).flare_dist_m is None
 
 
+def test_no_flare_when_the_bottom_of_the_view_reads_narrow():
+    # The road mask missing road near the robot (washed out) is not a
+    # baseline to measure widening from.
+    def strips(base, beyond):
+        return [(225 - 4 * i, base if i < config.FLARE_NORMAL_STRIPS else beyond) for i in range(20)]
+    assert flare_row(strips(0.0, 0.12), config) is not None
+    assert flare_row(strips(-0.15, 0.0), config) is None       # run_20261116_145642: -0.12 to -0.22
+    assert flare_row(strips(-0.05, 0.07), config) is not None  # a little narrow, a real widening
+
+
 def test_mat_seam_is_not_a_flare():
     for row in (120, 160, 200):
         assert evidence_at(-1.0, junction=False, seam_row=row * 2).flare_dist_m is None
@@ -449,6 +459,12 @@ def test_mat_seam_on_a_straight_is_no_junction(name, h_max):
     # yellower. At YELLOW_H_MAX 34 that grass passes the yellow test; only
     # yellow inside the road counts for the junction cues, so the seam is
     # not a flare or a crossing line either way.
+    # run_20261116_145722: a white seam, the next mat's grass duller and
+    # darker, passing the road test until green hues were dropped from it:
+    # the road widened past the seam into a flare 1.16 m ahead.
+    # run_20261116_145642: washed-out road, the road mask speckled and the
+    # bottom of the view reading 0.12-0.22 m narrow: normal road beyond read
+    # as a flare 0.7 m ahead.
     import cv2
     cfg = cfg_with(YELLOW_H_MAX=h_max)
     frame = Frame(cv2.imread(os.path.join(SEAM_DATA, name)), 0.0, 1, "front")

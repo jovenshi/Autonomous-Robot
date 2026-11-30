@@ -108,6 +108,15 @@ def pad_box(box, frac, width, height):
     return (x0, y0, x1 - x0, y1 - y0)
 
 
+def outline_box(box, frac):
+    # A padded box shrunk back to the outline it was grown from (pad_box's
+    # inverse, ignoring its clipping): the box drawn on screen follows the
+    # black line, while the crop keeps the card's white margin.
+    x, y, w, h = box
+    dx, dy = int(round(w * frac / (1 + 2 * frac))), int(round(h * frac / (1 + 2 * frac)))
+    return (x + dx, y + dy, w - 2 * dx, h - 2 * dy)
+
+
 def scale_box(box, scale):
     # A box in one image's pixels -> another's (view to full frame: x scale;
     # full frame to view: x 1 / scale).
@@ -230,7 +239,7 @@ def _obs(frame, sign, margin, bbox, roi, scores, cfg, scale):
     notes = [_rect(roi, cfg.SIGN_ROI_COLOUR)]
     if bbox is not None:
         colour = cfg.SIGN_NONE_COLOUR if sign == SignType.NONE else cfg.SIGN_BOX_COLOUR
-        view_box = scale_box(bbox, 1.0 / scale)
+        view_box = scale_box(outline_box(bbox, cfg.SIGN_BBOX_PAD_FRAC), 1.0 / scale)
         notes.append(_rect(view_box, colour))
         notes.append(Annotation(AnnotationKind.TEXT, ((view_box[0], max(0, view_box[1] - 2)),),
                                 sign_label(sign, cfg), colour))

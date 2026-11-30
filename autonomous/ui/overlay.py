@@ -19,7 +19,7 @@ import math
 import cv2
 import numpy as np
 
-from perception.signs import normalise_crop, scale_box, sign_label
+from perception.signs import normalise_crop, outline_box, scale_box, sign_label
 from robot_types import AnnotationKind
 from ui.text import draw_text
 
@@ -110,7 +110,7 @@ def draw_sign_overlay(img, sign, vote, cfg, scale=1.0):
         draw_annotations(img, notes, scale)
         return
     draw_annotations(img, notes[:1], scale)            # process_signs puts the ROI first
-    x, y, w, h = scale_box(vote.bbox, scale * cfg.FRONT_LANE_SIZE[0] / cfg.FRONT_SIZE[0])
+    x, y, w, h = scale_box(outline_box(vote.bbox, cfg.SIGN_BBOX_PAD_FRAC), scale * cfg.FRONT_LANE_SIZE[0] / cfg.FRONT_SIZE[0])
     cv2.rectangle(img, (x, y), (x + w, y + h), GREEN, max(2, int(1.5 * scale)), cv2.LINE_AA)
     size = int(SIGN_LABEL_TEXT * scale)
     below = y < size + 4                               # no room above the box

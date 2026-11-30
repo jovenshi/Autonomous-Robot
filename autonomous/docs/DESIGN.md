@@ -1,963 +1,977 @@
-# Autonomous Driving System — Architecture & Design
+# Autonomous Driving System: Design
 
-> This file is generated from the live design doc (https://claude.ai/artifact/WqpgJWQFLtZxyHrk99f1nz), which is the source of truth. Edit the live doc and re-export rather than editing this copy.
-
-Oct 9, 2026 · @Jacob Ovenshire
+Updated 2026-11-30. This file is the design: how the robot works now and what is
+planned. Settled decisions are in `docs/decisions/`; where the code differs from
+this file, `docs/BUILD_STATUS.md` says so. Items marked **(planned)** are not
+built yet; **(proposed)** names and values still need agreeing.
 
 ## Overview
 
-The robot straddles the yellow centre line under a 30 Hz control loop: the front camera tracks the line, the right-side camera measures distance to the road edge, and the IMU, re-anchored to the road by the cameras, times the turns. A state machine picks the controller, and a separate display process shows status and debug views.
+The robot straddles the yellow centre line of a mat course under a 30 Hz control
+loop. The front camera tracks the line, reads signs and locates junctions; the
+IMU, re-anchored to the road by the front camera, holds headings and times
+turns. A location service turns the junction cues into the rear axle's position
+along the road and the course's zones. A behaviour state machine chooses one
+motion per loop. An operator process runs the display, the PS5 controller and
+speech, and an optional vision worker process takes the location and sign image
+work off the control process.
 
 ### Hardware
 
-| Part | Detail | Role in the design |
+| Part | Detail | Role |
 | --- | --- | --- |
-| Front camera | CSI, mounted high on the centreline, facing forward; Picamera2 | Yellow-line offset and heading, junction approach, sign reading |
-| Side camera | USB, right side, facing down; sees the black/green road edge only; OpenCV (V4L2) | Distance to the right road edge; spots the road opening on the right at junctions |
-| BNO055 IMU | I²C, address 0x28, IMUPLUS mode | Relative yaw for turns and straight crossings; yaw rate for steering damping |
-| Drive | Two rear drive wheels on a Sabertooth 2x12 (packetized serial, address 128) powered by an SLA battery; omni wheel at the front | Differential drive; turns pivot about the rear-axle midpoint |
-| 7" Pi display | Status and debug now; live annotated camera feeds later | Fed by its own process so it can never delay motor commands |
-| Software | Python 3 with OpenCV, NumPy, Picamera2, pyserial, pygame | — |
+| Front camera | Raspberry Pi Camera Module 3 (CSI), high on the centreline, facing forward; Picamera2, manual focus | Lane offset and heading, junction cues, dash odometry, signs. Sees the ground 0.66-1.29 m ahead of the rear axle |
+| Side camera | USB webcam (Sonix), on the back-right of the battery: lens about 15.6 cm above the mat, 8 cm right of the centreline, 4 cm ahead of the rear axle, facing straight out to the right, tilted about 40° down, **mounted on its side** (decision 001). MJPG, captured at 1024 × 768 and shrunk to 320 × 240 | Junction opening (road/grass), the far side of the cross road (grass returns), later the pivot point. No lateral steering |
+| IMU | BNO055 on I²C (0x28), IMUPLUS mode (magnetometer off) | Yaw for holding headings and turning; yaw rate for steering damping |
+| Drive | Two rear drive wheels on a Sabertooth 2x12 (packetized serial, address 128, SLA battery); omni wheel in front | Differential drive; turns pivot about the rear-axle midpoint |
+| Display | Official 7" touch display, 800 × 480 | Status, camera views with annotations, controls |
+| PS5 controller | Read by the operator process (course `PS5_Controller`) | START, STOP, modes, record, driving by hand while stopped |
+| Speaker | USB sound card (course `USB_SoundController`) | Speaks zones and signs |
+| Software | Python 3.11 on the Pi, OpenCV, NumPy, Picamera2, pyserial, pygame (operator process only), Pillow | — |
 
 ### Driving geometry
 
-- **Target line:** the robot's centreline sits over the yellow dashed line. The front camera measures that directly; the side camera measures it indirectly, because the right road edge is half a road width from the line.
-- **Pivot point:** with only the rear wheels driven and an omni wheel in front, the robot rotates about the midpoint of the rear axle. For a 90° turn the rear axle is placed over the junction centre (where the two yellow lines cross) before pivoting, so the robot finishes centred on the new road's line. Because the robot drives on the centre line, the same advance works for left and right turns.
-- **Reference point:** all lateral errors are expressed at the rear axle. Each camera's distance from the axle (`SIDE_CAM_X_M`, and `forward_m` in `FRONT_BANDS`) converts its reading to that point.
+- **Target line:** the robot's centreline sits over the yellow dashed line. Road
+  width `ROAD_WIDTH_M` = 0.305 m.
+- **Reference point:** the rear-axle midpoint. Lateral error, the location
+  service's s and the front camera's ground distances are all measured there.
+- **Pivot point:** with only the rear wheels driven and an omni wheel in front,
+  the robot rotates about the rear-axle midpoint. For a 90° turn the rear axle is
+  brought over the junction centre (s = 0) before pivoting, so the robot finishes
+  on the new road's line. Because the robot drives on the centre line, the same
+  advance works for left and right turns.
+- **Junctions** are four-way pluses with rounded corners: both roads' dashed
+  centre lines run through the centre.
 
 ### Key design decisions
 
-1. **Two lateral measurements, fused.** The front camera sees the yellow line itself (the true target) but through perspective; the side camera sees the road edge close up with almost no distortion. Fusion learns the side camera's offset from the front camera, weights each by its measured noise, and won't average readings that disagree. Either camera can steer alone; heading falls back to the IMU when the front camera is lost (Side camera in decisions).
-2. **The IMU is re-anchored to the road.** On straight road with a confident lane lock, `road_yaw` = IMU yaw + camera heading error is updated continuously. Turn and crossing targets come from `road_yaw`, so IMU drift only matters for the few seconds since the last anchor.
-3. **Turns finish on vision.** The IMU brings the robot within `TURN_HANDOFF_DEG` of the target; once the front camera sees the new road's line, REACQUIRE takes over and lane centering removes the remaining error. This is your original idea, made explicit as a state.
-4. **Colour tests are built for changing light.** Masks rely on hue, saturation and colour ratios rather than raw brightness, the black-road threshold adapts every frame, and exposure is locked or slowly managed instead of left on auto.
-5. **Signs: found by colour and shape, read by HOG + SVM.** White sign-shaped blobs beside the road are the candidates. Each crop is contrast-normalised, described by its edge directions (HOG), and a linear SVM trained on your own recordings picks STOP, LEFT, RIGHT, STRAIGHT or NONE. A STOP also needs red in the crop. Signs are read only near junctions and voted over several frames.
-6. **Nothing slow sits in the control path.** Drawing and display run in a separate process fed by a one-slot queue, and the Sabertooth's serial timeout stops the motors if the program stops sending.
+1. **Lateral position from the front camera alone.** The side camera's mount
+   can't see the road edge on a straight (decision 001), so steering uses the
+   front camera plus the IMU's yaw rate.
+2. **The IMU is re-anchored to the road.** On straight road with a confident
+   lane lock, `road_yaw` = IMU yaw + camera heading error is blended in
+   continuously. Turn and crossing targets come from `road_yaw`, so gyro drift
+   only matters for the few seconds since the last anchor. Each run starts with
+   no road direction.
+3. **A location service places the robot at junctions.** s is the rear axle's
+   distance from the junction centre, set from the crossing line, the road's
+   flare, dash odometry and the side camera's edges; the course's zones follow
+   from s.
+4. **Turns are a service under one controller** (Week 13 brief): IMU-guided
+   baseline first, camera assists behind flags (decision 002).
+5. **Colour tests are built for changing light**: hue, saturation and ratios, a
+   per-frame road threshold, a relative white threshold, exposure locked.
+6. **Signs are found by their outline and read by HOG + a linear SVM** trained
+   on the course's own signs, voted over several frames.
+7. **Nothing slow sits in the control path.** Drawing, speech and the PS5
+   controller run in the operator process; optional vision work in the vision
+   worker; the Sabertooth's serial timeout stops the motors if the program stops
+   sending.
 
-### How your coding rules shape the design
+### How the coding rules shape the design
 
-- **Under 100 lines:** every function in Modules and functions has one job; the `process_*` and `control_step` orchestrators only call smaller functions.
-- **No duplicate helpers or variables:** colour tests live in one module (`color.py`), overlay drawing in one module shared by the display and the replay tool, and every tunable only in `config.py`.
-- **Preserve the architecture:** blocks exchange only the data types listed below, so any block can be rewritten without touching its neighbours.
-- **Test before merging:** every perception and control function runs on recorded data with the motors stubbed.
-- **No guessing:** names here are proposals; check them against any code you already have. Unknowns are collected in Assumptions and open questions.
+- **Under 100 lines:** every function has one job; `process_*`, `control_step`
+  and `run_ui` only call smaller functions.
+- **No duplicate helpers or variables:** colour tests live only in
+  `perception/color.py`, drawing in `ui/overlay.py` (shared with replay), and
+  every tunable only in `config.py`.
+- **Preserve the architecture:** blocks exchange only the types in
+  `robot_types.py`, so a block can be rewritten without touching its neighbours.
+- **Test before merging:** every perception and control function runs on
+  recorded or synthetic data with the hardware faked (`python -m pytest test`
+  from `autonomous/`).
+- **No guessing:** unmeasured values are `None` or marked as start values;
+  open points are listed in Assumptions and open questions.
 
-## Block diagram
+## Processes and threads
 
-*Diagram: System architecture · 3 sensor threads, a 30 Hz control loop, a separate display process (drawn in the live doc).*
-
-Each sensor thread turns raw data into one timestamped result per frame. The control loop fuses them, keeps the IMU anchored to the road, lets the state machine choose lane centering or a turn, and sends left and right commands to the Sabertooth every loop. The display process only ever receives copies, so it cannot slow the loop.
-
-## Sensor errors and how the design handles them
-
-Every sensor is wrong some of the time, so each known error has a specific counter and, where it can be detected, a warning on the display. The two that matter most are IMU drift and lighting.
-
-**IMU drift, layer by layer**
-
-1. The magnetometer is off (IMUPLUS mode), so motor fields cannot move the heading.
-2. At standstill (IDLE, STOP\_HOLD) the drift rate is measured and subtracted from then on.
-3. On straights, `road_yaw` is re-anchored from the camera, so each turn starts from the road's true direction rather than wherever the gyro has wandered.
-4. The turn ends on vision, and REACQUIRE removes whatever error is left. Drift only matters over the few seconds of a turn.
-
-**Lighting, layer by layer**
-
-1. Exposure is not left on auto: it is locked after warm-up, or managed in small steps only on plain road.
-2. Colour tests use hue, saturation and colour ratios, which change far less than brightness.
-3. The black-road threshold is recomputed every frame, and the white threshold is relative to the frame.
-4. A poor frame lowers `conf`, so fusion leans on the other camera and the speed governor slows down.
-5. Thresholds are tuned on recordings made under the course's real lighting.
-
-| Sensor | What goes wrong | How the design handles it | Display warning |
+| Process / thread | Work | Rate | Budget |
 | --- | --- | --- | --- |
-| IMU | Gyro drift: yaw slowly wanders, so turns over- or under-shoot | Still-drift subtraction, camera-anchored `road_yaw`, turns finished on vision | IMU\_DRIFT\_HIGH, ROAD\_YAW\_STALE |
-| IMU | Motor magnetic fields corrupt the magnetometer | IMUPLUS mode: magnetometer not used | — |
-| IMU | Spikes or failed reads (I²C errors, vibration) | Plausibility gate holds the last good value; `valid=False` after repeated rejects; vision-only turn fallback; soft mount | IMU\_INVALID |
-| IMU | Gyro not yet calibrated at power-up | IDLE waits for `calib_gyro` = 3, or warns after `IMU_CALIB_WAIT_S` | IMU\_NOT\_CALIBRATED |
-| Both cameras | Room light changes (windows, lamps, shadows) | Hue, saturation and ratio tests; per-frame darkness threshold; relative white threshold | CAM\_TOO\_DARK, CAM\_TOO\_BRIGHT |
-| Both cameras | Auto-exposure lags after a light change, leaving washed-out or dark frames | Exposure locked, or managed only in LANE\_FOLLOW (`exposure_hold` freezes it near junctions); `EXPOSURE_MODE` lets you compare all three on the course | CAM\_TOO\_DARK, CAM\_TOO\_BRIGHT |
-| Both cameras | Glare on the mats washes out yellow or looks white | Yellow needs saturation; sign candidates must pass shape, size and side tests; crops contrast-normalised (CLAHE) and read by an SVM trained on crops from varied lighting; multi-frame voting | LANE\_CONF\_LOW |
-| Both cameras | Motion blur smears the dashes | Exposure capped at `EXPOSURE_MAX_US`; slower speed near junctions | — |
-| Both cameras | Mount knocked, so calibration shifts | The learned side offset absorbs small shifts; an offset stuck at SIDE\_BIAS\_MAX\_M is flagged; re-run `calibrate.py` | CAMS\_DISAGREE |
-| Front camera | Gaps between dashes | Road-edge midpoint per band | — |
-| Side camera | USB latency and frame buffering | Buffer of one frame, continuous reads, timestamps, `MAX_OBS_AGE_S` | CAM\_FPS\_LOW |
-| Side camera | Webcam lowers its frame rate in dim light | Manual exposure through V4L2 controls; fps monitored | CAM\_FPS\_LOW |
-| Side camera | The robot's own shadow falls on the grass | Green tested by chromaticity, which changes little in shadow | — |
-| Side camera | Road width differs between mats, so the edge-to-line distance is wrong | The learned side offset re-learns the edge-to-line distance on every straight | CAMS\_DISAGREE |
-| Drive | Unequal motors, wheel slip, omni-wheel scrub | Closed-loop lane control; turns closed on yaw; deadband compensation | — |
-| Drive | Program crash or cable fault leaves the last command running | Sabertooth serial timeout; `shutdown` always stops the motors | MOTOR\_SERIAL\_ERROR |
-| Pi | Control loop overruns its period | Overruns counted and shown; profile and move work to a process if needed | LOOP\_OVERRUN |
-| Front camera | Glare washes out the line, e.g. driving toward a window | Side lateral plus IMU heading (road\_yaw − yaw) keeps lane following, speed capped at APPROACH\_SPEED; the gate stops a jumping front reading from being averaged in | LANE\_CONF\_LOW, CAMS\_DISAGREE |
+| Control process, main thread | `control_step`: fusion, road yaw, location, health, behaviour, drive, mix, Sabertooth, UI packet, loop log | 30 Hz (`CONTROL_HZ`) | < 4 ms |
+| Control process, `cam_front` thread | Capture, masks, lane; with the vision worker off, also location evidence and signs (`process_vision`) | 30 fps | about 5 ms lane only, 11-12 ms with vision |
+| Control process, `cam_side` thread | Capture, surface box (`process_side_frame`) | about 19 fps | small |
+| Control process, IMU thread | Read, gate, unwrap, drift correction | 50 Hz | < 2 ms |
+| Operator process (`run_ui`) | Display, taps and keys, PS5 controller, announcer | 10 Hz (`UI_HZ`) | own core |
+| Vision worker (`VISION_WORKER_ENABLED`, off by default) | `process_vision` on frames shared by the camera thread | as frames arrive | 9-11 ms per frame (measured) |
 
-## Runtime on the Raspberry Pi 5
-
-Three sensor threads and the control loop share one Python process; the display runs in a second process. The loop always uses the newest result from each sensor and never works through a backlog.
-
-| Thread or process | Work done | Rate | Target time per cycle |
-| --- | --- | --- | --- |
-| `front_cam` thread | CSI capture, masks, front lane, junction score; sign reader when enabled | 30 fps (signs \~10 Hz) | < 15 ms, < 30 ms with signs |
-| `side_cam` thread | USB capture, masks, edge position, opening check | 30 fps | < 5 ms |
-| `imu` thread | Read, plausibility gate, unwrap, drift correction | 50 Hz | < 2 ms |
-| Main thread (control loop) | Fusion, road yaw, state machine, controllers, Sabertooth output, UI packet | 30 Hz | < 4 ms |
-| `ui` process | Draw overlays and status, show them on the 7" display, read taps | \~10 Hz | Its own core; the loop never waits on it |
-
-The times are budgets to check with a profiler on the Pi, not measurements.
+The control process never imports pygame. Each camera thread writes one result
+per frame into a `LatestValue` slot; the loop takes the newest and drops
+anything older than `MAX_OBS_AGE_S`. The operator process gets packets through
+a one-slot queue (`put_nowait`, dropped when full) and sends commands back
+through a small queue. The vision worker reads a shared-memory frame
+(`hal/shared_frame.py`) and returns results through a one-slot queue; a stale or
+dead worker only raises `VISION_STALE`.
 
 ### Efficiency rules
 
-- **Capture small.** Side camera at 320×240 in YUYV: uncompressed, so no JPEG smearing at the black/green edge. Front camera at 640×480, with lane and junction work on a 320×240 copy and sign crops taken from the full frame.
-- **Work on regions only.** The lower part of the front frame for the lane; the road-side strip for signs.
-- **Make masks once.** Colour conversion and masks are computed once per frame and shared by lane, junction and sign code.
-- **Vectorised calls only.** OpenCV and NumPy on whole arrays; no per-pixel Python loops.
-- **Newest value wins.** Each camera thread writes one result object per frame into its `LatestValue` slot; a newer one overwrites the older one and nothing queues.
-- **Keep USB latency down.** Set the capture buffer to one frame (`CAP_PROP_BUFFERSIZE`) and read continuously in the thread, so the newest frame is never stuck behind old ones.
-- **Open the webcam by a stable path.** Use `/dev/v4l/by-id/…`. On the Pi 5 the CSI camera stack also creates `/dev/video*` nodes, so an index like 0 may not be the webcam.
-- **Exposure off auto.** See Sensor errors. This also stops many webcams from silently lowering their frame rate in dim light.
-- **Drop stale data.** The loop ignores any result older than `MAX_OBS_AGE_S`.
-- **Isolate the display.** The UI process gets packets through a one-slot queue with `put_nowait`; when it is busy the packet is dropped, so the control loop never blocks on drawing.
-- **Threads first, processes if needed.** OpenCV releases Python's GIL during heavy calls, so vision threads run in parallel. If profiling shows contention, move the front camera into its own process behind the same slot interface; nothing else changes.
+- Capture small: front 640 × 480 with lane and location work on a 320 × 240
+  copy and sign crops from the full frame; side 320 × 240 (shrunk from the whole
+  sensor).
+- Work on regions only; make each frame's masks once and share them.
+- Vectorised OpenCV and NumPy only; no per-pixel Python loops.
+- Newest value wins; nothing queues.
+- USB: one-frame buffer, continuous reads, opened by `/dev/v4l/by-id/…`.
+- Front exposure off auto (`EXPOSURE_MODE`): locked after warm-up, or managed
+  in small steps on plain road; which one is settled under daylight (P2b).
+
+## Sensor errors and how the design handles them
+
+**IMU drift, layer by layer:** magnetometer off (IMUPLUS); drift measured while
+still (IDLE, STOP_HOLD) and subtracted; `road_yaw` re-anchored on straights; a
+turn uses the IMU for a few seconds only.
+
+**Lighting, layer by layer:** the course has room lights and daylight from
+windows, which changes during a run (decision 021). Exposure is off auto on the
+front camera ('locked' or 'managed', compared under changing daylight in plan
+step P2b); hue, saturation and ratio tests; the road threshold recomputed every
+frame; the white threshold relative to the frame; colours tuned and tested on
+recordings made in both room light and daylight (`tools/tune_colors.py`).
+
+| Sensor | What goes wrong | How the design handles it | Warning |
+| --- | --- | --- | --- |
+| IMU | Gyro drift | Still-drift subtraction, camera-anchored `road_yaw` | IMU_DRIFT_HIGH, ROAD_YAW_STALE |
+| IMU | Motor fields on the magnetometer | IMUPLUS mode | — |
+| IMU | Spikes or failed reads | Plausibility gate holds the last good value; `valid=False` after `IMU_MAX_REJECTS`; IMU-steered states stop on a missing, invalid or stale IMU (turn service) | IMU_INVALID |
+| IMU | Gyro not calibrated at power-up | IDLE waits for `calib_gyro` = 3, or `IMU_CALIB_WAIT_S` | IMU_NOT_CALIBRATED |
+| Front camera | Light changes, glare | Hue/saturation/ratio tests, per-frame road threshold, locked exposure | CAM_TOO_DARK, CAM_TOO_BRIGHT, LANE_CONF_LOW |
+| Front camera | Gaps between dashes | Road-edge midpoint per band | — |
+| Front camera | Stray yellow (crossing line, signs, yellowish grass) | Search window around the last fit, outlier-resistant fit; junction cues count only yellow on road | — |
+| Front camera | Mat seams and washed-out road read as a junction | Flare needs several widened strips, a normal-width base (`FLARE_BASE_MIN_M`-`FLARE_BASE_MAX_M`); green is never front-camera road | — |
+| Side camera | Washed-out webcam colours (grass fails the green test) | The surface box is judged by the road mask alone | — |
+| Side camera | Auto exposure only (manual settings unconfirmed), gain 0 | Brightness not judged; fps monitored against its own minimum | CAM_FPS_LOW |
+| Side camera | The robot's skirt fills part of the view **(planned)** | A skirt region excluded from masks, the box and brightness | — |
+| Vision worker | Slow or dead | Control loop carries on; location holds | VISION_STALE |
+| Drive | Unequal motors, slip, scrub | Closed-loop lane control; turns closed on yaw; measured trim and deadband in `mix` | — |
+| Drive | Program crash or cable fault | Sabertooth serial timeout; `shutdown` stops the motors first | MOTOR_SERIAL_ERROR |
+| Pi | Loop overrun | Counted and shown | LOOP_OVERRUN |
 
 ## Data types passed between blocks
 
-Fourteen small dataclasses, five enums and one `LatestValue` holder are the only things blocks pass to each other. All live in `types.py`; every result carries `t` from `time.monotonic()` and the `seq` number of the frame it came from, so stale data is dropped and overlays always land on the frame they were measured on.
+All in `robot_types.py`. Every result carries `t` (`time.monotonic()`) and the
+`seq` of the frame it came from.
 
-**Sign conventions (fixed once, used everywhere):** lateral error + = rear axle is right of the yellow line; heading error + = robot points right of the road direction; steer + = turn left; yaw + = counter-clockwise (left). Positive errors therefore call for positive steer, and `road_yaw = yaw + heading error` (a robot pointing right of the road has a smaller yaw than the road). Confirm the IMU direction on the bench by turning the robot left by hand.
+**Sign conventions:** lateral error + = rear axle right of the yellow line;
+heading error + = robot points right of the road; steer + = turn left; yaw + =
+counter-clockwise (left); `road_yaw = yaw + heading error`; s + = past the
+junction centre.
 
 | Type | Fields (units) | Made by → used by |
 | --- | --- | --- |
-| `Frame` | `image` (H×W×3 BGR uint8), `t` (s), `seq` (int), `cam_id` ('front' or 'side') | `CameraStream` → perception |
-| `FrontMasks` | `hsv`, `yellow`, `road`, `white`, `red` (masks at lane size), `scale` (full frame ÷ lane copy), `mean_v` | `make_front_masks` → front lane, junction, signs |
-| `FrontLaneObs` | `lateral_m`, `heading_err_rad`, `conf` (0–1), `centre_pts_px` (band centres), `line_px` (fitted line ends), `t`, `seq` | `process_front_lane` → fusion, overlay |
-| `IntersectionObs` | `approach_score` (0–1), `crossing_line_y` (px or None), `t`, `seq` | `process_intersection` → behaviour, overlay |
-| `SignObs` | `sign` (SignType), `score` (SVM margin: best class minus runner-up), `bbox` (x, y, w, h in full-frame px), `t`, `seq` | `process_signs` → `SignVoter`, overlay |
-| `FrontResult` | `view` (320×240 image), `lane`, `inter`, `sign` (or None), `mean_v`, `t`, `seq` | front thread → front slot (one object per frame) |
-| `SideLaneObs` | `offset_m` (at the camera), `boundary_found`, `opening` (bool), `conf` (0–1), `boundary_x_px`, `t`, `seq` | `process_side_lane` → fusion, behaviour, overlay |
-| `SideResult` | `view` (320×240 image), `side`, `mean_v`, `t`, `seq` | side thread → side slot |
-| `ImuSample` | `yaw_deg` (relative, unwrapped, drift-corrected), `yaw_rate_dps`, `valid` (bool), `calib_gyro` (0–3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
-| `LaneEstimate` | `lateral_err_m` (at the rear axle), `heading_err_rad`, `conf` (0–1), `cam_gap_m` (front minus side before the learned offset, or None), heading\_src ('front', 'imu' or None), `t` | `fuse_lane` → controllers, behaviour, road yaw |
-| `RoadYaw` | `yaw_deg`, `t_anchor` (last camera anchor), `valid` (bool) | `RoadYawTracker` → behaviour, display |
-| `DriveCmd` | `speed` (0–1), `steer` (−1 to 1) | `drive_for_state` → `mix` |
-| `MotorCmd` | `left`, `right` (−1 to 1) | `mix` → `SabertoothDriver` |
-| `UiPacket` | `t`, `state`, `stop_reason`, `drive`, `lane`, `road_yaw`, `imu`, `sign_vote`, `fps`, `overruns`, `warnings`, `front` and `side` (results with views, or None) | `make_ui_packet` → display process |
+| `Frame` | `image` (BGR uint8), `t`, `seq`, `cam_id` ('front' / 'side') | camera thread → perception |
+| `FrontMasks` | `bgr`, `hsv`, `yellow`, `road`, `white`, `red` (sign frames only), `scale`, `mean_v` | `make_front_masks` → lane, location, signs |
+| `FrontLaneObs` | `lateral_m`, `heading_err_rad`, `conf` (0-1), `centre_pts_px`, `line_px`, `t`, `seq` | `process_front_lane` → fusion, overlay, dash search |
+| `Annotation` | `kind` (RECT, LINE, POINT, TEXT), `pts` (view px), `text`, `colour`, `cam_id` | perception → `ui/overlay.draw_annotations` |
+| `LocationEvidence` | `crossing_dist_m`, `flare_dist_m` (m ahead of the rear axle, or None), `annotations`, `dash_dists_m`, `t`, `seq` | `process_location` → `LocationTracker` |
+| `SignObs` | `sign`, `score` (SVM margin), `bbox` (full-frame px), `roi`, `scores`, `annotations`, `t`, `seq` | `process_signs` → `SignVoter`, overlay |
+| `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
+| `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
+| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq` | front thread → front slot |
+| `SideResult` | `view`, `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`; **(planned)** `axle_line_x_m` (crossing line ahead of the rear axle, m) | `process_side_frame` → location tracker, display, log |
+| `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
+| `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
+| `RoadYaw` | `yaw_deg`, `t_anchor`, `valid` | `RoadYawTracker` → behaviour, controllers, display |
+| `LocationObs` | `zone`, `pause_point_ready`, `turn_point_ready`, `dist_to_centre_m` (= -s), `conf`, `source`, `side_edge`, `side_error_m`, `t` | `LocationTracker` → behaviour, display, log |
+| `SignVote` | `sign`, `bbox` (median of recent boxes), `since_t` | `SignVoter` → behaviour, display, announcer |
+| `DriveCmd` | `speed` (0-1), `steer` (-1 to 1) | `drive_for_state` / `ManualControl` → `mix` |
+| `MotorCmd` | `left`, `right` (-1 to 1) | `mix` → `SabertoothDriver` |
+| `ManualInput` | `r2`, `l2`, `stick_x`, `t` | operator process → `ManualControl` |
+| `RecordStatus` | `name`, `started_t`, `saved`, `dropped` | `RunRecorder` → display |
+| `UiPacket` | `t`, `state`, `stop_reason`, `drive`, `motor`, `lane`, `road_yaw`, `imu`, `sign_vote`, `fps`, `overruns`, `warnings`, `front`, `side`, `mode`, `location`, `recording`, `manual` | `make_ui_packet` → operator process |
 
-**Enums**
+**Enums:** `SignType` NONE, PAUSE, LEFT, RIGHT, STRAIGHT · `Action` PAUSE, LEFT,
+RIGHT, STRAIGHT · `State` IDLE, LANE_FOLLOW, APPROACH, DECIDE, STOP_HOLD, TURN,
+CROSS, REACQUIRE, SAFE_STOP · `Zone` CONTINUE, READ_SIGN, PAUSE, ENTERING, TURN,
+EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS · `Surface` GRASS,
+ROAD, YELLOW (YELLOW: the side camera seeing the crossing line, for assist b) ·
+`AnnotationKind` · `HealthWarning` IMU_INVALID, IMU_NOT_CALIBRATED,
+IMU_DRIFT_HIGH, ROAD_YAW_STALE, CAM_FPS_LOW, CAM_TOO_DARK, CAM_TOO_BRIGHT,
+LANE_CONF_LOW, LOOP_OVERRUN, MOTOR_SERIAL_ERROR, VISION_STALE · `UiCommand`
+START, STOP, NEXT_VIEW, MODE_DRIVE, MODE_INTERSECTION, MODE_SIGNS, RECORD.
 
-- `SignType`: NONE, STOP, LEFT, RIGHT, STRAIGHT
-- `Action`: STOP, LEFT, RIGHT, STRAIGHT
-- `State`: IDLE, LANE\_FOLLOW, APPROACH, DECIDE, STOP\_HOLD, TURN, CROSS, REACQUIRE, SAFE\_STOP
-- `Warning`: IMU\_INVALID, IMU\_NOT\_CALIBRATED, IMU\_DRIFT\_HIGH, ROAD\_YAW\_STALE, CAM\_FPS\_LOW, CAM\_TOO\_DARK, CAM\_TOO\_BRIGHT, CAMS\_DISAGREE, LANE\_CONF\_LOW, LOOP\_OVERRUN, MOTOR\_SERIAL\_ERROR
-- `UiCommand`: START, STOP, NEXT\_VIEW
-
-**`LatestValue[T]`** holds one item behind a lock: `set(value)` replaces it, `get()` returns it or None. Slots: `front`, `side`, `imu`. Two `threading.Event` flags carry decisions back to the camera threads: `signs_enabled` (set in APPROACH) and `exposure_hold` (set outside LANE\_FOLLOW so managed exposure never changes mid-junction).
+**`LatestValue[T]`** holds one item behind a lock (slots `front`, `side`,
+`imu`). Three `threading.Event` flags carry decisions to other threads:
+`signs_enabled`, `exposure_hold` and `drift_request` (a process Event when the
+vision worker reads `signs_enabled`).
 
 ## Modules and functions
 
-Six packages (hal, perception, estimation, behaviour, control, ui) plus tools and tests. Each function has one job and a fixed signature; the orchestrators (`process_*`, `control_step`, `run_ui`) only call the small functions beneath them.
-
 ```
-robot/
-├── main.py                build_system, control_step, run, shutdown
-├── config.py              every tunable (Configuration variables)
-├── types.py               dataclasses, enums, LatestValue
-├── hal/
-│   ├── camera.py          CameraStream, CsiSource, UsbSource
-│   ├── exposure.py        lock or manage exposure for either source
-│   ├── imu.py             ImuReader
-│   └── sabertooth.py      SabertoothDriver
-├── perception/
-│   ├── color.py           the only place colour tests are applied
-│   ├── pipeline.py        process_front_frame, process_side_frame
-│   ├── front_lane.py
-│   ├── side_lane.py
-│   ├── intersection.py
-│   └── signs.py
-├── estimation/
-│   ├── lane_fusion.py
-│   ├── road_yaw.py        RoadYawTracker
-│   └── health.py          check_health
-├── behaviour/
-│   ├── sign_voter.py
-│   └── state_machine.py
-├── control/
-│   ├── lane_controller.py
-│   ├── turn_controller.py
-│   ├── speed_governor.py
-│   ├── command.py
-│   └── mixer.py
-├── ui/
-│   ├── link.py            main-process side: start_ui, make_ui_packet, send, read_commands
-│   ├── process.py         run_ui (display process entry point)
-│   ├── screen.py          views, status panel, touch
-│   └── overlay.py         draw_front_overlay, draw_side_overlay (also used by replay)
-├── models/                sign_svm.npz, written by tools/train_signs.py
-├── tools/                 record, replay, tune_colors, calibrate, imu_drift_test, collect_signs, train_signs
-└── tests/
+autonomous/
+├── main.py              build_system, control_step, run, shutdown
+├── config.py            every tunable
+├── robot_types.py       dataclasses, enums, LatestValue
+├── loop_log.py          one CSV row per control loop
+├── run_recorder.py      RunRecorder: record a run's camera frames
+├── hal/                 camera.py, exposure.py, imu.py, sabertooth.py, shared_frame.py
+├── perception/          color.py, pipeline.py, front_lane.py, location.py, signs.py,
+│                        side_surface.py, worker.py
+├── estimation/          lane_fusion.py, location.py, road_yaw.py, health.py
+├── behavior/            sign_voter.py, state_machine.py
+├── control/             lane_controller.py, turn_controller.py, speed_governor.py,
+│                        command.py, mixer.py, manual.py
+├── ui/                  link.py, screen.py, panels.py, overlay.py, text.py,
+│                        gamepad.py, announcer.py, course.py
+├── models/              sign_svm.npz (tools/train_signs.py)
+├── tools/               see Testing and tools
+└── test/                pytest; real frames in test/data/
 ```
 
-### hal/camera.py
+### hal/
 
-`CameraStream(source, process_fn, slot, name)` runs one camera thread. `CsiSource(cam_num, size)` wraps Picamera2 and `UsbSource(device_path, size, fourcc)` wraps `cv2.VideoCapture` with the V4L2 backend; both expose the same five methods, so `CameraStream` never knows which it has.
+| Function | Job |
+| --- | --- |
+| `CameraStream(source, process_fn, slot, name, cfg)`: `start`, `stop`, `fps`, `_loop` | One camera thread: read → stamp `t`, `seq` → `process_fn` → slot; a frame whose processing raises is skipped and counted |
+| `CsiSource(cam_num, size, cfg)`: `open`, `read`, `get_exposure`, `set_exposure`, `close` | Picamera2, `queue=False`, focus locked at `FRONT_LENS_POSITION` |
+| `UsbSource(device_path, size, fourcc, cfg, capture_size)`: same five | V4L2 by path, one-frame buffer, auto exposure; a larger capture is shrunk to `size` (INTER_AREA). **(planned, Phase 3)** the frame is rotated back to the robot's orientation in one place |
+| `ExposureControl(source, name, cfg)`: `lock_after_warmup`, `manage_step` | `EXPOSURE_MODE` 'locked' / 'managed' / 'auto'; front camera only |
+| `ImuReader(slot, drift_request, cfg)`: `start`, `close`, `read_raw` | BNO055 in IMUPLUS; first good heading = yaw 0; plausibility and sanity gates; drift measured while `drift_request` is set (after `IMU_DRIFT_SETTLE_S`, windows of `IMU_STILL_S`) |
+| `SabertoothDriver(port, baud, address, cfg)`: `open`, `set`, `stop`, `close` | Packetized serial; `open` waits `SABER_STARTUP_WAIT_S`, sets the serial timeout (command 14) and the stored deadband (command 17); `set` sends both motors every loop; latches `serial_error` |
+| `SharedFrame`: `create`, `attach`, `handle`, `publish`, `wait`, `read`, `close` | Shared-memory frame plus the lane's fitted line, for the vision worker |
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `CameraStream.start()` | — | None | Open the source, start the thread |
-| `CameraStream._loop()` | — | None | Read → stamp `t` and `seq` → `process_fn(frame)` → write the result to its slot; count fps |
-| `CameraStream.fps()` | — | float | Measured frame rate, for health and the display |
-| `source.open()` | — | None | CSI: configure and start Picamera2. USB: open by path, set size, YUYV, buffer size 1 |
-| `source.read()` | — | image or None | One BGR frame |
-| `source.get_exposure()` | — | (exposure\_us, gain) | CSI: from frame metadata. USB: from the V4L2 controls named in config |
-| `source.set_exposure(exposure_us, gain)` | numbers | None | Manual exposure with auto-exposure and auto white balance off |
-| `source.close()` | — | None | Release the camera |
+**Sabertooth setup (confirmed):** 2x12, packetized serial, address 128, 9600
+baud (factory; changed only by command 15), Pi TX to S1, grounds joined, SLA
+battery; channels and inverts confirmed on the bench. S2 is an active-low stop
+input. The serial timeout is not stored, so `open` sends it every run.
 
-### hal/exposure.py
+### perception/color.py: the only place colour tests are applied
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `lock_after_warmup(source, cfg)` | source | None | Let auto-exposure settle for `CAM_WARMUP_S` on the course, then fix those values, capped at `EXPOSURE_MAX_US` to limit motion blur |
-| `manage_step(source, mean_v, hold, cfg)` | source, ROI brightness, hold flag | None | Managed mode only: every `EXPOSURE_CHECK_FRAMES`, nudge exposure by `EXPOSURE_STEP` toward `EXPOSURE_TARGET_V`; does nothing while `hold` is set |
+| Function | Job |
+| --- | --- |
+| `mask_yellow(hsv, cfg)` | Hue range plus minimum saturation and brightness |
+| `road_v_cut(hsv, roi, cfg)` | Otsu on the region's V, clamped to `ROAD_V_T_MIN`-`ROAD_V_T_MAX` |
+| `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True)` | Dark and unsaturated; with `drop_green`, hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` are never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
+| `mask_dash(img, cfg)` | Lab b* ≥ `DASH_LAB_B_MIN`: our dashes, even washed out |
+| `mask_white(hsv, cfg)`, `mask_red(hsv, cfg)` | White relative to the frame's bright percentile; red's two hue ranges |
+| `mask_dark_lines(img, cfg)` | Thin dark lines (black-hat): sign outlines |
+| `roi_brightness(hsv, roi)` | Mean V |
+| `front_lane_roi(cfg, w, h)` | Rows covered by `FRONT_BANDS` |
+| `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; white and red only for sign frames |
+| `make_side_masks(frame, cfg)` | The side frame's road mask and mean V; **(planned)** with the skirt region excluded |
 
-### hal/imu.py — `ImuReader(i2c_bus, address)`
+### perception/pipeline.py and worker.py
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `start()` | — | None | Put the BNO055 in IMUPLUS mode (magnetometer off), take the first yaw as 0, start the 50 Hz thread |
-| `read_raw()` | — | (heading\_deg, gyro\_z\_dps) | One read from the sensor |
-| `_to_robot_yaw(heading_deg, prev_yaw)` | raw heading, last yaw | float (deg) | Flip to counter-clockwise-positive and unwrap across 0/360 |
-| `_plausible(new_yaw, prev_yaw, dt)` | two yaws, seconds | bool | False if the implied rate exceeds `IMU_MAX_RATE_DPS` |
-| `measure_drift(seconds)` | duration | float or None | Only while the motors are stopped (IDLE, STOP\_HOLD): yaw change ÷ time. Stored if below `IMU_DRIFT_MAX_DPS`, otherwise rejected as "not really still" |
-| `_loop()` | — | None | Read → convert → subtract stored drift × elapsed → gate → write `ImuSample`; `valid=False` after `IMU_MAX_REJECTS` rejects in a row |
+| Function | Job |
+| --- | --- |
+| `process_front_frame(frame, signs_enabled, cfg, tracker, sign_model, pacer, with_vision=True)` | Front thread entry: masks, lane, then `process_vision` unless the worker does it |
+| `process_vision(frame, line_px, signs_enabled, cfg, sign_model, pacer, masks)` | Location evidence, and signs paced at `SIGN_HZ` (`SignPacer`) |
+| `start_worker`, `run_worker`, `stop_worker`, `take_result`, `put_latest` | Vision worker process; one-slot results queue |
 
-The BNO055 relies on I²C clock stretching, which has caused read errors on Raspberry Pi boards; if reads glitch, lower the I²C clock or use the sensor's UART mode (only `read_raw()` changes). Mount it away from the motors and Sabertooth, on a soft mount to damp omni-wheel vibration.
+### perception/front_lane.py
 
-### hal/sabertooth.py — `SabertoothDriver(port, baud, address)`
+| Function | Job |
+| --- | --- |
+| `find_yellow_x(yellow_band, min_px, window_px, prefer_x)` | Densest yellow column in a band, or None |
+| `find_road_edges(road_band, seed_x, min_px, cfg)` | Edges of the continuous road stretch around a seed column; small gaps bridged |
+| `road_span(road_band, min_px, cfg)` | Widest road stretch (also used by the flare test) |
+| `centre_in_band(yellow_x, left_x, right_x, half_road_px)` | Yellow if found, else the road's middle, else one edge ± half the road |
+| `band_to_ground(x_px, band, img_cx)` | Pixel → (forward, lateral) m from the rear axle |
+| `fit_robust(points_m, weights, cfg)` | Weighted line fit; drops the worst point while it misses a fit of the others by more than `LANE_OUTLIER_M` |
+| `line_to_errors(fit)` | Lateral at the rear axle and heading |
+| `LaneTracker`: `window_fit`, `update` | Search window from the last confident fit |
+| `process_front_lane(masks, cfg, t, seq, tracker)` | All bands → fit → `FrontLaneObs`; conf from bands found and fit error |
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `open()` | — | None | Open the serial port (pyserial), no bauding byte (the 2x12 keeps a stored baud rate), set the serial timeout (command 14, in 100 ms units) |
-| `set(cmd)` | `MotorCmd` | None | Apply deadband and invert flags, send one packet per motor |
-| `stop()` | — | None | Send speed 0 to both motors; called by `shutdown` and SAFE\_STOP |
-| `_side_packet(x, channel)` | −1 to 1, 1 or 2 | bytes | Forward command (0 for motor 1, 4 for motor 2) or reverse (1 or 5) with value round(abs(x) × 127) |
-| `_packet(command, value)` | ints | bytes | address, command, value, (address + command + value) & 0x7F |
-| `_with_deadband(x)` | −1 to 1 | float | Lift small non-zero commands above `MOTOR_DEADBAND` so the wheels actually move |
+### perception/location.py: front-camera junction cues
 
-Packetized serial sends 4-byte packets (address 128–135, command, value 0–127, 7-bit checksum). With the timeout set, `control_step` must send every loop, even when nothing changed, or the Sabertooth stops the motors. The serial timeout is off at power-up and is not stored, so open() must send it on every run.
-
-**Confirmed setup:** Sabertooth 2x12 in packetized serial mode at address 128, powered from an SLA battery, with the Pi's TX wired to S1 and the Pi's ground to 0V. It runs at 9600 baud from the factory; only command 15 changes that, and the new rate is stored. In this mode S2 is an active-low emergency stop, pulled high internally, so a button from S2 to 0V stops both motors. S1 expects 0–5 V TTL and the Pi drives 3.3 V, so confirm reliable reception on the bench.
-
-| DIP switch | Required | Meaning |
-| --- | --- | --- |
-| 1 | OFF | Packetized serial needs 1 and 2 both OFF |
-| 2 | OFF | Packetized serial needs 1 and 2 both OFF |
-| 3 | ON | Lithium cutoff off, for the SLA battery (OFF enables lithium cutoff) |
-| 4 | ON | Address 128 needs 4, 5 and 6 all ON |
-| 5 | ON | Address 128 needs 4, 5 and 6 all ON |
-| 6 | ON | Address 128 needs 4, 5 and 6 all ON |
-
-Reported setting: on, on, on, off, off, off. Read as switches 1 to 6, that is analog mode (1 and 2 ON) and the driver will ignore serial commands. Read as 6 to 1, it is packetized serial at address 128 with lithium cutoff enabled. Check the numbers printed on the switch block.
-
-### perception/color.py
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `mask_yellow(hsv, cfg)` | HSV image | mask | Hue range plus minimum saturation; the brightness bound is kept loose |
-| `mask_green(img, cfg)` | BGR image | mask | Green chromaticity G ÷ (R+G+B) above `GREEN_CHROM_MIN`, ignoring pixels too dark to judge. Ratios barely change with brightness or the robot's own shadow |
-| `mask_road(hsv, roi, cfg, drop_green=True)` | HSV, region | mask | Dark and unsaturated; the darkness threshold comes from Otsu on the region's V channel each frame, clamped to `ROAD_V_T_MIN`–`ROAD_V_T_MAX`. Green hues (`ROAD_GREEN_H_MIN`–`ROAD_GREEN_H_MAX`, S at least `ROAD_GREEN_S_MIN`) are never road on the front camera: dull grass beyond a mat seam otherwise passes and reads as a junction flare. The side camera keeps them (its view of the road is greenish) |
-| `mask_white(hsv, cfg)` | HSV | mask | Low saturation and brightness above `WHITE_V_REL` × the frame's bright percentile (relative, not absolute) |
-| `mask_red(hsv, cfg)` | HSV | mask | Two hue ranges (red wraps around 0/179) plus minimum saturation |
-| `roi_brightness(hsv, roi)` | HSV, region | float | Mean V, for exposure management and health |
-| `make_front_masks(frame, cfg)` | `Frame` | `FrontMasks` | Downscale, convert once, build all front masks |
-| `make_side_masks(frame, cfg)` | `Frame` | (road, green) | Same for the side camera |
-
-### perception/pipeline.py
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `process_front_frame(frame, signs_enabled, sign_model, cfg, tracker=None)` | `Frame`, flag | `FrontResult` | Front thread entry: masks once, lane, junction, and signs only when the flag is set and `SIGN_HZ` allows |
-| `process_side_frame(frame, cfg)` | `Frame` | `SideResult` | Side thread entry: masks, edge, opening |
-
-### perception/front\_lane.py
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `find_yellow_x(yellow_band)` | mask strip | float or None | Column centroid of yellow pixels; None if fewer than `MIN_LINE_PX` |
-| `find_road_edges(road_band)` | mask strip | (left\_x, right\_x), either may be None | Outer extent of the black road in the band |
-| `centre_in_band(yellow_x, left_x, right_x, half_road_px)` | x values, band width | float or None | Yellow x if found; else the midpoint of both edges; else one edge ± half the road width. Covers the gaps between dashes |
-| `band_to_ground(x_px, band, img_cx)` | x, band calibration | (forward\_m, lateral\_m) | Pixel → metres from the rear axle, using `FRONT_BANDS` |
-| `fit_centre_line(points_m)` | list of (forward, lateral) | (slope, intercept) or None | Least-squares line; None with fewer than 2 points |
-| `fit_robust(points_m, weights, cfg)` | band points, weights | (fit or None, kept indices) | Weighted line fit (road-edge points count LANE\_EDGE\_WEIGHT). Drops the point farthest from a fit of the OTHER points while it misses by more than LANE\_OUTLIER\_M, keeping at least LANE\_MIN\_KEEP; judging each point without itself stops an outlier in the nearest or farthest band from hiding |
-| `LaneTracker` | fit, conf, t | window\_fit(t) → fit or None | The last fit with conf ≥ LANE\_SEARCH\_MIN\_CONF, used as the next frame's search window (±LANE\_SEARCH\_M per band) while it is younger than LANE\_SEARCH\_MAX\_AGE\_S. One per camera thread (main.py) and one per replay |
-| `line_to_errors(fit)` | line | (lateral\_m, heading\_err\_rad) | Lateral at forward = 0 (the rear axle) and heading from the slope, signs per the conventions |
-| `process_front_lane(masks, cfg, t, seq, tracker=None)` | `FrontMasks` | `FrontLaneObs` | Runs the above over every band (with a tracker, yellow is searched for only near the last fit), then fit\_robust; `conf` from bands found and fit residual; keeps band points in pixels for overlays |
-
-**Stray yellow.** Two guards keep a crossing line, a sign or a yellow patch beside the road from bending the fit. The search window ignores yellow more than `LANE_SEARCH_M` from where the last confident fit puts the line, so a crossing line's pixels inside the window average out on the line itself; if the line jumps outside the window, that band falls back to the road edges, and once the last fit is older than `LANE_SEARCH_MAX_AGE_S` the whole width is searched again. The outlier-resistant fit then drops a band point that disagrees with the others; a dropped band lowers `conf` like a missing one.
-
-### perception/side\_lane.py
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `find_boundary_x(road, green, rows)` | masks, `SIDE_ROWS` | float or None | Median road → green transition column across the sample rows (which side is road is set by `SIDE_ROAD_ON_LEFT`) |
-| `edge_to_offset(x_px, cfg)` | x | float (m) | (x − `SIDE_TARGET_PX`) × `SIDE_M_PER_PX`: the robot's offset from the yellow line, measured at the camera |
-| `is_opening(green, cfg)` | mask | bool | Green fraction below `SIDE_GREEN_MIN_FRAC`: a road leaves to the right here |
-| `process_side_lane(frame, cfg)` | `Frame` | `SideLaneObs` | Masks → boundary → offset; `conf` from how many rows found the edge |
-
-Passing a right-hand branch, the edge disappears, so `conf` drops and fusion falls back to the front camera automatically.
-
-### perception/intersection.py
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `crossing_line_row(yellow_mask, cfg)` | mask | int or None | Lowest row where yellow spans more than `CROSS_LINE_MIN_FRAC` of the width: the crossing road's centre line |
-| `road_widening(road_mask, cfg)` | mask | float (0–1) | How far black road extends past its normal width in the look-ahead bands, either side |
-| `process_intersection(masks, cfg, t, seq)` | `FrontMasks` | `IntersectionObs` | `approach_score` from both cues; `crossing_line_y` is the fallback position fix |
+| Function | Job |
+| --- | --- |
+| `row_to_metres(row, cfg)` | Lane-size row → m ahead of the rear axle, between band centres only |
+| `yellow_on_road(yellow, road)` | Yellow with road on both sides in its row (painted lines lie on road) |
+| `crossing_line_row(yellow, road, cfg)` | Nearest row where the cross road's dashed line, gaps closed and a few rows either side searched, covers `CROSS_LINE_MIN_FRAC` of the width, on road `CROSS_ROAD_EXTRA_M` wider than ours |
+| `road_widening(road, yellow, cfg)`, `flare_row(widening, cfg)` | Road width per strip against the bottom of the view; the flare needs `FLARE_WIDE_STRIPS` strips `FLARE_MIN_M` wider and a normal base |
+| `dash_positions(dash_mask, line_px, cfg)` | Our own dashes along the fitted line, as m ahead |
+| `process_location(masks, cfg, t, seq, line_px)` | → `LocationEvidence` with annotations |
 
 ### perception/signs.py
 
-Candidates are still found by colour and shape; a linear SVM on HOG features reads them. HOG records edge directions and normalises each small block, so overall brightness and contrast changes mostly cancel, and CLAHE evens out shadows and glare first. Reading one crop should take about 1 ms on the Pi 5 (an estimate; confirm when profiling).
+The signs are white cards with a thin black outline (about 1.33 wide to tall)
+around an arrow or, for PAUSE, a red octagon. They stand front-left, about 1
+inch off the ground, at the far-left corner of the junction.
 
-The SVM has five classes: STOP, LEFT, RIGHT, STRAIGHT and NONE. NONE is trained on false candidates (glare, mat seams, white objects off the course), so rejecting them is learned, not only thresholded.
+| Function | Job |
+| --- | --- |
+| `sign_roi`, `sign_boxes(frame, scale, cfg)` | Search `SIGN_ROI`; outline candidates, padded by `SIGN_BBOX_PAD_FRAC` |
+| `find_sign_candidates(line_mask, cfg)` | Outlines whose hull is a well-filled rectangle of the card's aspect, mostly empty inside, not cut by the region's edge |
+| `pick_sign`, `crop_sign`, `normalise_crop` | Largest candidate; crop from the full frame; grey, `SIGN_CROP_PX`, CLAHE (training uses the same function) |
+| `make_hog`, `hog_features`, `load_sign_model`, `classify_sign` | HOG (1,764 values) and a linear SVM in NumPy; returns (sign, margin, scores) |
+| `red_check(crop_hsv, cfg)` | PAUSE also needs `SIGN_RED_MIN_FRAC` red |
+| `process_signs(frame, masks, model, cfg)` | → `SignObs`; NONE under `SIGN_MARGIN_MIN`; without a model, candidates only |
+| `outline_box`, `scale_box`, `sign_label` | Drawing helpers: the box on the black outline, between image sizes, the label |
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `find_sign_candidates(white_mask, cfg)` | mask | list of bbox | Contours → keep four-cornered blobs of sign size and aspect on `SIGN_SIDE` of the road |
-| `pick_sign(candidates)` | list of bbox | bbox or None | Largest candidate: the nearest sign on our side, not one meant for another approach |
-| `crop_sign(frame, bbox, scale)` | full `Frame`, bbox | image | Crop from the full-resolution frame |
-| `normalise_crop(crop, cfg)` | crop | grayscale square | Grayscale, resize to `SIGN_CROP_PX` × `SIGN_CROP_PX`, then CLAHE (`SIGN_CLAHE_CLIP`, `SIGN_CLAHE_TILES`). Training calls this same function, so the Pi and the laptop see identical crops |
-| `load_sign_model(path, cfg)` | `SIGN_MODEL_PATH` | `SignModel` | Reads `sign_svm.npz`: weights (one row per class), biases, class names and the HOG settings used in training, and builds the `cv2.HOGDescriptor` from them. Called once by `build_system`; a missing file, or a crop size that differs from `SIGN_CROP_PX`, stops start-up with a clear error |
-| `hog_features(gray, model)` | normalised crop | float32 vector | `model.hog.compute(gray)`: 1,764 values at the default settings (64 px window, 16 px blocks, 8 px stride and cells, 9 bins) |
-| `classify_sign(features, model)` | vector | (SignType, score) | Class scores = weights · features + biases, one NumPy product, so the Pi needs no scikit-learn. The best class wins; score = best minus runner-up |
-| `red_check(crop_hsv, cfg)` | crop | bool | Red fraction ≥ `SIGN_RED_MIN_FRAC` |
-| `process_signs(frame, masks, model, cfg)` | `Frame`, `FrontMasks`, `SignModel` | `SignObs` | Candidates → pick → crop → normalise → HOG → classify. NONE when score < `SIGN_MARGIN_MIN`, or when the SVM says STOP but `red_check` fails |
+Training (laptop, scikit-learn): record with `tools/record.py`, crop with
+`tools/collect_signs.py` (`--all`, `--random N` for NONE), sort into
+`signs_data/<class>/`, train with `tools/train_signs.py` (augmented, never
+flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 
-`SignModel` is a small dataclass in `types.py` (`hog`, `weights`, `biases`, `classes`). `build_system` loads it and passes it to `process_front_frame`.
+### perception/side_surface.py
 
-### Training the sign classifier
-
-The model is trained on the laptop and copied to the Pi as one file. Retrain whenever the signs, the lighting or the front camera mount change.
-
-1. **Record.** Drive past every sign type with `tools/record.py` under each lighting condition: room lights, daylight, lamps, your own shadow on the sign. Include several distances and slight angles.
-2. **Collect.** `tools/collect_signs.py <recording>` runs `find_sign_candidates`, `pick_sign`, `crop_sign` and `normalise_crop` over every frame and saves each crop as a PNG in `signs_data/unsorted/`, named by recording and frame number.
-3. **Sort.** Move each crop into `stop/`, `left/`, `right/`, `straight/` or `none/`. Aim for 50–100 per sign class and at least as many in `none/`; every false candidate belongs there.
-4. **Train.** `tools/train_signs.py signs_data/` augments each crop (brightness and contrast changes, rotation within ±8°, scale ±10%, small shifts, slight blur), computes HOG and fits a scikit-learn `LinearSVC`. It never flips crops horizontally: a flipped LEFT is a RIGHT.
-5. **Check.** Whole recordings are held out for testing, at least one per lighting condition, because neighbouring frames are near-copies. The tool prints accuracy and a confusion matrix on them, suggests `SIGN_MARGIN_MIN`, and writes `models/sign_svm.npz`.
-6. **Deploy.** Copy the file to the Pi and replay a recording with `tools/replay.py` to confirm the sign box and label.
-
-If held-out errors still cluster in glare or shadow with more data, the same sorted crops can train a small CNN; only `hog_features` and `classify_sign` would change.
+| Function | Job |
+| --- | --- |
+| `classify_surface(road_mask, cfg)` | Road fraction of `SIDE_BOX`; ROAD at ≥ `SIDE_ROAD_MIN_FRAC`, GRASS at ≤ `SIDE_GRASS_MAX_FRAC`, mixed between |
+| `process_side_frame(frame, cfg)` | Side thread entry → `SideResult` with the box drawn in its class colour; **(planned)** the skirt region drawn greyed out |
+| **(planned, turn step 7)** `axle_line_x` | The crossing road's yellow line in the side view, through the side ground calibration, as m ahead of the rear axle |
 
 ### estimation/
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `is_fresh(obj, now, cfg)` | any result | bool | `t` within `MAX_OBS_AGE_S` |
-| `side_to_axle(offset_m, heading_err_rad, cfg)` | side offset, heading | float (m) | Offset − `SIDE_CAM_X_M` × sin(heading): moves the side reading to the rear axle |
-| `fuse_lane(front, side, imu, road_yaw, side_bias, now, cfg)` | `FrontResult`, `SideResult` (either may be None), latest IMU sample, RoadYaw, SideBias | `LaneEstimate` | Lateral error at the axle: side reading plus learned offset, gated on disagreement, weighted by conf ÷ σ². Heading from the front camera, else road\_yaw − yaw (heading\_src). Raw `cam_gap_m` when both are good |
-| `LaneFilter.update(front, side, imu, speed_cmd, side_bias, road_yaw, now)` | FrontResult, SideResult (either may be None), latest IMU sample, commanded speed, SideBias, RoadYaw | `LaneEstimate` | Replaces fuse\_lane once built. Predicts lateral and heading from the IMU yaw rate and speed to each new reading's frame time, gates the reading, corrects with it (noise σ² ÷ conf), then outputs the estimate moved forward to now. Coasts up to LANE\_PREDICT\_MAX\_S with no accepted reading |
-| `LaneFilter.reset()` | — | None | Called on entering LANE\_FOLLOW or REACQUIRE and after TURN; the filter restarts from the next front reading, or a side reading with heading road\_yaw − yaw |
-| `SideBias.update(raw_gap_m, state, heading_err_rad)` | front − side gap before correction, State, heading | None | In LANE\_FOLLOW, with both conf ≥ FUSE\_GAP\_MIN\_CONF and \|heading\| ≤ SIDE\_BIAS\_MAX\_HEADING\_RAD: blend the gap in by SIDE\_BIAS\_ALPHA, clamped to ±SIDE\_BIAS\_MAX\_M |
-| `SideBias.get()` | — | float (m) | The learned side offset, added to the side reading in fuse\_lane; starts at 0 each run |
-| `RoadYawTracker.update(imu, lane, state, now)` | IMU, estimate, state | None | In LANE\_FOLLOW or APPROACH, with a front-camera heading (heading\_src = front), lane `conf` ≥ `ROAD_YAW_MIN_CONF` and yaw rate under `ROAD_YAW_MAX_RATE_DPS`: blend yaw + heading error into `road_yaw` by `ROAD_YAW_ALPHA` |
-| `RoadYawTracker.after_turn(direction)` | +1 left, −1 right | None | New road direction = old ± 90°, used until the camera re-anchors it |
-| `RoadYawTracker.get()` | — | `RoadYaw` | Value, last anchor time, valid |
-| `check_health(front, side, imu, lane, road_yaw, fps, overruns, cfg)` | latest everything | list of Warning | One small test per warning, each in its own helper. CAMS\_DISAGREE also fires when the side offset sits at SIDE\_BIAS\_MAX\_M, or after FUSE\_GATE\_WARN\_COUNT gate rejections in a row |
+| Function | Job |
+| --- | --- |
+| `is_fresh(obj, now, cfg)` | `t` within `MAX_OBS_AGE_S` |
+| `fuse_lane(front, now, cfg)` | The front lane at the rear axle as a `LaneEstimate` (front camera only) |
+| `RoadYawTracker`: `update(imu, lane, state, now)`, `after_turn(direction)`, `reset()`, `get()` | Anchors in LANE_FOLLOW and APPROACH with conf ≥ `ROAD_YAW_MIN_CONF` and yaw rate < `ROAD_YAW_MAX_RATE_DPS`; turns ±90° with the robot; reset at each run start |
+| `off_road_deg(imu, road_yaw)` | Degrees to turn back to the road, or None |
+| `LocationTracker`: `update(evidence, speed_cmd, now, sign, side)`, `get`, `reset`, `learned_speed` | The location service (next section) |
+| `check_health(front, side, imu, lane, road_yaw, fps, overruns, motor_error, now, cfg, vision_age)` | One test per `HealthWarning`; each camera has its own fps minimum (`fps_min`) |
 
-### behaviour/sign\_voter.py — `SignVoter(cfg)`
+### behavior/
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `add(obs)` | `SignObs` | None | Count consecutive identical signs; ignores a result already counted (same `seq`) |
-| `decided()` | — | SignType or None | The sign once seen `SIGN_VOTES_NEEDED` times in a row |
-| `reset()` | — | None | Clear after each junction |
-
-### behaviour/state\_machine.py — `Behaviour(cfg)`
-
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `step(front, side, lane, road_yaw, sign, imu, commands, now)` | latest results | State | Commands first (START, STOP), then safety, then the current state's handler |
-| `_check_safety(lane, imu, now)` | estimate, IMU | reason or None | Lane lost longer than `LANE_LOST_TIMEOUT_S`, data stale, or a motor serial error → SAFE\_STOP with the reason |
-| `_on_<state>(…)` | per state | next State | One small handler per state (Behaviour state machine section) |
-| `choose_action(sign, stop_done, cfg)` | SignType or None, bool | Action | Sign → action; a STOP already served or no sign → `DEFAULT_ACTION` |
-| `_enter(state, now)` | new state | None | Record entry time and the position-fix cue; set `yaw_target_deg` from `road_yaw` for TURN (± 90°) and CROSS; set or clear `signs_enabled` and `exposure_hold`; start a drift measurement in IDLE and STOP\_HOLD |
+| Function | Job |
+| --- | --- |
+| `SignVoter`: `add(obs)`, `decided()`, `reset()` | `SIGN_VOTES_NEEDED` in a row; holds the decision until `SIGN_CLEAR_FRAMES` NONE or another sign wins; median box |
+| `Behaviour(cfg, signs_enabled, exposure_hold, drift_request)`: `step(front, side, lane, road_yaw, sign, imu, commands, motor_error, now, location)` | Order: judging pause, commands, recovery, safety, then the state's handler. See Behaviour state machine |
+| `choose_action(sign, stop_done, cfg)` | Sign → action; a PAUSE already served or no sign → `DEFAULT_ACTION` |
 
 ### control/
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `LaneController.update(est, yaw_rate_dps, dt, speed)` | `LaneEstimate`, IMU rate | steer | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, with the first two terms scaled by CRUISE\_SPEED ÷ max(speed, LANE\_GAIN\_MIN\_SPEED) when LANE\_GAIN\_SPEED\_SCALING is on (off by default); smoothed, clamped to `STEER_MAX` |
-| `LaneController.reset()` | — | None | Clear the smoothing filter when a lane state starts |
-| `turn_steer(yaw_deg, target_deg, cfg)` | yaw, target | steer | P on yaw error, clamped, never below `TURN_MIN_STEER` so it doesn't stall |
-| `turn_done(yaw_deg, target_deg, front_conf, cfg)` | yaw, target, front lane conf | bool | Error under `TURN_TOL_DEG`, or under `TURN_HANDOFF_DEG` once the front camera sees the new line with `conf` ≥ `TURN_HANDOFF_CONF` |
-| `vision_turn_steer(front, direction, cfg)` | `FrontResult` | (steer, done) | Fallback if the IMU goes invalid mid-turn: pivot at `VISION_TURN_STEER` until the front camera sees the line with small heading error |
-| `hold_steer(yaw_deg, target_deg, cfg)` | yaw, target | steer | Gentler P (`HOLD_KP`) to drive straight on `road_yaw` across a junction |
-| `target_speed(state, est, cfg)` | State, estimate | 0–1 | Per-state base speed, scaled down by low `conf`, large heading error, or the cameras disagreeing by more than CAM\_GAP\_WARN\_M (after the learned offset). Capped at APPROACH\_SPEED while heading\_src is imu |
-| `drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg)` | all of the above | `DriveCmd` | Picks the steering source for the state (lane, hold, turn, vision turn or none) plus the speed |
-| `mix(cmd, cfg)` | `DriveCmd` | `MotorCmd` | left = v − `STEER_GAIN`·steer, right = v + `STEER_GAIN`·steer, where steer first gets STEER\_TRIM for the current speed and, if non-zero, a lift of STEER\_DEADBAND; rescaled to ±1; speed 0 with steer pivots about the rear axle |
+| Function | Job |
+| --- | --- |
+| `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
+| `turn_steer(yaw, target, cfg)` | P on yaw error, clamped to ±1, at least `TURN_MIN_STEER` |
+| `turn_done(...)` | Baseline: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row. Assist (a) adds the front-camera handoff |
+| `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line. Kept but not used: an IMU lost mid-turn is a SAFE_STOP (decision 019) until this is tested like an assist |
+| `hold_steer(yaw, target, cfg)` | Gentle P (`HOLD_KP`) to hold `road_yaw` |
+| `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
+| `drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw)` | The one motion selector: one `DriveCmd` per loop for the state (see Turn service, Motor authority) |
+| `mix(cmd, cfg)` | Wheels from speed and steer, with measured `STEER_TRIM` and `STEER_DEADBAND` |
+| `ManualControl`: `take`, `step(state, imu, now)` | Driving by hand in IDLE and SAFE_STOP (approved exception, decision 012) |
 
-### ui/
+### ui/ (operator process) and main.py
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `start_ui(cfg)` | config | (process, packet\_q, cmd\_q) | Start the display process (multiprocessing, spawn) with a one-slot packet queue and a small command queue |
-| `make_ui_packet(sys, include_views)` | system | `UiPacket` | Numbers every loop; camera views only every `UI_IMAGE_EVERY` loops |
-| `send(packet_q, packet)` | queue, packet | None | `put_nowait`; when full, drop the packet |
-| `read_commands(cmd_q)` | queue | list of UiCommand | Non-blocking |
-| `run_ui(packet_q, cmd_q, cfg)` | queues | — | Display process loop: newest packet → `Screen.draw` → taps → wait for `UI_HZ` |
-| `Screen.draw(packet, view)` | packet, view | None | Compose the chosen view at `DISPLAY_SIZE` |
-| `draw_status(img, packet)` | image, packet | None | State, speeds, errors, IMU, sign vote, fps, warnings |
-| `draw_front_overlay(img, front)` | image, `FrontResult` | None | Band points, fitted line, crossing line, sign box and label |
-| `draw_side_overlay(img, side)` | image, `SideResult` | None | Detected edge column, target column, opening flag |
-| `Screen.handle_input(events)` | pygame events | UiCommand or None | Tap zones and keys |
+| Function | Job |
+| --- | --- |
+| `start_ui`, `stop_ui`, `make_ui_packet`, `send`, `read_commands`, `read_ui` | Main-process side of the operator link |
+| `run_ui(packet_q, cmd_q, cfg)` | Operator process loop: newest packet → `Screen.draw` → input → announcer |
+| `Screen`: `update`, `draw`, `next_view`, `handle_input` | Views DRIVE, CAMERA, DIAGNOSTIC; banner; control column |
+| `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
+| `Gamepad.poll(events, state)` | PS5 buttons → `UiCommand`s; triggers and stick → `ManualInput` |
+| `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
+| `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
+| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop |
 
-### main.py
+## Location service
 
-| Function | Inputs | Returns | Job |
-| --- | --- | --- | --- |
-| `build_system(cfg)` | config | `System` | Create slots, flags, sources, camera streams, IMU, Sabertooth, trackers, controllers, behaviour, display process |
-| `control_step(sys, now)` | system, time | None | Read slots → `fuse_lane` → `road_yaw.update` → `voter.add` → `check_health` → `behaviour.step` → `drive_for_state` → `mix` → `saber.set` (every loop) → UI packet |
-| `run(sys)` | system | None | Fixed-rate loop at `CONTROL_HZ`; counts overruns |
-| `shutdown(sys)` | system | None | `saber.stop()` first, then the display process and threads; always runs (try/finally, Ctrl-C) |
+s is the rear axle's distance along the road from the junction centre in
+metres, negative before it. s = 0 is the rear axle over the cross road's centre
+line, which is the junction centre (decision 007).
 
-## Behaviour state machine
+**Sources, best first, on each new front frame:**
 
-Nine states decide who steers and how fast. Every junction exits through REACQUIRE, where the lane controller absorbs leftover turn error, and turn and crossing targets come from the camera-anchored `road_yaw` rather than the raw IMU heading.
+1. **Crossing line:** s = −`crossing_dist_m`. Seen from 1.29 m to 0.66 m ahead.
+   Within a pass a fix more than `LOCATION_BACK_MAX_M` behind s is ignored.
+2. **Flare:** s = −(`flare_dist_m` + `FLARE_TO_CENTRE_M`). Ignored once the
+   crossing line has fixed s in the pass, and it never moves s back.
+3. **Dash odometry:** s += how far our own line's dashes slid since the last
+   frame (`dash_travel`). Measures real motion.
+4. **Learned speed:** s += learned m/s per unit × speed command, when dashes
+   can't be matched. Lowers `conf` (`LOCATION_DR_CONF_M`).
+5. Else s holds.
 
-*Diagram: Behaviour state machine · 9 states, SAFE_STOP reachable from all (drawn in the live doc).*
+**Side camera edges:** the side box's road fraction crossing `SIDE_EDGE_FRAC`
+upwards (ENTRY: the corner's grass leaving the view) and downwards (EXIT: the
+far side's grass returning) is compared with the estimate at that moment
+(interpolated between front frames); with `SIDE_FIXES_ENABLED` the difference
+corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. **On the new
+mount these positions are unmeasured: side fixes stay off, with a log line,
+until `SIDE_EDGES_M` is re-measured (planned, Phase 3).**
 
-DECIDE runs for a single step, so the robot only stops when a STOP sign was voted. For a turn, the advance after the position fix places the rear axle over the junction centre before the pivot; both advance times are measured on the course.
+**Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
+fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
+None. A run must start where the crossing line comes into view (more than
+0.66 m before the junction).
+
+**Accuracy** (tape, recordings truth_1 and truth_2, side fixes off): within
+about 2 cm up to the last crossing-line fix; through the junction the dashes
+undercount, so at the true centre the estimate reads 2-6 cm short.
+
+### Zones
+
+The zone is where s + `ZONE_REF_X_M` (0: the rear axle decides) falls among
+`ZONE_BOUNDS_M`, measured on the mat with a tape. Zones only move forward within
+a pass.
+
+| Zone | Starts at s (m) | Notes |
+| --- | --- | --- |
+| Read the sign | when the sign is cut off by the front camera's view, else −0.93 (`READ_SIGN_LATEST_M`) | Sign box within `SIGN_CUT_EDGE_PX` of the edge, then `SIGN_CUT_READINGS` readings with none |
+| Pause zone | −0.65 | DECIDE runs here (decision 009) |
+| Entering intersection | −0.55 | |
+| Turn zone | −0.10 | The pivot (s = 0) falls inside it |
+| Exiting intersection | +0.05 | |
+| Continue travel | +0.35 | |
+
+`LocationObs.pause_point_ready` and `turn_point_ready` are true from the PAUSE
+and TURN zones on, so a zone skipped by a fix still triggers them.
+
+## Side camera
+
+The camera sits on its side on the back-right of the battery (decision 001). In
+its raw image the robot's skirt fills about the left 25%; on a straight it sees
+only grass beyond the road edge.
+
+| Job | How | Status |
+| --- | --- | --- |
+| Junction opening | The box's road fraction rising (ENTRY edge) | Box and edges to re-measure (Phase 3) |
+| Far side of the cross road | Road fraction falling (EXIT edge) | Same |
+| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle | Planned (turn steps 6-8) |
+| Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
+
+**(planned, Phase 3)**
+
+- One rotation brings each frame back so the image's horizontal axis runs along
+  the robot.
+- One config region marks the skirt, which is excluded from the road mask, the
+  box's road fraction and `mean_v`, and drawn greyed out on the side view.
+- `SIDE_BOX` moves into the visible grass, level with the rear axle.
+- `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` and `SIDE_CAM_X_M` are unmeasured until
+  re-measured (`tools/side_fixes.py --tape`, a tape on the mat).
+
+## Run modes and the behaviour state machine
+
+| Mode | What the robot does |
+| --- | --- |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service) |
+| QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
+| QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
+
+Modes change only in IDLE. Signs are read through a whole intersection-quiz
+run, in QUIZ_SIGNS, and from APPROACH to the end of the junction in DRIVE.
 
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
-| IDLE | None | 0 | Measures IMU drift while still. START (tap or key) once `calib_gyro` = 3, or after `IMU_CALIB_WAIT_S` with a warning → LANE\_FOLLOW |
-| LANE\_FOLLOW | Lane controller | `CRUISE_SPEED` | `approach_score` ≥ `APPROACH_ON` → APPROACH. `road_yaw` re-anchored continuously; managed exposure allowed |
-| APPROACH | Lane controller | `APPROACH_SPEED` | Position fix → DECIDE: the right-side opening holds for SIDE\_OPENING\_FRAMES in a row (exact, preferred; ignored outside APPROACH), or the crossing line passes `STOP_LINE_Y_FRAC` (fallback when there is no right branch). `approach_score` < `APPROACH_OFF` → LANE\_FOLLOW. Entry sets `signs_enabled` and `exposure_hold` |
-| DECIDE | — | — | Same step: `choose_action(voter.decided(), stop_done)` → STOP\_HOLD, TURN or CROSS; records which cue fired and whether an opening was seen. RIGHT with no opening seen → SAFE\_STOP (proposed) |
-| STOP\_HOLD | None | 0 | `STOP_HOLD_S` elapsed → DECIDE with `stop_done` set. Re-measures IMU drift while still |
-| TURN | Advance: `hold_steer` on `road_yaw`. Rotate: `turn_steer` to `road_yaw` ± 90° | Advance: `APPROACH_SPEED` for `ADVANCE_AFTER_OPENING_S` or `ADVANCE_AFTER_LINE_S`, by cue. Rotate: `TURN_SPEED` (0 = pivot) | `turn_done` → REACQUIRE, then `road_yaw.after_turn`. IMU invalid → finish with `vision_turn_steer`. `TURN_TIMEOUT_S` → SAFE\_STOP |
-| CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | Right edge back after the opening for SIDE\_EDGE\_BACK\_FRAMES in a row (preferred), or front lane `conf` high past the junction → REACQUIRE. `CROSS_TIMEOUT_S` → REACQUIRE |
-| REACQUIRE | Lane controller | `REACQUIRE_SPEED` | `conf` ≥ `REACQUIRE_CONF` for `REACQUIRE_FRAMES` → LANE\_FOLLOW; voter reset, `signs_enabled` and `exposure_hold` cleared |
-| SAFE\_STOP | None | 0 | Reason shown on the display; manual START → IDLE |
+| IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
+| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH. `road_yaw` anchored |
+| APPROACH | lane controller | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE **(planned)**. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
+| DECIDE **(planned)** | — | — | Same step: `choose_action(vote, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT), CROSS (STRAIGHT, or UNKNOWN's fallback) |
+| STOP_HOLD **(planned)** | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
+| TURN **(planned)** | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Turn service |
+| CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
+| REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
+| SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
 
-## Side camera in decisions
+**Always:** STOP from any state → IDLE. Safety in moving states: motor serial
+error; IMU missing, invalid or stale in IMU-steered states (planned: today only
+stale); lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
+knocked more than `RECOVER_DEG` off `road_yaw` in a lane state, the robot pivots
+back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. **(planned)** decided once
+in `Behaviour.step`, carried out by `drive_for_state` (decision 012).
 
-The side camera gives the steadiest lateral reading, keeps the robot driving when the front camera loses the line, and supplies the exact moment at junctions. Today the robot drives on the front camera and IMU only; `fuse_lane` already accepts a side reading, so each job below is added without changing the data flow.
+## Turn service
 
-### Who decides what
+Follows the Week 13 brief (`docs/course/RS_Week13_turn_service.pdf`) and
+decisions 002 and 004-012. The **main controller** is `Behaviour.step` plus
+`drive_for_state`: it chooses the action and, every loop, exactly one motion.
+The turn service is the TURN state's handler with `control/turn_controller.py`:
+it supplies a motion recommendation and a status.
 
-| Decision | Front camera | Side camera | IMU | Rule |
-| --- | --- | --- | --- | --- |
-| Lateral error (steering) | Absolute reference; teaches the side camera its offset | Main reading on straights once its offset is learned | — | Bias-corrected, noise-weighted average, gated on disagreement |
-| Heading error | Primary | Optional edge slope (later) | `road_yaw − yaw` when the front camera is lost | Front first, IMU fallback |
-| Junction ahead | Arms: `approach_score ≥ APPROACH_ON` | — | — | Arming alone never moves the robot |
-| Position fix | Crossing line (fallback) | Opening for `SIDE_OPENING_FRAMES` in a row (preferred) | — | Opening counts only while armed |
-| Right-turn check | Sign vote says RIGHT | Was an opening seen? | — | RIGHT with no opening → SAFE\_STOP (proposed) |
-| CROSS exit | Lane `conf` high past the junction (fallback) | Edge back for `SIDE_EDGE_BACK_FRAMES` in a row (preferred) | — | Side cue first; it can't lock onto the crossing road's line |
-| Speed | Low `conf`, large heading error | Cameras disagree | — | Any of these scales speed down |
-| Health | — | Bias at its limit, or repeated gate rejections | — | `CAMS_DISAGREE` |
+### Success
 
-### Fusing lateral error
-
-The front camera sees the yellow line itself, so it is right on average but noisy at the axle. The side camera is steady but measures the line through the road width, so it can carry a fixed offset. Fusion uses the front camera to remove that offset and the side camera to remove the noise.
-
-1. **Move to the axle.** `side_to_axle` as today.
-2. **Add the learned offset.** `SideBias` tracks the raw gap (front − side, before correction) and adds it to the side reading. It learns only in LANE\_FOLLOW, with both `conf ≥ FUSE_GAP_MIN_CONF` and |heading| ≤ `SIDE_BIAS_MAX_HEADING_RAD`, by `SIDE_BIAS_ALPHA` per loop. It is clamped to ±`SIDE_BIAS_MAX_M`; at the clamp it raises `CAMS_DISAGREE`, since the mount has moved or the calibration is wrong. This also absorbs road-width differences between mats.
-3. **Gate.** If the corrected readings differ by more than `FUSE_GATE_M`, don't average them. Keep the one nearer last loop's `lateral_err_m`, since a sudden jump is usually the faulty reading (glare at the front, a mat gap at the side). Repeated rejections raise `CAMS_DISAGREE`.
-4. **Weight by measured noise.** Each reading's weight is its `conf` divided by its noise variance, with `FRONT_LAT_SIGMA_M` and `SIDE_LAT_SIGMA_M` measured from straight recordings. Raw `conf` alone isn't comparable between the cameras: they compute it differently.
-5. **Report the raw gap.** `cam_gap_m` stays front − side before correction, so the display and `SideBias` see the true disagreement.
-
-```latex
-lateral = \frac{w_f \, x_f + w_s \, (x_s + b)}{w_f + w_s}, \quad w = \frac{conf}{\sigma^2}
-```
-
-Here x is each camera's lateral at the axle and b is the learned side offset.
-
-This average, the gate and the dropout rules below are the first cut. The [lane filter](#msgdh50esk9.84409) replaces them once built, keeping the same σ values and `SideBias`.
-
-### When a camera drops out
-
-1. **Both cameras good:** fused as above; heading from the front camera.
-2. **Front lost** (glare, washed-out line): side lateral plus heading = `road_yaw − yaw`, if `road_yaw` is valid, anchored within `ROAD_YAW_STALE_S`, and the IMU sample is fresh. `heading_src` = `imu` and `target_speed` caps speed at `APPROACH_SPEED`. A downward-facing camera is far less exposed to window glare, so this covers the failure seen near the window.
-3. **Side lost** (an opening, a gap in the green): front only, which is today's behaviour.
-4. **Both lost:** the lane-lost timer runs, and SAFE\_STOP follows after `LANE_LOST_TIMEOUT_S`.
-
-`RoadYawTracker` anchors only when `heading_src` is `front`. Anchoring from an IMU-derived heading would feed `road_yaw` back into itself.
-
-### Lane filter (replaces the average once built)
-
-With the side camera in, fusion becomes a two-state lane filter, `LaneFilter` in `estimation/lane_filter.py`. It takes each reading from the sensor that is good at it: heading from the front camera, position from the side camera, turning between frames from the gyro. It replaces the weighted average, the gate and the dropout rules above; `SideBias` stays and corrects the side reading before it reaches the filter.
-
-**What it tracks.** Lateral error at the rear axle `y` (m) and heading error `θ` (rad), signs as in Data types, plus a 2×2 uncertainty for the pair. The state is kept at the time of the last reading used; the output is moved forward to `now` each loop.
-
-**Each loop:**
-
-1. **Predict from the IMU.** Move the state forward to each new reading's frame time `t`, then to `now`. No camera is needed for this step. Uncertainty grows by `LANE_Q_LAT` and `LANE_Q_HEAD` per second.
-2. **Correct with each fresh reading, oldest first.** The front camera measures `y` and `θ`; the side camera measures `y + SIDE_CAM_X_M · sin θ`. Each reading's noise variance is σ² ÷ conf, using `FRONT_LAT_SIGMA_M`, `FRONT_HEAD_SIGMA_RAD` and `SIDE_LAT_SIGMA_M`. Readings with conf below `LANE_CONF_FLOOR` are skipped.
-3. **Gate.** A reading too far from the prediction (normalised error above `LANE_GATE_FRONT` or `LANE_GATE_SIDE`) is rejected and counted. If every reading is rejected for `LANE_REJECT_RESET_N` in a row, restart from the next front reading: a real jump, such as a mis-centred start, must not be locked out. If only one camera keeps being rejected, raise `CAMS_DISAGREE`.
-4. **Output** a `LaneEstimate` with the same fields as today, so `LaneController`, `target_speed` and the display don't change. `conf` falls as the lateral uncertainty grows, reaching 0 at `LANE_CONF_SIGMA_M`. `heading_src` is `front` while front readings are being accepted, else `imu`.
-
-```latex
-\theta_k = \theta_{k-1} - \omega \, \Delta t, \qquad y_k = y_{k-1} + v \, \sin\theta_k \, \Delta t
-```
-
-Here ω is the IMU yaw rate in rad/s (+ = turning left) and v is commanded speed × `SPEED_MPS_PER_UNIT`, measured once since there are no encoders. Errors in v barely matter on a straight, because they are multiplied by sin θ.
-
-**Limits and resets.**
-
-- **Coasting:** with no accepted reading for `LANE_PREDICT_MAX_S`, the output reports the lane lost, and the lane-lost timer and SAFE\_STOP work as today.
-- **Stale IMU:** no prediction step; the filter takes readings as they come, which is today's behaviour.
-- **Reset** on entering LANE\_FOLLOW or REACQUIRE and after TURN. Start from the next front reading, or from a side reading with heading `road_yaw − yaw` when `road_yaw` is valid.
-- `RoadYawTracker` still anchors only on accepted front readings.
-
-| Situation | First-cut fusion (above) | Lane filter |
+| Property | Meaning here | How it is checked |
 | --- | --- | --- |
-| Both cameras good | Average weighted by conf ÷ σ² | Same weights, applied in the correction step |
-| One reading jumps | Keep the reading nearer last loop's lateral | Compare against the prediction, which includes the gyro's turning since last loop |
-| Front lost | Side lateral, heading = `road_yaw − yaw` | Gyro carries heading from the last front reading; side camera keeps correcting position |
-| Side lost | Front only | Front only, no step in the output |
-| Both lost | Hold last steer until `LANE_LOST_TIMEOUT_S` | Coast on gyro and speed for up to `LANE_PREDICT_MAX_S`, then lost |
-| Readings of different ages | Averaged as they are | Each applied at its own frame time |
+| Correct direction | The robot takes the outgoing lane the sign asked for | IMU yaw within `TURN_HANDOFF_DEG` of the target at handoff, else "wrong branch" |
+| Usable finish | Position and heading let lane following resume | REACQUIRE's lane checks pass for `REACQUIRE_FRAMES` in a row |
+| Clear outcome | The controller knows when the turn is complete or can't finish | Every exit is LANE_FOLLOW or SAFE_STOP with a named reason |
 
-**Tests.** Replay straight recordings with frames dropped and outliers injected, and check the estimate tracks the clean run. Run the closed-loop sim in `test_control.py` with camera latency and dropouts, filter against first-cut fusion.
+### Contract
 
-### Junction decisions
+| | |
+| --- | --- |
+| **Receives** | The action (LEFT / RIGHT, from DECIDE); activation (entering TURN) and cancellation (STOP command, or any SAFE_STOP); each loop: IMU sample, `road_yaw`, `LocationObs` (s), front lane, time; limits from `config.py` |
+| **Returns** | A `DriveCmd` for this loop (through `drive_for_state`), its phase (advance, pivot), done, or a failure reason |
+| **Remembers** | Only this turn: direction, `yaw_target_deg` (`road_yaw` ± `TURN_ANGLE_DEG`, set on entry), phase and phase start time. Cleared on leaving TURN; a new turn starts fresh |
 
-- **Arm and trigger.** The front camera arms (APPROACH); the side camera triggers (DECIDE). The opening must hold for `SIDE_OPENING_FRAMES` frames in a row, and is ignored in LANE\_FOLLOW, so a shadow or a worn patch of green can't start a junction.
-- **Right-turn check.** DECIDE records whether an opening was seen. A RIGHT vote with no opening means a misread sign or a junction with no right road; the robot goes to SAFE\_STOP with that reason rather than pivoting into the grass (proposed; see open questions).
-- **CROSS exit.** The edge returning for `SIDE_EDGE_BACK_FRAMES` in a row ends CROSS. Front `conf` past the junction is the fallback, for junctions with no right road.
-- **Advance reference.** The opening's first debounced frame is the cue `ADVANCE_AFTER_OPENING_S` counts from, and the one to log when measuring it on the course.
+### Action-location cue
 
-### Build order from today's code
+The location service supplies it: the sign is voted from READ_SIGN on; DECIDE
+runs when `pause_point_ready` first holds (the PAUSE zone, s = −0.65); the
+advance ends at s ≥ `TURN_PIVOT_S_M` (s = 0 is the junction centre at the rear
+axle, decision 007; the offset corrects the estimate's error there, decision 018).
 
-1. `perception/side_lane.py` and `process_side_frame`; start the side `CameraStream` in `build_system`; show the side view as the CAMERA inset. Fusion still ignores it (`SIDE_FUSION_ENABLED = False`).
-2. Run `tools/calibrate.py` for `SIDE_TARGET_PX`, `SIDE_M_PER_PX` and `SIDE_CAM_X_M`. Record straight runs with both cameras and measure `FRONT_LAT_SIGMA_M`, `SIDE_LAT_SIGMA_M` and the raw gap.
-3. `SideBias` and LaneFilter with the disagreement speed scale, tested on replay and in the closed-loop sim. Measure SPEED\_MPS\_PER\_UNIT and FRONT\_HEAD\_SIGMA\_RAD first. Then set `SIDE_FUSION_ENABLED = True` and compare loop logs with and without.
-4. Front-lost and both-lost behaviour in the filter (`heading_src`, coasting), tested by covering each camera in turn on the stand.
-5. With junction work: opening debounce, the right-turn check and the CROSS exit.
+### Phases (baseline)
 
-Before the side camera: if loop logs show frequent short front-camera gaps in LANE\_FOLLOW, add the predict step alone to `fuse_lane` first (about 20 lines). It carries over into `LaneFilter` unchanged.
+0. **Entry:** if `road_yaw` was never anchored this run, SAFE_STOP "no road
+   direction". An old anchor is fine: `ROAD_YAW_STALE_S` (5 s) only raises the
+   ROAD_YAW_STALE warning and never makes `road_yaw` invalid, so a PAUSE hold
+   (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
+   while stopped.
+1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
+   `TURN_PIVOT_S_M` **(proposed, start value 0)**. s reads 2-6 cm short at the
+   true centre (Location service, Accuracy), so s ≥ 0 pivots 2-6 cm past it;
+   the course trials tune the offset against a tape (decision 018). Capped by
+   `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
+   0.235 m/s plus a margin), counted from TURN entry.
+2. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
+   `turn_done`: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` (3, start value)
+   loops in a row. `TURN_TIMEOUT_S` counts from the start of the pivot only
+   (decision 017).
+3. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
 
-## Display and debug view
+### Motor authority
 
-The 7" display runs in its own process at about 10 Hz, fed by a one-slot queue, so a slow or crashed display can never delay a motor command. Perception already returns pixel geometry from the exact frame it measured, which is what live annotation of the camera feeds needs later.
+`drive_for_state` selects one motion per loop.
 
-### Views (tap or key to cycle)
-
-| View | Shows | Cost |
+| Condition | State(s) | Selected |
 | --- | --- | --- |
-| Status | State and stop reason, speed and steer, lateral and heading error, lane `conf`, IMU yaw, `road_yaw` and its age, gyro calibration, drift, sign vote, fps per camera, loop overruns, warnings | Text only; cheapest |
-| Front | Front camera view with band centre points, fitted line, crossing line, sign box and label, plus a status strip | One 320×240 image per packet |
-| Side | Side camera view with the detected edge, the target column and the opening flag | One 320×240 image per packet |
-| Split (default) | Front and side views with a compact status panel | Both images |
+| Normal lane travel | LANE_FOLLOW, APPROACH, REACQUIRE | Lane controller at `target_speed`, steer capped at `LANE_STEER_SPEED_RATIO` × speed |
+| Knocked off the road | Lane states while the behaviour reports recovering | Pivot back on `road_yaw` |
+| Active turn | TURN | Advance: `hold_steer`; pivot: `turn_steer` |
+| Straight through | CROSS | `hold_steer` on `road_yaw` |
+| Turn complete, handoff met | REACQUIRE → LANE_FOLLOW | Lane following, under the completion-update rule |
+| Stop, mode exit, judging pause, fault | IDLE, DECIDE, STOP_HOLD, SAFE_STOP; `Behaviour.paused` | Speed 0, steer 0 |
+| Driving by hand (approved exception) | IDLE, SAFE_STOP with the triggers held | `ManualControl` replaces the command in `control_step`. A STOP zeroes the motors and locks hand driving out until both triggers are released **(planned)** |
 
-### What live annotation needs, built in now
+### Completion-update rule (decision 006)
 
-1. **Draw in the display process only**, never in the camera threads or the control loop.
-2. **Overlays come from the same frame.** Each camera writes one result object per frame (view image, observations, `seq`), so the geometry drawn can never belong to a different frame.
-3. **Geometry is in processed-image pixels** (320×240) with `scale` to the full frame; the screen scales once to `DISPLAY_SIZE`.
-4. **Send small images only.** A 320×240 colour view is 230 KB; both cameras at 10 Hz is under 5 MB/s through the queue. If profiling shows the copy matters, swap the queue for shared memory behind the same `send` function.
-5. **One-slot queue, drop when full**, so the display always shows the newest data and never builds a backlog.
-6. **One drawing module.** `ui/overlay.py` is also used by `tools/replay.py`, so the debug view on the robot and on recordings is identical.
-7. **Headless option.** `UI_ENABLED = False` runs the robot with no display process at all.
+REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with:
 
-### Controls and safety
+- fresh front lane conf ≥ `REACQUIRE_CONF`;
+- |front heading error| < `TURN_HANDOFF_DEG`;
+- IMU yaw within `TURN_HANDOFF_DEG` of the target: the turn's `yaw_target_deg`,
+  or `road_yaw` after CROSS.
 
-- Taps or keys send `UiCommand`s (START, STOP, NEXT\_VIEW) back through a second queue, read without blocking by `control_step`.
-- A STOP on the screen is a convenience, not an emergency stop. A physical switch on motor power is still needed, and the Sabertooth serial timeout covers a crashed program.
-- Rendering uses pygame in full screen (it blits NumPy images and reports touch as mouse events); OpenCV draws the annotations onto each image before it is shown.
+### Failure outcomes
+
+| Situation | Handling | SAFE_STOP reason |
+| --- | --- | --- |
+| Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data. `vision_turn_steer` is not used (decision 019) | "IMU data stale" (exists); "IMU invalid" for missing or `valid = False` |
+| Heading data unusable in REACQUIRE | Handoff refused while it lasts; the REACQUIRE timeout ends it | "lane not reacquired" |
+| No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
+| Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
+| Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
+| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S`, from the start of the pivot only | "turn timeout" |
+| Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
+| `road_yaw` never anchored this run, at TURN entry | Stop (an old anchor is fine: see Phases) | "no road direction" |
+| STOP command | Cancel the turn → IDLE | — |
+
+### Other sign actions under the same contract
+
+| Action | Service behaviour | Controller responsibility |
+| --- | --- | --- |
+| PAUSE | STOP_HOLD: speed 0 for `STOP_HOLD_S` (drift measured meanwhile) | Activate at DECIDE (PAUSE zone); then DECIDE again with the pause served: TURN or CROSS |
+| GO_STRAIGHT (`SignType.STRAIGHT`) | CROSS: `hold_steer` on `road_yaw` at `CROSS_SPEED` to the end of EXITING, then REACQUIRE (decision 005) | CROSS carries the robot through |
+| UNKNOWN (`SignType.NONE` or no vote at DECIDE) | Today: `DEFAULT_ACTION` (STRAIGHT) | The instructor-approved policy: open question (decision 004) |
+
+### Staged design (decision 002)
+
+| Stage | What it adds | Flag (all default off) |
+| --- | --- | --- |
+| Baseline | IMU advance to s = 0, IMU pivot, handoff rule, failures | — |
+| Assist (a): front-camera handoff | `turn_done` may finish within `TURN_HANDOFF_DEG` once the front lane has conf ≥ `TURN_HANDOFF_CONF` | `TURN_FRONT_ASSIST_ENABLED` **(proposed)** |
+| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches 0 (within `SIDE_AXLE_LINE_TOL_M` **(proposed)**); s ≥ `TURN_PIVOT_S_M` stays the fallback | `TURN_SIDE_ASSIST_ENABLED` **(proposed)** |
+
+Each assist is turned on only when the trials show the baseline needs it.
+
+### Test and evidence plan
+
+| Course trial | Evidence | Where it runs |
+| --- | --- | --- |
+| Repeated left and right turns | Correct lane, usable finish (lateral and heading at the handoff, from the loop log), continuation to the next junction | Unit tests with scripted IMU, lane and location sequences check the logic; the evidence itself needs the course (loop log plus a recording per run) |
+| Pivot position | Where the rear axle really stops before the pivot, against a tape, left and right; sets `TURN_PIVOT_S_M` | Course |
+| Different approach positions and headings | The recovery range and its limits: start offsets of 0, ±3, ±6 cm and ±5°, ±10° | Scripted tests for the target and handoff logic; the range itself on the course |
+| Missing or ambiguous observations | The expected fault, never a false completion: IMU missing / stale, front camera covered after the pivot, wrong branch, location lost | Scripted tests for each fault; on the stand (wheels off the ground) for IMU and camera dropouts |
+
+Every course run starts on a straight far enough before the first junction for
+the lane to lock and `road_yaw` to anchor (the DIAGNOSTIC view shows it) before
+the sign is read; a run that never anchors ends its first turn in "no road
+direction". Trials run in room light and in daylight.
+
+Replay (`tools/replay.py`) runs perception and lane control but not behaviour, so
+turn evidence comes from scripted tests and course runs. Each course trial is
+recorded (REC) so perception can be replayed afterwards; the pivot position is
+checked against a tape.
+
+## Turn implementation plan
+
+Each step is one PR with its tests. Names marked (proposed) are agreed in the
+step.
+
+**Before the turn steps:**
+
+| | Step | Files | Done when |
+| --- | --- | --- | --- |
+| P1 | Cleanup: dead code and duplicates (decisions 013, 015) | approved list | Tests pass; old loop logs and recordings still load (replay, `steer_report` latency) |
+| P2 | Adaptive road cut back (decisions 014, 021) | `config.py`, `tools/tune_colors.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light and daylight recordings, and `test/data/seam/`; 146 removed |
+| P2b | Exposure mode under changing daylight (decision 021) | `config.EXPOSURE_MODE`, `hal/exposure.py` (no change expected) | 'locked' and 'managed' compared on back-to-back runs as the daylight changes (frame brightness, exposure and gain from the run recordings, lane conf from the loop log); the winner set in `config.py` |
+| P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
+| P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off |
+
+**Turn steps:**
+
+1. **DECIDE and STOP_HOLD.**
+   - Files: `behavior/state_machine.py` (`step` passes the location in DRIVE;
+     `_on_approach` → DECIDE on `pause_point_ready`; `_on_decide`;
+     `_on_stop_hold`; `_handler`), `control/command.py`.
+   - Types/config: none new. DECIDE resolves in the same step, so there is no
+     stopped loop between APPROACH and TURN or CROSS (decision 020). LEFT and
+     RIGHT go to SAFE_STOP "turn not built" until step 2.
+   - Tests: DRIVE with scripted locations: STRAIGHT → CROSS, PAUSE →
+     STOP_HOLD for `STOP_HOLD_S` → CROSS, NONE → `DEFAULT_ACTION`; the quiz is
+     unchanged.
+   - Done when: the closed-loop junction test (`test_intersection_quiz.py`
+     style) passes in DRIVE for STRAIGHT and PAUSE.
+2. **TURN baseline.**
+   - Files: `behavior/state_machine.py` (`_enter(TURN)` sets direction,
+     `yaw_target_deg`, phase; `_on_turn`), `control/command.py` (TURN branch),
+     `control/turn_controller.py` (`turn_done` settling).
+   - Config: `TURN_ADVANCE_MAX_S` = 4.0, `TURN_SETTLE_FRAMES` = 3 (start
+     values), `TURN_PIVOT_S_M` = 0.0 **(proposed, start value)**;
+     `ADVANCE_AFTER_LINE_S` removed.
+   - Tests: left and right with scripted IMU yaw: advance until s ≥
+     `TURN_PIVOT_S_M`, pivot to `road_yaw` ± 90° and settle, `after_turn`,
+     REACQUIRE; each phase's `DriveCmd`.
+   - Done when: tests pass; on the stand the robot pivots ±90° by the IMU; one
+     left and one right on the course with loop logs, the axle's stop measured
+     against a tape.
+3. **Fault outcomes and timeouts.**
+   - Files: `behavior/state_machine.py` (`_check_safety`, `_on_turn`).
+   - Config: `TURN_TIMEOUT_S` used, counted from the pivot start; reasons per
+     the failure table ("IMU invalid", "no road direction", "junction position
+     lost", "turn timeout", "advance did not reach the junction centre").
+   - Tests: one per row of the failure table; no false completion.
+   - Done when: every failure row has a passing test (BUILD_STATUS row 4
+     closed).
+4. **REACQUIRE handoff rule.**
+   - Files: `behavior/state_machine._on_reacquire`, `loop_log.py`.
+   - Config: `REACQUIRE_TIMEOUT_S` = 5.0 (start value); `TURN_HANDOFF_DEG`
+     reused. Loop-log column for REACQUIRE duration **(proposed name
+     `reacquire_s`)**.
+   - Tests: handoff after turn and after CROSS; wrong branch after
+     `REACQUIRE_FRAMES`; timeout in DRIVE and in the quiz; pauses not counted.
+   - Done when: tests pass; the course trials' loop logs show REACQUIRE times.
+5. **Assist (a).**
+   - Files: `control/turn_controller.turn_done`, `behavior/state_machine.py`.
+   - Config: `TURN_FRONT_ASSIST_ENABLED` = False **(proposed)**.
+   - Tests: off = baseline; on = finishes within `TURN_HANDOFF_DEG` with a
+     confident front lane.
+   - Done when: course trials compare baseline and (a).
+6. **Side-camera ground calibration.** Needs P4.
+   - Files: `tools/calibrate.py` (a side command), `tools/calib_ui.py` if
+     wanted, `config.py`.
+   - Config: `SIDE_GROUND_H` **(proposed)**, `SIDE_CAM_X_M` measured.
+   - Tests: synthetic board images as for the front fit.
+   - Done when: a held-out board spot reads within a stated tolerance.
+7. **`axle_line_x`.**
+   - Files: `perception/side_surface.py`, `robot_types.SideResult`.
+   - Types: `SideResult.axle_line_x_m` **(proposed)**.
+   - Tests: side frames at tape positions.
+   - Done when: within a stated tolerance of the tape across the turn zone.
+8. **Assist (b).**
+   - Files: `behavior/state_machine._on_turn`.
+   - Config: `TURN_SIDE_ASSIST_ENABLED` = False, `SIDE_AXLE_LINE_TOL_M`
+     **(proposed)**.
+   - Tests: off = baseline; on = pivot starts on the side line; no line → s ≥
+     `TURN_PIVOT_S_M`.
+   - Done when: course trials compare the pivot position with the baseline's
+     2-6 cm.
+
+## Display and operator controls
+
+The 800 × 480 screen has a main area with a run-mode banner (with the zone
+during a pass, else the voted sign; REC and the time while recording) and a
+control column: START, REC, STOP (not an emergency stop), a warning light, VIEW.
+Views cycle DRIVE (lane gauge, steer bar, pre-flight list, strip chart) →
+CAMERA (front view with annotations, side inset, sign panel) → DIAGNOSTIC (every
+number, with a QUIZ section).
+
+| Control | PS5 | Display keyboard | Terminal (main.py) |
+| --- | --- | --- | --- |
+| START (IDLE, SAFE_STOP) | Cross **(planned: START only)** | Space **(planned: START only)** | Enter |
+| STOP (any state) | R1 **(planned)** | `s` **(planned)**; STOP button on screen | `s` + Enter |
+| RECORD and START; again: STOP | D-pad Up | `r` | `r` + Enter |
+| Mode: Drive / Intersection / Signs (IDLE only) | Circle / Triangle / Square | 1 / 2 / 3 | 1 / 2 / 3 + Enter |
+| Next view | Options | `v` | — |
+| Drive by hand (IDLE, SAFE_STOP) | R2 throttle, L2 reverse, left stick steer | — | — |
+
+Until P3, Cross and Space toggle: START in IDLE and SAFE_STOP, STOP elsewhere.
+A screen STOP is a convenience, not an emergency stop: a physical switch on
+motor power is still needed, and the Sabertooth serial timeout covers a crashed
+program. A held button counts once (`Gamepad` waits for the release).
+
+Spoken: each zone change during a pass and each newly voted sign
+(`ZONE_PHRASES`, `SIGN_PHRASES`), one phrase at a time.
 
 ## Configuration variables
 
-Every tunable lives once, in `config.py`, and nothing else defines a number. Values are starting points to tune on the course, not tested settings; "measured" means it comes from tools/calib\_ui.py or `tools/calibrate.py`, and colour values come from `tools/tune_colors.py` under the course lighting.
+Every tunable lives once, in `config.py`. MEASURED values come from the robot
+or the course; start values are marked; `None` means not measured.
 
-### Timing
+### Timing and cameras
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `CONTROL_HZ` | 30 | Hz | `run` |
-| `IMU_HZ` | 50 | Hz | `ImuReader` |
-| `CAM_FPS` | 30 | fps | camera sources |
-| `MAX_OBS_AGE_S` | 0.15; raise if the webcam's measured latency needs it | s | `is_fresh`, `_check_safety` |
-| `LANE_LOST_TIMEOUT_S` | 0.5 | s | `_check_safety` |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `CONTROL_HZ`, `IMU_HZ`, `CAM_FPS` | 30, 50, 30 | loop, IMU, cameras |
+| `MAX_OBS_AGE_S`, `LANE_LOST_TIMEOUT_S` | 0.15, 0.5 s | freshness, safety |
+| `FRONT_SIZE`, `FRONT_LANE_SIZE` | (640, 480), (320, 240) | front camera |
+| `FRONT_LENS_POSITION` | 2.0 dioptres (MEASURED) | `CsiSource` |
+| `FRONT_BANDS` | 7 bands (y_top, y_bottom, forward_m, half_road_px, m_per_px), MEASURED 2026-11-15 | front lane, location |
+| `FRONT_GROUND_H`, `FRONT_CAM_MATRIX`, `FRONT_DIST_COEFFS` | MEASURED; lens values optional (None) | calibration check |
+| `ROAD_WIDTH_M` | 0.305 m (MEASURED) | bands |
+| `SIDE_CAM_DEVICE`, `SIDE_CAM_FOURCC` | by-id path, "MJPG" (YUYV gives 3 fps) | `UsbSource` |
+| `SIDE_SIZE`, `SIDE_CAPTURE_SIZE` | (320, 240), (1024, 768) (whole sensor, 18.5 fps) | `UsbSource` |
+| `SIDE_CAM_X_M` | None; about +0.04 m ahead of the rear axle, to measure | assist (b) |
+| `SIDE_CAM_ENABLED`, `SIDE_CAM_FPS_MIN` | True, 15 fps | `main`, health |
+| `MIN_LINE_PX`, `LINE_WINDOW_PX`, `ROAD_COL_FRAC`, `ROAD_GAP_MAX_PX`, `ROAD_LINE_GAP_PX`, `FRONT_FIT_RMS_MAX_M` | 30, 10, 0.5, 8, 25, 0.03 | front lane |
+| `LANE_SEARCH_M`, `LANE_SEARCH_MAX_AGE_S`, `LANE_SEARCH_MIN_CONF` | 0.06 m, 0.2 s, 0.5 | `LaneTracker` |
+| `LANE_OUTLIER_M`, `LANE_MIN_KEEP`, `LANE_EDGE_WEIGHT` | 0.015 m, 3, 0.5 | `fit_robust` |
 
-### Cameras and geometry
+### Exposure and colour tests (OpenCV HSV: H 0-179)
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `FRONT_CAM_NUM` | 0 | index | `CsiSource` |
-| `SIDE_CAM_DEVICE` | your webcam's `/dev/v4l/by-id/…` entry | path | `UsbSource` |
-| `SIDE_CAM_FOURCC` | YUYV | — | `UsbSource` |
-| `FRONT_SIZE` | (640, 480) | px | `CsiSource` |
-| `FRONT_LANE_SIZE` | (320, 240) | px | `make_front_masks` |
-| `SIDE_SIZE` | (320, 240) | px | `UsbSource` |
-| `FRONT_BANDS` | 5 bands of (y\_top, y\_bottom, forward\_m from the rear axle, half\_road\_px, m\_per\_px), measured | px, m | `front_lane.py` |
-| `SIDE_ROWS` | 5 rows spread over the frame | px | `find_boundary_x` |
-| `SIDE_ROAD_ON_LEFT` | measured: True if the road appears on the image's left | bool | `find_boundary_x` |
-| `SIDE_TARGET_PX` | measured with the robot centred on the yellow line | px | `edge_to_offset` |
-| `SIDE_M_PER_PX` | measured | m/px | `edge_to_offset` |
-| `SIDE_CAM_X_M` | measured; + = ahead of the rear axle | m | `side_to_axle` |
-| `MIN_LINE_PX` | 30 | pixels per band | `find_yellow_x`, `find_road_edges` |
-| `LANE_SEARCH_M, LANE_SEARCH_MAX_AGE_S, LANE_SEARCH_MIN_CONF` | 0.06, 0.2, 0.5 | m, s, conf | LaneTracker search window |
-| `LANE_OUTLIER_M, LANE_MIN_KEEP, LANE_EDGE_WEIGHT` | 0.015, 3, 0.5 | m, points, weight | fit\_robust |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `EXPOSURE_MODE`, `CAM_WARMUP_S`, `EXPOSURE_MAX_US` | 'locked', 2.0 s, 10000 µs | `ExposureControl` |
+| `EXPOSURE_TARGET_V`, `EXPOSURE_STEP`, `EXPOSURE_CHECK_FRAMES`, `EXPOSURE_MIN_US`, `EXPOSURE_TOL_V`, `EXPOSURE_GAIN_MIN`/`MAX` | None, 0.1, 15, 100, 10, 1-8 | managed mode |
+| `USB_AUTO_EXPOSURE_AUTO`/`MANUAL`, `USB_EXPOSURE_UNIT_US`, `USB_LOCK_EXPOSURE_US`, `USB_LOCK_GAIN` | 3 / 1, 100, None, None (CONFIRM on the bench) | `UsbSource` |
+| `DARK_WARN_V`, `BRIGHT_WARN_V` | 40, 220 | health |
+| `YELLOW_H_MIN`/`MAX`, `YELLOW_S_MIN`, `YELLOW_V_MIN` | 18/31, 110, 70 (MEASURED, test lighting) | `mask_yellow` |
+| `ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 90, 146, 146 (TUNED; the closed clamp is a nonconformity, plan step P2) | `mask_road` |
+| `ROAD_GREEN_H_MIN`/`MAX`, `ROAD_GREEN_S_MIN` | 35/75, 30 (MEASURED) | `mask_road` (front) |
+| `DASH_LAB_B_MIN` | 145 (MEASURED) | `mask_dash` |
+| `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | `mask_white` |
+| `RED_H_LOW_MAX`, `RED_H_HIGH_MIN`, `RED_S_MIN` | 3, 170, 121 (TUNED) | `mask_red` |
+| `GREEN_CHROM_MIN`, `DARK_SUM_MIN` | 0.40, 90 | `mask_green` (kept only if the new mount uses it: Phase 3) |
 
-### Calibration
+### Junction cues and location
 
-Set by `tools/calib_ui.py` on APPLY (or `calibrate.py --apply`); the rest are settings of the tool itself.
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `CROSS_LINE_MIN_FRAC`, `CROSS_ROAD_EXTRA_M`, `CROSS_ROAD_CHECK_PX`, `CROSS_LINE_CLOSE_PX`, `CROSS_LINE_TILT_PX`, `CROSS_LINE_ROAD_PX` | 0.3, 0.15 m, 10, 61, 4, 7 | `crossing_line_row` |
+| `FLARE_STRIP_PX`, `FLARE_CLOSE_PX`, `FLARE_MIN_M`, `FLARE_WIDE_STRIPS`, `FLARE_NORMAL_STRIPS`, `FLARE_BASE_MAX_M`, `FLARE_BASE_MIN_M` | 4, 7, 0.10 m, 3, 3, 0.09 m, −0.09 m | `road_widening`, `flare_row` |
+| `DASH_WINDOW_M`, `DASH_GAP_ROWS`, `DASH_LEN_MIN_M`/`MAX_M`, `DASH_MAX_STEP_M`, `DASH_MAX_BACK_M`, `DASH_MATCH_TOL_M`, `DASH_MIN_MATCHES` | 0.02, 1, 0.015/0.08, 0.05, 0.01, 0.012, 2 | dash odometry (dash spacing 0.115 m, MEASURED) |
+| `FLARE_TO_CENTRE_M` | 0.18 m (MEASURED on junction_1-3) | `camera_fix` |
+| `READ_SIGN_LATEST_M`, `ZONE_BOUNDS_M`, `ZONE_REF_X_M` | −0.93; (−0.93, −0.65, −0.55, −0.10, 0.05, 0.35); 0 (MEASURED with a tape) | zones |
+| `SIGN_CUT_EDGE_PX`, `SIGN_CUT_READINGS` | 8, 2 | READ_SIGN from the sign leaving view |
+| `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30 | `LocationTracker` |
+| `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
+| `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference |
+| `SIDE_BOX` | (0, 100, 320, 40) in `SIDE_SIZE` px; to re-measure for the new mount (Phase 3) | `classify_surface` |
+| `SIDE_ROAD_MIN_FRAC`, `SIDE_GRASS_MAX_FRAC`, `SIDE_EDGE_FRAC` | 0.6, 0.2, 0.5 | side box classes, edges |
+| `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | Old mount values; unmeasured for the new mount (Phase 3) | side fixes |
+| `SIDE_FIXES_ENABLED`, `SIDE_EDGE_MAX_GAP_S`, `SIDE_CHECK_OK_CM` | True (off while unmeasured, Phase 3), 0.1 s, 3.0 cm | side fixes, display |
+| `SIDE_TAPE_STEP_M`, `SIDE_TAPE_STILL_M`, `SIDE_TAPE_HOLD_S` | 0.10, 0.005 m, 1.5 s | `tools/side_fixes.py --tape` |
+| **(planned)** skirt region | about the left 25% of the raw image (Phase 3) | side masks |
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `FRONT_GROUND_H` | measured | 3 × 3, lane px → m | pre-session check, target outline |
-| `FRONT_CAM_MATRIX`, `FRONT_DIST_COEFFS` | None (lens step, optional) | FRONT\_SIZE px | fit, check |
-| `ROAD_WIDTH_M` | 0.31 (from the current bands) | m | `half_road_px` in `FRONT_BANDS` |
-| `CALIB_SQUARE_M` | 0.025; measure your print | m | fit, check, lens |
-| `CALIB_PATTERN` | (9, 6) | inner corners | detection |
-| `CALIB_POSITIONS` | 9 fit spots 0.72–1.12 m, 1 check spot | (near m, lateral m, role) | PLACE screen |
-| `CALIB_MIN_FIT_BOARDS` | 4 | photos | FINISH, fit |
-| `CALIB_BAND_COUNT`, `CALIB_BAND_FILL` | 5, 0.75 | — | new band rows |
-| `CALIB_BOARD_RMS_WARN_M`, `CALIB_BOARD_OFFSET_WARN_M` | 0.003, 0.004 | m | per-board hints |
-| `CALIB_HOLDOUT_TOL_M` | 0.005 | m | check photo PASS |
-| `CALIB_CHECK_TOL_M` | 0.005 | m | pre-session check PASS |
-| `CALIB_CHECK_NEAR_M`, `CALIB_CHECK_LATERAL_M` | measured (the check photo's spot) | m | pre-session check |
-| `CALIB_LENS_EDGE_RATIO` | 2.0 | edge ÷ centre error | lens hint |
-| `CALIB_LENS_MIN_PHOTOS`, `CALIB_LENS_MIN_CELLS` | 12, 7 | photos, of 9 cells | lens COMPUTE |
-| `CALIB_LENS_NEW_PX` | 40 | px | refuses near-duplicate lens photos |
-| `CALIB_LENS_RMS_WARN_PX`, `CALIB_LENS_NEGLIGIBLE_MM` | 0.8, 1.0 | px, mm | lens verdicts |
-| `CALIB_UI_HZ`, `CALIB_STILL_PX` | 15, 1.5 | Hz, px | screen redraw, "hold still" |
-| `CALIB_DIR` | "calibration" | folder | session photos (git-ignored) |
-| `CALIB_CHECK_MAX_AGE_H` | 12 | h | start-up checks: an older PASS shows as not checked |
+### Signs
 
-### Exposure and lighting
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `SIGN_HZ` | 10 Hz | `SignPacer` |
+| `SIGN_ROI` | (0, 0, 176, 240) lane px | `sign_roi` |
+| `SIGN_LINE_KERNEL_PX`, `SIGN_LINE_CONTRAST`, `SIGN_LINE_DILATE_PX` | 13, 25, 3 | `mask_dark_lines` |
+| `SIGN_MIN_AREA_PX`, `SIGN_ASPECT_MIN`/`MAX`, `SIGN_FILL_MIN`, `SIGN_INK_MAX`, `SIGN_EDGE_PX`, `SIGN_BBOX_PAD_FRAC` | 1600, 1.1/1.7, 0.85, 0.4, 2, 0.08 | candidates |
+| `SIGN_RED_MIN_FRAC` | 0.15 | `red_check` |
+| `SIGN_CROP_PX`, `SIGN_CLAHE_CLIP`, `SIGN_CLAHE_TILES`, `SIGN_HOG_*`, `SIGN_MARGIN_MIN` | 64, 2.0, (4, 4), 16/8/8/9, 0.5 | crop, HOG, classify |
+| `SIGN_SVM_C`, `SIGN_AUG_*` | 1.0; augmentation ranges | `train_signs.py` |
+| `SIGN_MODEL_PATH`, `SIGNS_DATA_DIR` | "models/sign_svm.npz", "signs_data" | model, training |
+| `SIGN_VOTES_NEEDED`, `SIGN_CLEAR_FRAMES`, `SIGN_BOX_FRAMES` | 3, 5, 5 | `SignVoter` |
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `EXPOSURE_MODE` | 'locked' (or 'managed', 'auto') | — | `exposure.py` |
-| `CAM_WARMUP_S` | 2.0 | s | `lock_after_warmup` |
-| `EXPOSURE_MAX_US` | 10000 | µs | `lock_after_warmup`, `manage_step` |
-| `EXPOSURE_TARGET_V` | brightness at lock time | 0–255 | `manage_step` |
-| `EXPOSURE_STEP` | 0.1 | fraction per step | `manage_step` |
-| `EXPOSURE_CHECK_FRAMES` | 15 | frames | `manage_step` |
-| `USB_EXPOSURE_CTRLS` | control names from `v4l2-ctl --list-ctrls` for your webcam | — | `UsbSource` |
-| `DARK_WARN_V`, `BRIGHT_WARN_V` | 40, 220 | 0–255 | `check_health` |
+### Behaviour, speeds and lane control
 
-### Colour tests (OpenCV HSV: H 0–179, S and V 0–255)
-
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `YELLOW_H_MIN`, `YELLOW_H_MAX` | 20, 35 | hue | `mask_yellow` |
-| `YELLOW_S_MIN`, `YELLOW_V_MIN` | 90, 60 | S, V | `mask_yellow` |
-| `GREEN_CHROM_MIN` | 0.40 | G ÷ (R+G+B) | `mask_green` |
-| `DARK_SUM_MIN` | 90 | R+G+B; below = too dark to judge | `mask_green` |
-| `ROAD_S_MAX` | 70 | S | `mask_road` |
-| `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 40, 110 | V; clamp on the Otsu threshold | `mask_road` |
-| `ROAD_GREEN_H_MIN`, `ROAD_GREEN_H_MAX`, `ROAD_GREEN_S_MIN` | 35, 75, 30 | H, H, S; green never taken as road (front camera) | `mask_road` |
-| `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | S, ratio, percentile | `mask_white` |
-| `RED_H_LOW_MAX`, `RED_H_HIGH_MIN` | 10, 170 | hue | `mask_red` |
-| `RED_S_MIN` | 100 | S | `mask_red` |
-
-### Junctions and signs
-
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `APPROACH_ON`, `APPROACH_OFF` | 0.6, 0.3 | score | `_on_lane_follow`, `_on_approach` (hysteresis) |
-| `CROSS_LINE_MIN_FRAC` | 0.5 | fraction of width | `crossing_line_row` |
-| `STOP_LINE_Y_FRAC` | 0.85 | fraction of height | `_on_approach` (fallback position fix) |
-| `SIDE_GREEN_MIN_FRAC` | 0.2 | fraction | `is_opening` |
-| `SIDE_OPENING_FRAMES` | 3 | frames in a row | `_on_approach` |
-| `SIDE_EDGE_BACK_FRAMES` | 3 | frames in a row | `_on_cross` |
-| `SIGN_HZ` | 10 | Hz | `process_front_frame` |
-| `SIGN_SIDE` | 'right' (to confirm) | — | `find_sign_candidates` |
-| `SIGN_MIN_AREA_PX` | 400 | px² | `find_sign_candidates` |
-| `SIGN_ASPECT_MIN`, `SIGN_ASPECT_MAX` | 0.6, 1.6 | w ÷ h | `find_sign_candidates` |
-| `SIGN_RED_MIN_FRAC` | 0.15 | fraction of crop | `red_check` |
-| `SIGN_CROP_PX` | 64 (must match the model file) | px (square) | `normalise_crop`, `load_sign_model` |
-| `SIGN_MARGIN_MIN` | 0.5; use the value `train_signs.py` suggests | SVM margin | `process_signs` |
-| `SIGN_CLAHE_CLIP, SIGN_CLAHE_TILES` | 2.0, (4, 4) | clip limit, tile grid | `normalise_crop` |
-| `SIGN_MODEL_PATH` | 'models/sign\_svm.npz' | path | `build_system` |
-| `SIGN_VOTES_NEEDED` | 3 | frames | `SignVoter` |
-| `DEFAULT_ACTION` | STRAIGHT | Action | `choose_action` |
-| `STOP_HOLD_S` | 3.0 | s | `_on_stop_hold` |
-
-### Speeds and lane control
-
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `CRUISE_SPEED` | 0.5 | 0–1 | `target_speed` |
-| `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3 | 0–1 | `target_speed` |
-| `KP_LAT` | 4.0 | steer per m | `LaneController` |
-| `KH` | 0.8 | steer per rad | `LaneController` |
-| `KD_YAW` | 0.004 | steer per deg/s | `LaneController` |
-| `STEER_SMOOTH` | 0.5 | 0 = none, near 1 = heavy | `LaneController` |
-| `STEER_MAX` | 0.6 | steer | `LaneController` |
-| `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | conf, frames | `_on_reacquire` |
-| `CAM_GAP_WARN_M` | 0.03 | m | `check_health` |
-| `SIDE_FUSION_ENABLED` | False until build step 3 | bool | `fuse_lane` |
-| `FUSE_GAP_MIN_CONF` | 0.6 | conf | `fuse_lane, SideBias` |
-| `FRONT_LAT_SIGMA_M, SIDE_LAT_SIGMA_M` | measured: spread of each camera's lateral on straight recordings | m | `fuse_lane` |
-| `FUSE_GATE_M` | 0.04; about 3 × the larger sigma once measured | m | `fuse_lane` |
-| `FUSE_GATE_WARN_COUNT` | 15 (0.5 s) | loops | `check_health` |
-| `SIDE_BIAS_ALPHA` | 0.01 (settles in about 3 s) | blend per loop | `SideBias` |
-| `SIDE_BIAS_MAX_M` | 0.03 | m | `SideBias, check_health` |
-| `SIDE_BIAS_MAX_HEADING_RAD` | 0.1 (about 6°) | rad | `SideBias` |
-
-### Lane filter
-
-Used once `LaneFilter` replaces `fuse_lane`. `FRONT_LAT_SIGMA_M` and `SIDE_LAT_SIGMA_M` above are reused.
-
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `SPEED_MPS_PER_UNIT` | measured by steer\_test.py | m/s per unit of speed command | predict step |
-| `FRONT_HEAD_SIGMA_RAD` | measured; start 0.03 | rad | front correction |
-| `LANE_Q_LAT` | 0.0004 | m² per s | predict step |
-| `LANE_Q_HEAD` | 0.003 | rad² per s | predict step |
-| `LANE_CONF_FLOOR` | 0.1 | conf | correction (readings below are skipped) |
-| `LANE_GATE_FRONT`, `LANE_GATE_SIDE` | 9.2, 6.6 | normalised error (99% level) | gate |
-| `LANE_REJECT_RESET_N` | 5 | loops in a row | gate restart |
-| `LANE_PREDICT_MAX_S` | 0.5 | s | coasting limit |
-| `LANE_CONF_SIGMA_M` | 0.03 | m | output conf |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "STRAIGHT", 3.0 s | modes, DECIDE, STOP_HOLD |
+| `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.2, 0.3, 0.3, 0.3 (cruise below approach: no reason recorded, BUILD_STATUS row 40) | `target_speed` |
+| `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
+| `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
+| `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |
+| `REACQUIRE_TIMEOUT_S` **(planned)** | 5.0 s of driving (start value) | REACQUIRE |
+| `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health |
+| `RECOVER_DEG`, `RECOVER_TIMEOUT_S` | 20°, 3.0 s | recovery pivot |
 
 ### Turns and junction crossing
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `TURN_SPEED` | 0.0 (pivot); above 0 gives an arc | 0–1 | `target_speed`, `mix` |
-| `TURN_ANGLE_DEG` | 90 | deg | `_enter` |
-| `ADVANCE_AFTER_OPENING_S` | measured; start 0.4 | s | `_on_turn` |
-| `ADVANCE_AFTER_LINE_S` | measured; start 0.8 | s | `_on_turn` |
-| `TURN_KP` | 0.02 | steer per deg | `turn_steer` |
-| `TURN_MIN_STEER` | 0.25 | steer | `turn_steer` |
-| `TURN_TOL_DEG` | 3 | deg | `turn_done` |
-| `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15, 0.6 | deg, conf | `turn_done` |
-| `VISION_TURN_STEER` | 0.3 | steer | `vision_turn_steer` |
-| `TURN_TIMEOUT_S` | 4.0 | s | `_on_turn` |
-| `HOLD_KP` | 0.01 | steer per deg | `hold_steer` |
-| `CROSS_TIMEOUT_S` | 3.0 | s | `_on_cross` |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
+| `TURN_ADVANCE_MAX_S` **(planned)** | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
+| `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
+| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` **(planned)** | 3°, 3 loops (start value) | `turn_done` |
+| `TURN_PIVOT_S_M` **(proposed)** | 0.0 m (start value; tune from the course trials) | advance end |
+| `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
+| `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
+| `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |
+| `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
+| `TURN_FRONT_ASSIST_ENABLED`, `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_GROUND_H` **(proposed)** | False, False, —, None | assists |
 
 ### IMU and road yaw
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `IMU_I2C_ADDR` | 0x28 | address | `ImuReader` |
-| `IMU_MAX_RATE_DPS` | 300 | deg/s | `_plausible` |
-| `IMU_MAX_REJECTS` | 5 | samples | `_loop` |
-| `IMU_STILL_S` | 3.0 | s | `measure_drift` |
-| `IMU_DRIFT_MAX_DPS` | 0.5 | deg/s | `measure_drift` |
-| `IMU_DRIFT_WARN_DPS` | 0.2 | deg/s | `check_health` |
-| `IMU_CALIB_WAIT_S` | 10 | s | `_on_idle` |
-| `ROAD_YAW_ALPHA` | 0.05 | blend per loop | `RoadYawTracker` |
-| `ROAD_YAW_MIN_CONF` | 0.7 | conf | `RoadYawTracker` |
-| `ROAD_YAW_MAX_RATE_DPS` | 10 | deg/s | `RoadYawTracker` |
-| `ROAD_YAW_STALE_S` | 5 | s | `check_health` |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `IMU_I2C_ADDR`, `IMU_YAW_SIGN`, `IMU_GYRO_SIGN` | 0x28, −1, 1 (confirmed on the bench) | `ImuReader` |
+| `IMU_MAX_RATE_DPS`, `IMU_MAX_REJECTS`, `IMU_MODE_SETTLE_S`, `IMU_JOIN_TIMEOUT_S` | 300, 5, 0.05 s, 1.0 s | gates, start, close |
+| `IMU_DRIFT_SETTLE_S`, `IMU_STILL_S`, `IMU_DRIFT_MAX_DPS`, `IMU_DRIFT_WARN_DPS`, `IMU_CALIB_WAIT_S` | 0.5 s, 2.0 s, 0.1, 0.05 °/s, 10 s | drift, IDLE |
+| `ROAD_YAW_ALPHA`, `ROAD_YAW_MIN_CONF`, `ROAD_YAW_MAX_RATE_DPS`, `ROAD_YAW_STALE_S` | 0.05, 0.7, 10 °/s, 5 s | `RoadYawTracker`, health |
+| `DRIFT_TEST_PRINT_HZ`, `DRIFT_TEST_SPEED`, `DRIFT_TEST_SIGN_MIN_DPS` | 10 Hz, 0.3, 5.0 °/s | `tools/imu_drift_test.py` |
 
-### Sabertooth and motors
+### Sabertooth, steering response and motors
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `SABER_PORT` | /dev/ttyAMA0 (GPIO 14/15, enabled with dtparam=uart0=on; on the Pi 5, /dev/serial0 is the debug header) | path | `SabertoothDriver` |
-| `SABER_BAUD` | 9600 (2x12 factory default; set by command 15, not by DIP switches) | baud | `SabertoothDriver` |
-| `SABER_ADDRESS` | 128 (DIP switches 4, 5, 6 ON) | 128–135 | `SabertoothDriver` |
-| `SABER_TIMEOUT_MS` | 300 (sent as 3 × 100 ms) | ms | `open` |
-| `LEFT_CHANNEL`, `RIGHT_CHANNEL` | 1, 2; confirm on the bench | motor | `set` |
-| `LEFT_INVERT`, `RIGHT_INVERT` | False, False; confirm on the bench | bool | `set` |
-| `STEER_GAIN` | 1.0 | — | `mix` |
-| `MOTOR_DEADBAND` | 0.15 | 0–1 | `_with_deadband` |
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `SABER_PORT`, `SABER_BAUD`, `SABER_ADDRESS` | /dev/ttyAMA0, 9600, 128 | `SabertoothDriver` |
+| `SABER_TIMEOUT_MS`, `SABER_STARTUP_WAIT_S`, `SABER_READ_TIMEOUT_S`, `SABER_HW_DEADBAND` | 200 ms, 2.0 s, 0.1 s, 5 | `open` |
+| `LEFT_CHANNEL`, `RIGHT_CHANNEL`, `LEFT_INVERT`, `RIGHT_INVERT` | 2, 1, True, True (confirmed on the bench) | `set` |
+| `STEER_GAIN`, `MOTOR_DEADBAND` | 1.0, 0.15 | `mix`, `set` |
+| `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND`, `STEER_DEADBAND_RAMP`, `STEER_TRIM` | MEASURED per speed; 0.063; 0.02; MEASURED | `mix`, sim |
+| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S` | 0.054, 0.07 (MEASURED), None | sim |
+| `SPEED_MPS_PER_UNIT` | 0.926 (MEASURED, steering test) | sim, steering tools, start values |
+| `STEER_TEST_*` | test plan | `tools/steer_test.py` |
 
-### Steering response
+### Display, operator, logs and vision worker
 
-Measured by `steer_test.py` and `steer_report.py` (Steering response test). Per-speed values are dicts keyed by the test speeds, interpolated between them.
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `UI_ENABLED`, `UI_HZ`, `UI_IMAGE_EVERY`, `DISPLAY_SIZE`, `UI_START_VIEW` | True, 10, 3, (800, 480), "drive" | operator process |
+| `UI_VIEW_STALE_S`, `UI_CHART_S`, `UI_CHART_LAT_M`, `UI_CHART_GAP_S`, `UI_CMD_QUEUE_SIZE`, `UI_STOP_TIMEOUT_S`, `UI_FONT`, `UI_FONT_BOLD` | 1.0 s, 5.0 s, 0.10 m, 0.3 s, 8, 1.0 s, Piboto | display |
+| `CAM_FPS_MIN`, `STATUS_PRINT_S`, `OVERRUN_WINDOW_S` | 20 fps, 1.0 s, 1.0 s | health, terminal |
+| `LOOP_LOG_ENABLED`, `LOOP_LOG_DIR` | True, "logs" | `LoopLog` |
+| `PS5_BUTTONS` | Cross START_STOP (planned: START), Square/Triangle/Circle modes, Options next view, D-pad Up RECORD; R1 STOP **(planned)** | `Gamepad` |
+| `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
+| `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
+| `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
+| `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES` | text | banner, speech |
+| `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
+| Annotation colours (`*_COLOUR`) | BGR | overlays |
 
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `STEER_YAW_DPS_PER_UNIT` | measured | {speed: deg/s per unit steer} | lane\_sim, choosing gains |
-| `STEER_DEADBAND` | 0.0 until measured | steer | `mix` |
-| `STEER_DEADBAND_RAMP` | 0.02 | steer | `mix` (deadband blended in, no twitch at 0) |
-| `STEER_TRIM` | None until measured | {speed: steer} | `mix` |
-| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S` | measured | s | lane\_sim |
-| `CAMERA_LATENCY_S` | measured (LATENCY) | s | lane\_sim |
-| `SPEED_MPS_PER_UNIT` | measured | m/s per unit command | lane\_sim, lane filter, space hints |
-| `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | False, 0.2 | —, 0–1 | `LaneController` |
-| `STEER_TEST_SPEEDS` | (0.3, 0.5, 0.7); speed 0 is always tested | 0–1 | `plan_runs` |
-| `STEER_TEST_STEERS` | (0.05, 0.1, 0.2, 0.3), each left then right | steer | `plan_runs` |
-| `STEER_TEST_LEAD_S`, `STEER_TEST_HOLD_S`, `STEER_TEST_SETTLE_S` | 0.7, 1.2, 0.5 | s | `plan_runs` |
-| `STEER_TEST_STRAIGHT_S` | 3.0 | s | straight runs |
-| `STEER_TEST_STEADY_S` | 0.5 | s | steady rate at the end of a step |
-| `STEER_TEST_MOVE_DPS` | 5 | deg/s | deadband threshold |
-| `STEER_TEST_TURN_MARGIN` | 0.05 | steer | `TURN_MIN_STEER` suggestion |
-| `STEER_TEST_ASYM_WARN` | 0.15 | fraction | asymmetry warning |
-| `STEER_TEST_LATENCY_MAX_S` | 0.4 | s | latency search range |
-| `STEER_TEST_IMU_POLL_HZ` | 200 | Hz | reading every IMU sample |
-
-### Display and health
-
-| Variable | Start value | Units | Used by |
-| --- | --- | --- | --- |
-| `UI_ENABLED` | True | bool | `build_system` |
-| `UI_HZ` | 10 | Hz | `run_ui` |
-| `UI_IMAGE_EVERY` | 3 | loops | `make_ui_packet` |
-| `DISPLAY_SIZE` | set for your display (open question) | px | `Screen` |
-| `UI_START_VIEW` | 'split' | — | `Screen` |
-| `CAM_FPS_MIN` | 20 | fps | `check_health` |
+Calibration tool settings (`CALIB_*`) are listed in Front camera calibration.
 
 ## Testing and tools
 
-Every block can be tested without the robot moving, by replaying recorded runs; nothing merges until its unit tests and a replay pass.
+Nothing merges until its tests pass (`python -m pytest test` from `autonomous/`,
+about 80 s on the Pi; scikit-learn tests skip on the Pi). `recordings/` is
+git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
+`junction`, `junction_seq`, `seam`, `side`).
 
 | Tool | Job |
 | --- | --- |
-| `tools/record.py` | Drive or push the robot slowly and log both camera streams and IMU samples with timestamps |
-| `tools/replay.py` | Feed a recording through perception → fusion → behaviour with the motors stubbed; draws with `ui/overlay.py` |
-| `tools/tune_colors.py` | Guided screens (live camera or a recording): tap the yellow line, the road and the PAUSE red to set the colour values, fine-tune, APPLY writes `config.py` |
-| `tools/calibrate.py` | Maths and command line for the front camera calibration (fit, check, lens) from photos of a chessboard at measured spots; computes `FRONT_BANDS``  and FRONT_GROUND_H (side camera values to be added with the side camera build) ` |
-| `tools/calib_ui.py` | Guided calibration on the 7" display: board session, --check (pre-session) and --lens, with live board detection, per-board hints and APPLY. Prints a short note at every step (Front camera calibration) |
-| `tools/config_writer.py` | Writes measured values into config.py for APPLY / --apply: only the named assignments change, comments kept, config.py.bak backup, checked to parse first |
-| `tools/guide_draw.py` | Buttons, wrapped instructions, value adjusters and console notes for guided tool screens, in the driving display's look; meant for the steering response test and IMU checks too |
-| `tools/imu_drift_test.py` | Logs yaw with the robot still, first with motors off, then with motors spinning on a stand, to measure drift and interference |
-| `tools/steer_test.py` | Guided steering test on the display (wheels move): pivot, straight and left/right runs at each test speed, distance entry, results with APPLY, and camera latency from a loop log (Steering response test) |
-| `tools/steer_report.py` | Turns a steer\_test log (and a loop log, for camera latency) into turn gain, deadband, lag, trim and speed values; prints them to paste into config.py |
-| `tools/collect_signs.py` | Runs the sign candidate and crop functions over a recording and saves each normalised crop as a PNG for sorting into class folders |
-| `tools/train_signs.py` | Laptop only: augments the sorted crops, trains the linear SVM on HOG features, reports held-out accuracy and a confusion matrix, suggests SIGN\_MARGIN\_MIN and writes models/sign\_svm.npz |
-| `tools/menu.py` | Tools menu on the display: tiles for driving and every tool, with what needs doing highlighted (Tools menu) |
-| `tools/lane_sim.py` | Closed-loop lane-following sim with the measured robot response; --log compares overshoot and settling with a real run (Steering response test) |
-| `tools/calib_status.py` | Remembers the newest camera check (CALIB\_DIR/last\_check.json) for main.py's start-up line, the pre-flight list and the menu |
+| `tools/record.py` (`--side`) | Record the front camera (and the side camera on the same clock) |
+| `tools/replay.py` (`--save`, `--screen`) | Front perception → fusion → lane drive → mix, signs and location on a recording; `--screen` runs `tools/replay_screen.py` on the 7" display with loop-log telemetry |
+| `tools/tune_colors.py` | Guided colour tuning on the display (yellow, road, PAUSE red); APPLY writes `config.py` |
+| `tools/calibrate.py`, `tools/calib_ui.py` | Front camera calibration (below) |
+| `tools/config_writer.py` | Writes named values into `config.py` (backup `config.py.bak`) |
+| `tools/steer_test.py`, `tools/steer_report.py` | Steering response test (below) |
+| `tools/lane_sim.py` | Closed-loop lane-following sim with the measured response |
+| `tools/imu_drift_test.py` | IMU sign check and drift, motors off and on |
+| `tools/collect_signs.py`, `tools/train_signs.py` | Sign crops and training (laptop) |
+| `tools/side_fixes.py` (`--tape`, `--save`) | Measures the side camera's edges against the estimate or a tape |
+| `tools/weave_report.py` | Compares loop logs (lateral RMS, steer sign changes) |
+| `tools/menu.py` | Tools menu on the display |
+| `tools/calib_status.py`, `tools/guide_draw.py`, `tools/recording.py`, `tools/ui_demo.py`, `tools/make_board.py` | Shared helpers, demo packets, the printable calibration board |
 
-**Order of testing**
+**Tools menu** (`python -m tools.menu`): DRIVE, CAMERA CHECK, CALIBRATE,
+STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS. The tile that
+needs doing is outlined (camera check older than `CALIB_CHECK_MAX_AGE_H`, or
+the steering test not yet run). Screen tools take the display over; terminal
+tools keep the menu with a STOP button. The menu re-reads `config.py` when a
+tool returns.
 
-1. Record every course layout under the lighting you will actually face (room lights, daylight, shadows), and each sign from several distances.
-2. Front camera: run `calib_ui.py` (board session), retake any flagged board, APPLY, and tape the check spot. Then the camera check before every session: `calib_ui.py --check`, or CAMERA CHECK in the tools menu. Until it has passed within `CALIB_CHECK_MAX_AGE_H`, `main.py` prints a warning and the display's pre-flight list shows a cross (Front camera calibration).
-3. Collect and sort sign crops, train with `train_signs.py`, and check held-out accuracy before trusting signs on the course.
-4. Unit-test each perception function on saved frames with hand-labelled values, including deliberately dark, bright and shadowed frames.
-5. Replay whole runs and check the state sequence and sign decisions match what happened.
-6. On the bench with the wheels off the ground: steer + turns left, a left turn by hand raises yaw, Sabertooth channels and invert flags are right, and `MOTOR_DEADBAND` just starts the wheels. Then kill the program and confirm the Sabertooth timeout stops the wheels.
-7. Run `imu_drift_test.py` and set `IMU_DRIFT_MAX_DPS` and `IMU_DRIFT_WARN_DPS` from the results.
-8. Run the steering test on the floor (`steer_test.py`, or the tools menu), APPLY, and measure camera latency from a loop log. Then check `lane_sim.py` against a real 5 cm offset start before tuning gains (Steering response test).
-9. Kill the display process while the robot runs on the stand; the control loop must not notice.
-10. Side camera: run `calibrate.py` for the side values, record straights to measure `FRONT_LAT_SIGMA_M` and `SIDE_LAT_SIGMA_M`, and replay with `SIDE_FUSION_ENABLED` on and off. Then cover the front camera on the stand and check the side + IMU fallback holds the lane.
-11. On the course at `APPROACH_SPEED` everywhere, then raise `CRUISE_SPEED` once lane `conf` stays high. Measure `ADVANCE_AFTER_OPENING_S` and `ADVANCE_AFTER_LINE_S` by watching where the rear axle stops.
-12. Profile each thread on the Pi 5 and compare against the budgets in Runtime on the Raspberry Pi 5.
+**Order of testing on the robot**
 
-### Tools menu
-
-`python -m tools.menu` puts driving and every tool on the 7" display as tiles, so nobody has to remember the commands. The header shows what needs doing and the matching tile is outlined green: the camera check when it hasn't passed in the last `CALIB_CHECK_MAX_AGE_H` hours (or CALIBRATE before the first calib\_ui calibration), and the steering test until the steering response is measured.
-
-| Tile | Runs | Screen |
-| --- | --- | --- |
-| DRIVE | `main.py` | the driving display |
-| CAMERA CHECK | `calib_ui.py --check` | guided |
-| CALIBRATE | `calib_ui.py` | guided |
-| STEERING TEST | `steer_test.py` | guided (wheels move) |
-| IMU CHECK | `imu_drift_test.py` (sign check) | terminal |
-| RECORD | `record.py --seconds 20` | terminal |
-| LENS STEP | `calib_ui.py --lens` | guided |
-| TUNE COLOURS | `tune_colors.py` (live camera) | guided |
-
-Screen tools take the display over and the menu comes back when they finish. Terminal tools keep the menu up with a STOP button (or Space / Esc) that sends them Ctrl-C; their output stays in the terminal. The menu re-reads config.py when a tool returns, so anything it APPLYed shows at once.
-
-**Start-up checks.** The camera check result is remembered in `calibration/last_check.json`, by the pre-session check (pass or fail) and by APPLY at the end of a board session (its check photo). `main.py` prints one line at start-up ("Camera: camera checked 40 min ago", or a warning with the command to run), and the driving display's pre-flight list adds it as its last row. It is information, not a lock: START still works.
+1. Record the course in room light and in daylight; tune colours on the
+   recordings; compare exposure modes under changing daylight (P2b).
+2. Front camera: board session (`calib_ui`), then the camera check before every
+   session.
+3. Signs: collect, sort, train, check held-out accuracy.
+4. Bench, wheels off the ground: steer + turns left, a left turn by hand raises
+   yaw, channels and inverts, `MOTOR_DEADBAND`; kill the program and confirm the
+   serial timeout stops the wheels.
+5. `imu_drift_test.py`; steering test on the floor; camera latency from a loop
+   log; `lane_sim` against a real 5 cm offset start.
+6. Kill the operator process while the robot runs on the stand: the loop must
+   not notice.
+7. Side camera: check the live view, measure the edges with a tape
+   (`side_fixes --tape`).
+8. Junctions: QUIZ_INTERSECTION on the mat; then DRIVE with each sign and the
+   turn trials (Turn service, Test and evidence plan).
+9. Profile on the Pi against the budgets in Processes and threads.
 
 ### Front camera calibration
 
-One letter-size chessboard, photographed at about 10 measured spots, fits a single ground homography that covers every band. `tools/calib_ui.py` guides the whole process on the 7" display; `tools/calibrate.py` does the maths and also runs from the command line.
+One letter-size chessboard (`docs/calibration_board.pdf`, 5 × 4 inner corners,
+36.3 mm squares as printed), photographed at about 10 measured spots, fits one
+ground homography that covers every band. `tools/calib_ui.py` guides it on the
+display; `tools/calibrate.py` does the maths and runs from the command line.
 
-**Why not one photo.** A 9 × 6-corner board with 25 mm squares spans about 12.5 cm forward, but the bands span 0.71–1.15 m, so most bands were extrapolated. A single photo also can't catch a mis-measured position, and lens distortion only shows near the image edges.
-
-**Setup (once, about 10 minutes):**
-
-1. Robot on the course mat, camera in its driving mount. Neither moves until APPLY.
-2. Mark the rear-axle midpoint on the mat. Tape a tape measure forward from it along the robot's centreline, lined up with two centreline marks on the chassis.
-3. Measure one printed square with a ruler; printers rescale.
-
-**Session** (`python -m tools.calib_ui`, about 15 minutes; stop `main.py` first, since it owns the camera):
+**Setup:** robot on the mat, camera in its driving mount; mark the rear-axle
+midpoint; tape a tape measure forward along the centreline; measure one printed
+square.
 
 | Screen | What happens |
 | --- | --- |
-| WELCOME | Setup checklist; set the measured square size and the road width |
-| PLACE | Live view with the detected corners; the banner gives the spot from `CALIB_POSITIONS` (nearest inner-corner row on the tape, centre left or right). A purple outline shows where the board should appear, from the last calibration. CAPTURE is enabled once the whole board is found |
-| CONFIRM | Enter where the board really is: tape reading at the nearest inner-corner row, and the centre's offset from the tape (±1 mm / ±1 cm buttons, or arrow keys). KEEP saves the photo and `positions.csv`; RETAKE goes back |
-| RESULTS | Each board's error, scored against a fit made without it, with a hint such as "looks 8 mm farther than entered". Also the check photo's PASS/FAIL, bands old → new and warnings. Tap a row and RETAKE to redo it. BANDS shows the bands on a photo. APPLY writes config.py |
-| APPLIED | What was written, the check spot to tape, and the next steps |
+| WELCOME | Checklist; square size and road width |
+| PLACE | Live view with detected corners; the spot from `CALIB_POSITIONS`; an outline of where the board should appear |
+| CONFIRM | Enter where the board really is (tape reading, offset); KEEP or RETAKE |
+| RESULTS | Each board's error against a fit made without it, with a hint; the check photo's PASS/FAIL; bands old → new; APPLY |
+| APPLIED | What was written, the check spot to tape, next steps |
 
-- **Spots:** 9 fit spots spanning 0.72–1.12 m (±7 cm sideways near, ±12 cm far) plus 1 check spot. If a board can't be fully seen at its spot, slide it until it is and enter where it really is.
-- **The check photo** is never used in the fit. It verifies the result against `CALIB_HOLDOUT_TOL_M`. Before moving it, tape its two near corners: that becomes the pre-session check spot.
-- **Nothing is lost:** each photo and `positions.csv` are saved as they are kept, in `calibration/front_<time>/`. `--resume <folder>` carries on a session or refits a finished one.
-- **Bands keep their rows:** recalibrating keeps the current `FRONT_BANDS` rows and recomputes their distances, so the bands never move silently. `calibrate.py fit --new-rows` spreads them over the rows the boards covered instead. Bands outside the covered rows are flagged.
-- **APPLY** writes `FRONT_BANDS`, `FRONT_GROUND_H`, `CALIB_SQUARE_M`, `ROAD_WIDTH_M` and the check spot into config.py through `tools/config_writer.py`. Only those assignments change, and `config.py.bak` keeps the old file. The file is checked to parse before it is replaced. Perception still uses only `FRONT_BANDS`.
+- The check photo is never used in the fit; its taped spot becomes the
+  pre-session check (`calib_ui --check`, `CALIB_CHECK_TOL_M`).
+- Recalibrating keeps the `FRONT_BANDS` rows (`calibrate.py fit --new-rows`
+  spreads them over the covered rows instead).
+- APPLY writes `FRONT_BANDS`, `FRONT_GROUND_H`, `CALIB_SQUARE_M`,
+  `ROAD_WIDTH_M` and the check spot through `config_writer`.
+- Lens step (`calib_ui --lens`, optional): only when edge boards fit more than
+  `CALIB_LENS_EDGE_RATIO` worse than central ones.
+- Without the display: photos with `tools/record.py`, `positions.csv` by hand,
+  `python -m tools.calibrate fit <folder> [--apply]`.
 
-**Pre-session check** (`python -m tools.calib_ui --check`, 30 seconds): put the board on the taped marks. Purple dots show where its corners should appear. CHECK reports PASS or FAIL against `CALIB_CHECK_TOL_M` and which way the board reads off. A FAIL with the board on its marks means the camera has moved: run the session again.
-
-**Lens step** (`python -m tools.calib_ui --lens`, optional): only needed if RESULTS says edge boards fit more than `CALIB_LENS_EDGE_RATIO` times worse than central ones.
-
-- Take at least `CALIB_LENS_MIN_PHOTOS` photos with the board held 40–80 cm from the camera (sharp at the driving focus), tilted 20–45°, covering at least `CALIB_LENS_MIN_CELLS` of the 3 × 3 view cells. The screen shades covered cells and refuses near-duplicate photos.
-- COMPUTE reports the fit error in px and how much the correction would change the band measurements, in mm. That is the part of the lens bend a homography can't absorb; under `CALIB_LENS_NEGLIGIBLE_MM` it isn't worth applying.
-- APPLY writes `FRONT_CAM_MATRIX` and `FRONT_DIST_COEFFS`; REFIT then refits the last board session with them. Runtime perception is unchanged: the lens correction only shapes how `FRONT_BANDS` are computed.
-
-**Without the display:** take photos with `tools/record.py`, write `positions.csv` by hand, and run `python -m tools.calibrate fit <folder> [--apply]`, `check <photo>` or `lens <folder>`. The output is the same report, as text.
-
-The side camera values (`SIDE_TARGET_PX`, `SIDE_M_PER_PX`, `SIDE_CAM_X_M`) are not in the tool yet; they come with the side camera build.
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `CALIB_DIR`, `CALIB_UI_HZ`, `CALIB_STILL_PX` | "calibration", 15 Hz, 1.5 px | sessions, screen |
+| `CALIB_SQUARE_M`, `CALIB_PATTERN` | 0.0363 m (MEASURED), (5, 4) | detection, fit |
+| `CALIB_POSITIONS`, `CALIB_MIN_FIT_BOARDS`, `CALIB_BAND_COUNT`, `CALIB_BAND_FILL` | 9 fit spots 0.66-1.15 m and 1 check spot, 4, 5, 0.75 | PLACE, fit |
+| `CALIB_BOARD_RMS_WARN_M`, `CALIB_BOARD_OFFSET_WARN_M`, `CALIB_HOLDOUT_TOL_M`, `CALIB_CHECK_TOL_M` | 0.003, 0.004, 0.005, 0.005 m | hints, PASS |
+| `CALIB_CHECK_NEAR_M`, `CALIB_CHECK_LATERAL_M`, `CALIB_CHECK_MAX_AGE_H` | None (retake the check photo), None, 12 h | pre-session check |
+| `CALIB_LENS_*` | ratio 2.0, 12 photos, 7 cells, 40 px, 0.8 px, 1.0 mm | lens step |
 
 ### Steering response test
 
-`tools/steer_test.py` measures how the robot really turns, guided on the 7" display, so the controller, the sim and the lane filter stop relying on guesses. Before it, the lane gains, `TURN_MIN_STEER` and the sim assumed 150°/s per unit steer, an instant response, no steering deadband and a perfectly straight steer 0. The Sabertooth is open loop, so the real response depends on speed, floor friction, motor mismatch and battery voltage. The analysis is `tools/steer_report.py`.
-
-**The wheels move.** Clear floor: about 3 m ahead and 1 m either side. Stop `main.py` first (it owns the Sabertooth), then `python -m tools.steer_test` (or the tools menu).
+`tools/steer_test.py` measures how the robot really turns, guided on the
+display; `tools/steer_report.py` analyses it (`--apply` writes the values). The
+wheels move: clear floor about 3 m ahead and 1 m either side.
 
 | Screen | What happens |
 | --- | --- |
-| WELCOME | Safety and setup; START waits for a valid, calibrated IMU (or `IMU_CALIB_WAIT_S`) |
-| READY | What the next run does and the space it needs; GO, SKIP, or RESULTS to analyse early |
-| RUNNING | Live yaw rate and commanded steer; STOP, Space, Esc or Enter stops the wheels at once |
-| DISTANCE | After a straight run: the distance from the start mark to the rear axle (±1 / ±10 cm); KEEP, REDO, SKIP |
-| RESULTS | Per speed: turn gain, deadband, drift and trim, m/s; dead time and lag; warnings; the values APPLY writes |
-| LATENCY | Camera latency from the newest `main.py` loop log; APPLY writes `CAMERA_LATENCY_S` |
+| WELCOME | Safety and setup; waits for a valid, calibrated IMU |
+| READY / RUNNING | Each run; STOP, Space, Esc or Enter stops the wheels |
+| DISTANCE | Taped distance after each straight run |
+| RESULTS | Gain, deadband, drift and trim, m/s per speed; dead time and lag; APPLY |
+| LATENCY | Camera latency from the newest loop log |
 
-**The runs** (from `STEER_TEST_SPEEDS` and `STEER_TEST_STEERS`; 16 runs, about 7 minutes):
+| Measure | Sets |
+| --- | --- |
+| Turn gain and deadband per speed | `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND` |
+| Pivot deadband + margin | `TURN_MIN_STEER` |
+| Dead time, lag | `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S` |
+| Drift → trim | `STEER_TRIM` |
+| Forward speed | `SPEED_MPS_PER_UNIT` |
+| Camera latency (loop log) | `CAMERA_LATENCY_S` |
 
-1. Pivot: each steer size left then right at speed 0, `STEER_TEST_SETTLE_S` apart. The robot stays in place.
-2. For each speed, a straight run of `STEER_TEST_STRAIGHT_S` at steer 0: its drift gives the trim, and the taped distance gives the forward speed.
-3. For each speed and steer size, a run of `STEER_TEST_LEAD_S` straight, then `STEER_TEST_HOLD_S` left, then the same right.
-
-The runner feeds the Sabertooth every loop with raw wheel commands (no trim or deadband lift: it measures the robot as it is). It stops at once on STOP or when the IMU stops giving valid, fresh readings; a stopped run is thrown away and can be run again. Every IMU sample and the timing of each commanded piece go to `calibration/steer_<time>/` after every run, so `python -m tools.steer_report <folder> [--apply]` gives the same result later.
-
-**What the analysis works out** (model: yaw-rate change = gain × (|steer| − deadband), signed):
-
-| Measure | How | Sets |
-| --- | --- | --- |
-| Turn gain, deadband | Steady rate (last `STEER_TEST_STEADY_S`) minus the rate just before; a line fit of change against steer size per speed. Steps under `STEER_TEST_MOVE_DPS` count as not moving | `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND` (driving speeds) |
-| Pivot deadband | The same at speed 0, plus `STEER_TEST_TURN_MARGIN` | `TURN_MIN_STEER` |
-| Dead time, lag | Steps from steer 0: time to 10% and to 63% of the change (medians) | `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S` |
-| Drift, trim | Mean rate on the straight run after 1 s of spin-up; trim = −drift ÷ gain | `STEER_TRIM` (per speed) |
-| Forward speed | Distance ÷ (run time − dead time − lag); slope through 0 across speeds | `SPEED_MPS_PER_UNIT` |
-| Left/right asymmetry | Gain to each side | Warning over `STEER_TEST_ASYM_WARN` |
-| Reversed steering | Steer + turned right | Error; nothing about steering is applied |
-| Camera latency | Loop log: the delay that best lines up −d(heading)/dt with the gyro rate, up to `STEER_TEST_LATENCY_MAX_S` | `CAMERA_LATENCY_S` |
-
-For the latency log: run `main.py` with the robot in front of the line (IDLE, loop log on), twist it left and right by hand about 30° each way once a second for 10 s, quit, then tap LATENCY (or `python -m tools.steer_report latency`). It refuses a log with too little turning or no line in view.
-
-`MOTOR_DEADBAND` (set on the bench) lifts each wheel off zero. `STEER_DEADBAND` is the extra steer needed on the floor before the robot turns, against tyre scrub; it is usually largest when pivoting, which is why the pivot value sets `TURN_MIN_STEER` separately.
-
-**What the numbers change:**
-
-- **`mix()`** adds `STEER_TRIM` for the current speed (interpolated, 0 when stopped so a robot at rest never creeps) and lifts non-zero steer by `STEER_DEADBAND`, blended in over `STEER_DEADBAND_RAMP` so steer near 0 stays smooth. Both do nothing until measured.
-- **`tools/lane_sim.py`** runs the real `LaneController`, `drive_for_state` and `mix()` against a robot model built from these numbers (dead time, lag, camera latency, deadband, drift); anything unmeasured uses a stated guess. `python -m tools.lane_sim --log <loop log>` scores the first LANE\_FOLLOW stretch of a real run (start 5 cm off the line) the same way: peak overshoot and settling time should agree within about 20% before tuning `KP_LAT`, `KH` and `KD_YAW` in the sim.
-- **Speed scaling:** with `LANE_GAIN_SPEED_SCALING` on, `LaneController` scales its lateral and heading terms by `CRUISE_SPEED ÷ max(speed, LANE_GAIN_MIN_SPEED)`. It is off by default: turn it on once the sim agrees with the robot.
-
-APPLY writes only what was measured and never the steering values if the steering looked reversed. `config.py.bak` keeps the old file.
+`mix()` adds the trim for the current speed and lifts non-zero steer by the
+deadband, blended over `STEER_DEADBAND_RAMP`, capped so a lane command at the
+arc limit never reverses the inner wheel. `tools/lane_sim.py` uses the same
+numbers; with `--log` it scores a real run's first lane-following stretch.
 
 ## Assumptions and open questions
 
-Your notes settled the drive train, both cameras' interfaces and the side camera's view, centre-line driving, the sign set, the language and the display's role. The questions below still change code; each names what it affects. Tick them off as you confirm them.
-
-- [ ] **Sabertooth setup:** confirmed as a Sabertooth 2x12 in packetized serial mode, address 128, SLA battery, driven from the Pi's GPIO UART (`/dev/ttyAMA0`). Still open: the reported DIP switches (on, on, on, off, off, off) read as analog mode if counted from switch 1, so check them against the table in hal/sabertooth.py; and which motor is on M1. Affects `sabertooth.py`.
-- [ ] **Display model:** which 7" display is it (model or resolution), is it touch, and will the Pi run the desktop? Affects `DISPLAY_SIZE`, the layout, and how `run_ui` opens its window.
-- [ ] **Side camera position:** how far ahead of or behind the rear axle is it, and how high? Can the robot's own shadow fall in its view? Affects `SIDE_CAM_X_M` and the opening-based advance.
-- [ ] **Camera models:** which webcam and which CSI camera? Webcam exposure control names and the CSI field of view differ by model.
-- [ ] **Junction shapes:** four-way only, or T-junctions too? With no road to the right, the side camera sees no opening, so the front camera's crossing line becomes the only position fix. Affects APPROACH and TURN.
-- [ ] **RIGHT sign, no opening seen:** SAFE\_STOP (proposed), or trust the sign and turn on the crossing-line fix? Affects DECIDE.
-- [ ] **Stop sign behaviour:** where should the robot stop (at the position fix, or is there a stop line?), for how long, and then what: straight on, or follow another sign? Affects STOP\_HOLD and `choose_action`.
-- [ ] **Sign placement:** which side of the road, at what height, and can signs meant for other approaches be seen from yours? Affects `SIGN_SIDE` and `pick_sign`.
-- [ ] **Arrow colour:** assumed a dark arrow on the white sign. This no longer changes code: the SVM learns whatever the real signs look like, as long as the training crops come from the actual signs.
-- [ ] **Road width:** is it the same on every mat? The learned side offset now absorbs differences up to SIDE\_BIAS\_MAX\_M; if mats differ by more, raise that limit.
-- [ ] **Lighting:** room lights only, or daylight from windows too? Decides whether `EXPOSURE_MODE` defaults to locked or managed.
-- [ ] **Start and emergency stop:** screen tap, keyboard or a physical button to start? A physical kill switch on motor power is recommended either way.
-- [ ] **Existing code:** is any of this already written? Proposed names should match it, not duplicate it.
+- [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
+  sign (decision 004). Today: `DEFAULT_ACTION`.
+- [ ] **Side camera (Phase 3):** where the frame is rotated, the skirt region,
+  `SIDE_BOX`; `SIDE_EDGES_M`, `SIDE_FIX_GATE_M`, `SIDE_CAM_X_M` to measure.
+  Whether the right drive wheel shows at the rear edge of the view.
+- [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
+  rate on. The 2026-11-16 side frames are almost black: check the live view.
+- [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if
+  a front piece is added (the zones are taped at the rear axle, so they don't
+  move).
 
 ### Sources
 
-- [Open Panzer Scout ESC: Sabertooth-compatible packet serial reference](https://github.com/OpenPanzerProject/Scout-ESC) (packet format; motor commands 0, 1, 4, 5)
-- [Visuino wiki: Sabertooth packet serial timeout](<https://www.visuino.com/wiki/index.php/Sabertooth_Dual_Motor_Shield_(Packet_Serial).SerialTimeout>) (timeout in 100 ms units)
-- [Dimension Engineering: Sabertooth 2x12 user's guide](https://www.dimensionengineering.com/datasheets/Sabertooth2x12.pdf) (DIP modes, lithium cutoff, 9600 baud default, commands 14 and 15, S2 emergency stop)
-- [Dimension Engineering: Sabertooth packet serial library](https://dimensionengineering.com/software/SabertoothArduinoLibrary/html) (address 128 = switches 4, 5, 6 ON)
-- [Raspberry Pi documentation: UART changes for the Pi 5](https://github.com/raspberrypi/documentation/pull/3294/files) (/dev/serial0 points to the debug UART)
+- Week 13 brief: `docs/course/RS_Week13_turn_service.pdf`
+- [Dimension Engineering: Sabertooth 2x12 user's guide](https://www.dimensionengineering.com/datasheets/Sabertooth2x12.pdf) (DIP modes, 9600 baud default, commands 14, 15, 17, S2 stop)
+- [Dimension Engineering: Sabertooth packet serial library](https://dimensionengineering.com/software/SabertoothArduinoLibrary/html) (address 128)
+- [Raspberry Pi documentation: UART on the Pi 5](https://github.com/raspberrypi/documentation/pull/3294/files) (/dev/serial0 is the debug UART)

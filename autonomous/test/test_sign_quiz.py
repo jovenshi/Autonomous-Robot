@@ -261,7 +261,7 @@ def test_camera_view_draws_the_voted_box_on_the_sign(model):
     cam_h = 480 - BANNER_H
     scale = cam_h / 480                       # full frame -> the letterboxed camera image
     x0 = (640 - cam_h * 4 // 3) // 2
-    bx, by, bw, bh = vote.bbox
+    bx, by, bw, bh = signs.outline_box(vote.bbox, config.SIGN_BBOX_PAD_FRAC)   # drawn on the black outline
     row = BANNER_H + int((by + bh / 2) * scale)
     left_edge = img[row, x0 + int(bx * scale) - 3:x0 + int(bx * scale) + 4]
     assert any(tuple(px) == GREEN for px in left_edge)

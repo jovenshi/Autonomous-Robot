@@ -260,7 +260,7 @@ Reported setting: on, on, on, off, off, off. Read as switches 1 to 6, that is an
 | --- | --- | --- | --- |
 | `mask_yellow(hsv, cfg)` | HSV image | mask | Hue range plus minimum saturation; the brightness bound is kept loose |
 | `mask_green(img, cfg)` | BGR image | mask | Green chromaticity G ÷ (R+G+B) above `GREEN_CHROM_MIN`, ignoring pixels too dark to judge. Ratios barely change with brightness or the robot's own shadow |
-| `mask_road(hsv, roi, cfg)` | HSV, region | mask | Dark and unsaturated; the darkness threshold comes from Otsu on the region's V channel each frame, clamped to `ROAD_V_T_MIN`–`ROAD_V_T_MAX` |
+| `mask_road(hsv, roi, cfg, drop_green=True)` | HSV, region | mask | Dark and unsaturated; the darkness threshold comes from Otsu on the region's V channel each frame, clamped to `ROAD_V_T_MIN`–`ROAD_V_T_MAX`. Green hues (`ROAD_GREEN_H_MIN`–`ROAD_GREEN_H_MAX`, S at least `ROAD_GREEN_S_MIN`) are never road on the front camera: dull grass beyond a mat seam otherwise passes and reads as a junction flare. The side camera keeps them (its view of the road is greenish) |
 | `mask_white(hsv, cfg)` | HSV | mask | Low saturation and brightness above `WHITE_V_REL` × the frame's bright percentile (relative, not absolute) |
 | `mask_red(hsv, cfg)` | HSV | mask | Two hue ranges (red wraps around 0/179) plus minimum saturation |
 | `roi_brightness(hsv, roi)` | HSV, region | float | Mean V, for exposure management and health |
@@ -644,6 +644,7 @@ Set by `tools/calib_ui.py` on APPLY (or `calibrate.py --apply`); the rest are se
 | `DARK_SUM_MIN` | 90 | R+G+B; below = too dark to judge | `mask_green` |
 | `ROAD_S_MAX` | 70 | S | `mask_road` |
 | `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 40, 110 | V; clamp on the Otsu threshold | `mask_road` |
+| `ROAD_GREEN_H_MIN`, `ROAD_GREEN_H_MAX`, `ROAD_GREEN_S_MIN` | 35, 75, 30 | H, H, S; green never taken as road (front camera) | `mask_road` |
 | `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | S, ratio, percentile | `mask_white` |
 | `RED_H_LOW_MAX`, `RED_H_HIGH_MIN` | 10, 170 | hue | `mask_red` |
 | `RED_S_MIN` | 100 | S | `mask_red` |

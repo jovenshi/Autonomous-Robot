@@ -22,7 +22,9 @@ Two cues, each turned into metres ahead of the rear axle:
     gradual rounded corner by how far it has widened, not how sharply.
     The bottom must itself be normal road (at most FLARE_BASE_MAX_M over
     ROAD_WIDTH_M): once the view starts inside a rounded corner, the cross
-    road beyond would otherwise read as the flare, 0.3 m too far ahead. A
+    road beyond would otherwise read as the flare, 0.3 m too far ahead. Nor
+    may it be more than -FLARE_BASE_MIN_M under: then the road mask is
+    missing road there (washed out) and plain road beyond reads as wider. A
     flare at or beyond the crossing line seen in the same frame is dropped:
     inside the junction the far corners can read as one (junction_3).
 
@@ -136,7 +138,7 @@ def flare_row(widening, cfg):
     if None in extra[:n_normal]:
         return None
     base = float(np.median(extra[:n_normal]))
-    if base > cfg.FLARE_BASE_MAX_M:
+    if not cfg.FLARE_BASE_MIN_M <= base <= cfg.FLARE_BASE_MAX_M:
         return None
     for i in range(n_normal, len(widening) - n_wide + 1):
         above = extra[i:i + n_wide]

@@ -22,8 +22,6 @@ Run from the robot/ folder:  python main.py
     r then Enter     RECORD (record and START; again: STOP and end the recording)
     1 / 2 / 3 Enter  mode: drive / intersection quiz / sign quiz (only in IDLE)
     Ctrl-C           quit; motors are stopped first
-
-Test on a stand with the wheels off the ground before the first real run.
 """
 import math
 import multiprocessing

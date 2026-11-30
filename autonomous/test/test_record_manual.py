@@ -398,5 +398,5 @@ def test_run_start_is_not_a_zone_change_to_pause_for():
 
 def test_zone_bounds():
     assert config.READ_SIGN_LATEST_M == -0.93
-    assert config.ZONE_BOUNDS_M == (-0.93, -0.65, -0.55, -0.20, -0.05, 0.30)
+    assert config.ZONE_BOUNDS_M == (-0.93, -0.65, -0.55, -0.10, 0.05, 0.35)
     assert list(config.ZONE_BOUNDS_M) == sorted(config.ZONE_BOUNDS_M)

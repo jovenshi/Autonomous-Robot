@@ -38,13 +38,27 @@ def road_v_cut(hsv, roi, cfg):
     return int(min(max(otsu, cfg.ROAD_V_T_MIN), cfg.ROAD_V_T_MAX))
 
 
-def mask_road(hsv, roi, cfg, v_cut=None):
-    # Dark and unsaturated: S up to ROAD_S_MAX and V up to road_v_cut.
+def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True):
+    # Dark and unsaturated: S up to ROAD_S_MAX and V up to road_v_cut, and
+    # (drop_green) not green: hue ROAD_GREEN_H_MIN-ROAD_GREEN_H_MAX with S
+    # at least ROAD_GREEN_S_MIN. Grass a little duller and darker than
+    # usual passes the S and V test (the next mat beyond a seam,
+    # run_20261116_145722: H 44-47, S 49-90, V 120-145) and widened the
+    # road there into a false junction flare; the road's own hue is
+    # blue-grey (H 95-110). The S floor keeps near-colourless dark road,
+    # whose hue is noise, as road. The side camera passes
+    # drop_green=False: its view of the cross road is greenish (truth_2:
+    # H 35-75, S up to 56) and would be lost.
     # v_cut: a threshold already worked out (tools/tune_colors.py checks
     # sampled pixels against the shown frame's).
     if v_cut is None:
         v_cut = road_v_cut(hsv, roi, cfg)
-    return cv2.inRange(hsv, (0, 0, 0), (179, cfg.ROAD_S_MAX, v_cut))
+    road = cv2.inRange(hsv, (0, 0, 0), (179, cfg.ROAD_S_MAX, v_cut))
+    if not drop_green:
+        return road
+    green = cv2.inRange(hsv, (cfg.ROAD_GREEN_H_MIN, cfg.ROAD_GREEN_S_MIN, 0),
+                        (cfg.ROAD_GREEN_H_MAX, 255, 255))
+    return cv2.bitwise_and(road, cv2.bitwise_not(green))
 
 
 def mask_dash(img, cfg):
@@ -125,5 +139,5 @@ def make_side_masks(frame, cfg):
     # Same for the side camera: returns (road, green).
     hsv = cv2.cvtColor(frame.image, cv2.COLOR_BGR2HSV)
     height, width = frame.image.shape[:2]
-    road = mask_road(hsv, (0, 0, width, height), cfg)
+    road = mask_road(hsv, (0, 0, width, height), cfg, drop_green=False)
     return road, mask_green(frame.image, cfg)

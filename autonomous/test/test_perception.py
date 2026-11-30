@@ -89,6 +89,20 @@ def test_road_mask_is_dark_and_unsaturated():
     assert road[120, int(CX)] == 0         # yellow line
 
 
+def test_road_mask_drops_dull_dark_grass_on_the_front_camera_only():
+    # Grass beyond a mat seam (run_20261116_145722): H 46, S 85, V 130
+    # passes the dark-and-unsaturated test but is green.
+    hsv = np.zeros((4, 8, 3), np.uint8)
+    hsv[:, :4] = (46, min(85, config.ROAD_S_MAX), 130)   # dull grass
+    hsv[:, 4:] = (105, 60, 70)                            # road
+    front = color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140)
+    assert not front[:, :4].any() and front[:, 4:].all()
+    side = color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140, drop_green=False)
+    assert side.all()
+    hsv[:, :4] = (50, config.ROAD_GREEN_S_MIN - 10, 60)  # near-colourless dark road: hue is noise
+    assert color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140).all()
+
+
 def test_white_threshold_is_relative():
     hsv = np.zeros((10, 10, 3), np.uint8)
     hsv[:5, :, 2] = 120                    # dim white sign in a dim frame

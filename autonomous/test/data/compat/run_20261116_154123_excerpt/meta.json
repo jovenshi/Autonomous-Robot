@@ -1,0 +1,17 @@
+{
+  "camera": "front",
+  "frame_size": [
+    640,
+    480
+  ],
+  "cam_fps": 30,
+  "exposure_mode": "locked",
+  "capture_size": [
+    640,
+    480
+  ],
+  "created": "2026-11-16T15:41:23",
+  "mode": "QUIZ_INTERSECTION",
+  "loop_log": "/home/ndrobotics/code/autonomous/logs/run_20261116_153739.csv",
+  "source": "main.py"
+}

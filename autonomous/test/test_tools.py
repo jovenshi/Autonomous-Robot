@@ -157,19 +157,27 @@ def test_config_with_overrides_only_given_values():
 
 
 def test_fit_covers_every_tap_with_margins():
-    fit = tune_colors.fit_values("yellow", [(25, 200, 180), (28, 150, 120)], [])
+    fit = tune_colors.fit_values("yellow", [(25, 200, 180), (28, 150, 120)])
     assert fit == {"YELLOW_H_MIN": 25 - tune_colors.H_MARGIN,
                    "YELLOW_H_MAX": 28 + tune_colors.H_MARGIN,
                    "YELLOW_S_MIN": 150 - tune_colors.SV_MARGIN,
                    "YELLOW_V_MIN": int(120 * tune_colors.YELLOW_V_FRAC)}
-    red = tune_colors.fit_values("red", [(2, 160, 150), (176, 140, 150)], [])
+    red = tune_colors.fit_values("red", [(2, 160, 150), (176, 140, 150)])
     assert red["RED_H_LOW_MAX"] == 2 + tune_colors.H_MARGIN
     assert red["RED_H_HIGH_MIN"] == 176 - tune_colors.H_MARGIN
-    road = tune_colors.fit_values("road", [(0, 20, 60)], [(0, 20, 200)])
-    assert road["ROAD_V_T_MIN"] < road["ROAD_V_T_MAX"]
-    overlap = tune_colors.fit_values("road", [(0, 20, 100)], [(0, 20, 105)])
-    assert overlap["ROAD_V_T_MIN"] == overlap["ROAD_V_T_MAX"] == 102
-    assert tune_colors.fit_values("red", [], []) == {}
+    # Road taps set the colour test only: the dark cut limits come from --survey.
+    assert tune_colors.fit_values("road", [(0, 20, 60)]) == {
+        "ROAD_S_MAX": 20 + tune_colors.SV_MARGIN}
+    assert tune_colors.fit_values("red", []) == {}
+
+
+def test_overlapping_road_taps_are_reported_not_written():
+    m = tune_colors.ROAD_V_MARGIN
+    assert tune_colors.road_overlap([(0, 20, 100)], [(0, 20, 105)]) == (100, 105)
+    assert tune_colors.road_overlap([(0, 20, 100)], [(0, 20, 100 + 2 * m - 1)]) is not None
+    assert tune_colors.road_overlap([(0, 20, 100)], [(0, 20, 100 + 2 * m)]) is None
+    assert tune_colors.road_overlap([(0, 20, 100)], []) is None
+    assert "ROAD_V_T_MIN" not in tune_colors.PARAMS and "ROAD_V_T_MAX" not in tune_colors.PARAMS
 
 
 def test_tidy_clamps_and_keeps_min_below_max():
@@ -177,9 +185,9 @@ def test_tidy_clamps_and_keeps_min_below_max():
     values.update(YELLOW_H_MIN=40, YELLOW_H_MAX=30, RED_S_MIN=300)
     tune_colors.tidy(values)
     assert values["YELLOW_H_MAX"] == 40 and values["RED_S_MIN"] == 255
-    values.update(ROAD_V_T_MIN=90, ROAD_V_T_MAX=80)
-    tune_colors.tidy(values, moved="ROAD_V_T_MAX")
-    assert values["ROAD_V_T_MIN"] == 80
+    values.update(YELLOW_H_MIN=40, YELLOW_H_MAX=30)
+    tune_colors.tidy(values, moved="YELLOW_H_MAX")
+    assert values["YELLOW_H_MIN"] == 30
 
 
 def test_taps_set_values_and_every_tap_passes(tune_app):
@@ -409,3 +417,17 @@ def test_weave_report_one_line_per_log(tmp_path, monkeypatch, capsys):
     assert len(lines) == 2
     assert lines[0].startswith("run_20261011_160000.csv  KD_YAW=")
     assert "lat rms 10.0 peak 10.0 mm" in lines[0] and "steer flips 7.50/s" in lines[0]
+
+
+# ---------------------------------------------------------------- road cut survey
+
+def test_survey_reports_raw_otsu_clipping_and_lane(tmp_path, capsys):
+    make_recording(tmp_path / "rec", [0, 10, 20])
+    cfg = tune_colors.config_with({"ROAD_V_T_MIN": 0, "ROAD_V_T_MAX": 1})
+    (row,) = tune_colors.survey_road_cut([str(tmp_path / "rec")], cfg)
+    assert row["name"] == "rec" and len(row["otsu"]) == 3
+    assert row["above"] == 1.0 and row["below"] == 0.0         # a limit of 1 clips every frame
+    tune_colors.main(["--survey", str(tmp_path / "rec")])
+    out = capsys.readouterr().out
+    assert "rec" in out and "raw Otsu" in out
+

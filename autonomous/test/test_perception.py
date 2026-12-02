@@ -89,6 +89,14 @@ def test_road_mask_is_dark_and_unsaturated():
     assert road[120, int(CX)] == 0         # yellow line
 
 
+def test_road_v_cut_is_otsu_clamped_to_its_limits():
+    hsv = np.zeros((4, 8, 3), np.uint8)
+    hsv[:, :4, 2], hsv[:, 4:, 2] = 100, 140              # road and mat: Otsu parts them at 100
+    for lo, hi, cut in ((60, 170, 100), (120, 170, 120), (60, 90, 90)):
+        limits = types.SimpleNamespace(ROAD_V_T_MIN=lo, ROAD_V_T_MAX=hi)
+        assert color.road_v_cut(hsv, (0, 0, 8, 4), limits) == cut
+
+
 def test_road_mask_drops_dull_dark_grass_on_the_front_camera_only():
     # Grass beyond a mat seam (run_20261116_145722): H 46, S 85, V 130
     # passes the dark-and-unsaturated test but is green.

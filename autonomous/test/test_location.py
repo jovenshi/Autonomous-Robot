@@ -472,6 +472,18 @@ def test_mat_seam_on_a_straight_is_no_junction(name, h_max):
     assert ev.flare_dist_m is None and ev.crossing_dist_m is None
 
 
+def test_washed_out_road_keeps_the_lane_with_the_adaptive_cut():
+    # run_20261116_145642: washed-out road, raw Otsu cut 176 on this frame.
+    # The fixed cut of 146 (before plan step P2) lost the lane here.
+    import cv2
+    from perception.pipeline import process_front_frame
+    img = cv2.imread(os.path.join(SEAM_DATA, "run_20261116_145642_002000.png"))
+    lane = process_front_frame(Frame(img, 0.0, 1, "front"), False, config).lane
+    assert lane.lateral_m == pytest.approx(0.0, abs=0.03) and lane.conf >= 0.3
+    fixed = cfg_with(ROAD_V_T_MIN=146, ROAD_V_T_MAX=146)
+    assert process_front_frame(Frame(img, 0.0, 1, "front"), False, fixed).lane.lateral_m is None
+
+
 def test_yellow_on_road_keeps_only_yellow_between_road():
     from perception.location import yellow_on_road
     road = np.zeros((3, 10), np.uint8)

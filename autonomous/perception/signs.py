@@ -11,7 +11,7 @@ empty inside, is a sign outline. The hull makes a small break in the line
 normalised (grayscale, square, CLAHE), described by HOG and scored by a
 linear SVM with a NONE class. A PAUSE also needs red in the crop.
 
-A white-panel test was tried first (docs/quiz3_plan.md, section 7): it fails
+A white-panel test was tried first: it fails
 when a lamp is in view (the card is then grey next to the glare) and when
 the octagon touches the outline.
 
@@ -185,6 +185,16 @@ def load_sign_model(path, cfg):
         raise ValueError(f"Sign model {full}: weights {weights.shape} do not match its HOG settings")
     return SignModel(hog=hog, weights=weights, biases=data["biases"].astype(np.float32),
                      classes=classes)
+
+
+def open_sign_model(path, cfg, note):
+    # load_sign_model, or None when the model can't be read: prints note
+    # with {e} replaced by the reason. The caller carries on without labels.
+    try:
+        return load_sign_model(path, cfg)
+    except (FileNotFoundError, ValueError) as e:
+        print(note.format(e=e))
+        return None
 
 
 def classify_sign(features, model):

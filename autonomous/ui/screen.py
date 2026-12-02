@@ -33,7 +33,7 @@ from robot_types import State, UiCommand
 from ui.announcer import Announcer
 from ui.gamepad import Gamepad, start_or_stop
 from ui.overlay import (AMBER, BG, GREEN, LINE, MUTED, PANEL, RED, TEXT, draw_annotations,
-                        draw_front_overlay, draw_no_data, draw_side_overlay, draw_sign_overlay,
+                        draw_front_overlay, draw_no_data, draw_sign_overlay,
                         draw_sign_panel, mark_stale)
 from ui.panels import (History, draw_banner, draw_chart, draw_header, draw_lane_gauge,
                        draw_preflight, draw_status, draw_steer_bar, preflight, rec_time)
@@ -182,7 +182,6 @@ class Screen:
             draw_sign_overlay(img, self._fresh_sign(),
                               packet.sign_vote if packet is not None else None, self.cfg, scale)
         else:
-            draw_side_overlay(img, result, self.cfg, scale)
             draw_annotations(img, result.annotations, scale)     # surface box and class
         age = self.clock() - result.t
         if age > self.cfg.UI_VIEW_STALE_S:

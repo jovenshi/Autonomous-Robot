@@ -1,5 +1,5 @@
-"""Stage 5 (docs/quiz3_plan.md): location evidence from the front camera and
-the LocationTracker. Synthetic junction images drawn in ground coordinates
+"""Location evidence from the front camera and the LocationTracker
+(docs/DESIGN.md, Location service). Synthetic junction images drawn in ground coordinates
 through FRONT_BANDS, so the true distances are known. No robot needed."""
 import math
 import os
@@ -160,7 +160,7 @@ def test_widening_strips_are_nearest_first_and_normal_on_a_straight():
 def test_evidence_carries_lines_and_labels():
     ev = evidence_at(-1.15, seq=7, t=3.0)
     assert ev.crossing_dist_m is not None and ev.flare_dist_m is not None
-    assert ev.seq == 7 and ev.t == 3.0 and ev.side_surface is None
+    assert ev.seq == 7 and ev.t == 3.0
     texts = [a.text for a in ev.annotations if a.text]
     assert any(t.startswith("cross") for t in texts) and any(t.startswith("flare") for t in texts)
     assert evidence_at(-1.0, junction=False).annotations == ()
@@ -231,7 +231,7 @@ def test_dash_travel_refuses_what_it_cannot_tell():
 # ---------------------------------------------------------------- tracker
 
 def ev(cross=None, flare=None, seq=1, t=0.0, dashes=()):
-    return LocationEvidence(cross, flare, None, (), t, seq, tuple(dashes))
+    return LocationEvidence(cross, flare, (), t, seq, tuple(dashes))
 
 
 def started(cfg, s=-1.5, t=0.0, dashes=()):
@@ -359,12 +359,12 @@ def test_a_pushed_pass_reports_every_zone_in_order_then_waits():
 def test_ready_flags_follow_the_zone():
     tracker, seq = started(config, s=-1.0)
     obs = tracker.get()
-    assert not (obs.sign_read_ready or obs.pause_point_ready or obs.turn_point_ready)
-    for dist, flags in ((-mid(1), (True, False, False)), (-mid(2), (True, True, False)),
-                        (-mid(4), (True, True, True))):
+    assert not (obs.pause_point_ready or obs.turn_point_ready)
+    for dist, flags in ((-mid(1), (False, False)), (-mid(2), (True, False)),
+                        (-mid(4), (True, True))):
         seq += 1
         obs = tracker.update(ev(cross=dist, seq=seq), 0.0, 0.0)
-        assert (obs.sign_read_ready, obs.pause_point_ready, obs.turn_point_ready) == flags
+        assert (obs.pause_point_ready, obs.turn_point_ready) == flags
 
 
 def test_synthetic_push_through_the_junction_with_the_camera_alone():
@@ -564,7 +564,7 @@ def test_read_sign_starts_when_the_sign_is_cut_off():
     obs, seq = feed_signs(tracker, seq, [MID_BOX, EDGE_BOX, None], -1.1)
     assert obs.zone == Zone.CONTINUE                       # one missed reading: not yet
     obs, seq = feed_signs(tracker, seq, [None] * (config.SIGN_CUT_READINGS - 1), -1.1)
-    assert obs.zone == Zone.READ_SIGN and obs.sign_read_ready and tracker.sign_cut
+    assert obs.zone == Zone.READ_SIGN and tracker.sign_cut
 
 
 def test_a_sign_lost_mid_view_or_flickering_is_not_cut_off():

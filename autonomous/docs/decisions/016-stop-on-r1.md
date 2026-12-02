@@ -24,6 +24,6 @@ and locks out hand driving until both triggers are released).
 ## Affects
 
 - `config.PS5_BUTTONS` (`reqR1` → `STOP`, `reqCross` → START only),
-  `ui/gamepad.py` (`start_or_stop`, `START_STATES`), `ui/screen._key_command`,
+  `ui/gamepad.py` (`start_or_stop`, `WAITING_STATES` in `robot_types.py`), `ui/screen._key_command`,
   on-screen help, `test_operator.py`.
 - DESIGN.md: operator controls.

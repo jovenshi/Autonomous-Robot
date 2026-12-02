@@ -375,7 +375,7 @@ def write_weave_log(directory):
     rows += [(2.0, State.LANE_FOLLOW, None, 0.02, 0.1), (2.1, State.LANE_FOLLOW, None, 0.02, 0.1)]
     log = LoopLog(str(directory), config, start=datetime.datetime(2026, 10, 11, 16, 0, 0))
     for t, state, lateral, heading, steer in rows:
-        log.write(t, state, LaneEstimate(lateral, heading, 0.9, None, t), None,
+        log.write(t, state, LaneEstimate(lateral, heading, 0.9, t), None,
                   DriveCmd(speed=0.7, steer=steer))
     log.close()
     return log.path

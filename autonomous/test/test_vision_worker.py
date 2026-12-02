@@ -1,6 +1,6 @@
-"""Stage 7 (docs/quiz3_plan.md): the shared frame and the vision worker
-process. Real processes and shared memory, synthetic junction frames; no
-camera or robot needed."""
+"""The shared frame and the vision worker process (docs/DESIGN.md,
+perception/pipeline.py and worker.py). Real processes and shared memory,
+synthetic junction frames; no camera or robot needed."""
 import math
 import multiprocessing
 import os

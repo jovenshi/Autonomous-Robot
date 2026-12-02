@@ -18,13 +18,12 @@ import cv2
 import numpy as np
 
 from estimation.health import fps_min
-from robot_types import HealthWarning, State
+from robot_types import WAITING_STATES, HealthWarning, State
 from ui.overlay import (AMBER, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEXT, YELLOW, cm,
                         deg)
 from ui.text import draw_text, text_width
 
 STATE_COLOURS = {State.IDLE: MUTED, State.LANE_FOLLOW: GREEN, State.SAFE_STOP: RED}
-HAND_STATES = (State.IDLE, State.SAFE_STOP)   # control/manual.py MANUAL_STATES
 ROW_H = 25                       # px per DIAGNOSTIC row
 ROW_TEXT = 17
 TITLE_TEXT = 13
@@ -49,7 +48,7 @@ def draw_header(img, rect, packet):
                   state_colour(packet.state), bold=True)
         if packet.stop_reason:
             draw_text(img, packet.stop_reason, (x + 26, y + 80), 20, RED)
-        elif packet.state in HAND_STATES:
+        elif packet.state in WAITING_STATES:
             draw_text(img, "R2 / L2 + left stick: drive by hand", (x + 26, y + 80), 16, MUTED)
     draw_text(img, f"{packet.drive.speed:.2f}", (x + w - 24, y + 52), 42, TEXT, bold=True,
               align="right")
@@ -217,7 +216,7 @@ def lane_rows(packet):
     if lane is None:
         return [("lane", "no data", MUTED)]
     return [("lateral", cm(lane.lateral_err_m), TEXT), ("heading", deg(lane.heading_err_rad), TEXT),
-            ("conf", f"{lane.conf:.2f}", TEXT), ("cam gap", cm(lane.cam_gap_m), TEXT)]
+            ("conf", f"{lane.conf:.2f}", TEXT)]
 
 
 def road_yaw_rows(packet):

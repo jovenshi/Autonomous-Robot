@@ -383,7 +383,7 @@ def test_run_start_is_not_a_zone_change_to_pause_for():
     b.mode = RunMode.QUIZ_INTERSECTION
 
     def loc(zone, s):
-        return LocationObs(zone=zone, sign_read_ready=False, pause_point_ready=False,
+        return LocationObs(zone=zone, pause_point_ready=False,
                            turn_point_ready=False, dist_to_centre_m=s, conf=1.0, source="dashes",
                            t=0.0)
     b.step(None, None, None, None, None, None, [], False, 1.0, loc(Zone.READ_SIGN, -0.8))

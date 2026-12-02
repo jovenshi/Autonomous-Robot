@@ -1,6 +1,7 @@
-"""Stage 6 (docs/quiz3_plan.md): the intersection quiz. Behaviour driven by
-LocationObs, the judging pause, and a closed-loop run through main's
-control_step on synthetic junction frames. No robot needed."""
+"""The intersection quiz (docs/DESIGN.md, Run modes and the behaviour state
+machine). Behaviour driven by LocationObs, the judging pause, and a
+closed-loop run through main's control_step on synthetic junction frames.
+No robot needed."""
 import os
 import queue
 import sys
@@ -30,13 +31,13 @@ PAUSE = config.ZONE_PAUSE_S
 def loc(s):
     # The LocationObs for a pass at s (None: no pass), as the tracker makes it.
     if s is None:
-        return LocationObs(Zone.CONTINUE, False, False, False, None, 0.0, "none", 0.0)
+        return LocationObs(Zone.CONTINUE, False, False, None, 0.0, "none", 0.0)
     pos = sum(s >= b for b in config.ZONE_BOUNDS_M)
-    return LocationObs(ORDER[pos], pos >= 1, pos >= 2, pos >= 4, -s, 1.0, "dashes", 0.0)
+    return LocationObs(ORDER[pos], pos >= 2, pos >= 4, -s, 1.0, "dashes", 0.0)
 
 
 def lane(conf=0.9, t=0.0):
-    return LaneEstimate(0.0, 0.0, conf, None, t)
+    return LaneEstimate(0.0, 0.0, conf, t)
 
 
 def step(beh, now, s=None, commands=(), conf=0.9):

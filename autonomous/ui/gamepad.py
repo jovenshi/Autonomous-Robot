@@ -17,16 +17,15 @@ ManualInput, None with no controller) for driving by hand while stopped
 """
 import time
 
-from robot_types import ManualInput, State, UiCommand
+from robot_types import WAITING_STATES, ManualInput, UiCommand
 from ui.course import course_module
 
-START_STATES = (State.IDLE, State.SAFE_STOP)        # START_STOP (and the space bar) means START here
 TOGGLE = "START_STOP"                               # PS5_BUTTONS value: START or STOP by state
 
 
 def start_or_stop(state):
     # START in IDLE and SAFE_STOP, STOP anywhere else.
-    return UiCommand.START if state in START_STATES else UiCommand.STOP
+    return UiCommand.START if state in WAITING_STATES else UiCommand.STOP
 
 
 class Gamepad:

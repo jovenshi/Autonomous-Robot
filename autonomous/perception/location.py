@@ -1,4 +1,4 @@
-"""Front camera evidence of where the junction is (docs/quiz3_plan.md, stage 5).
+"""Front camera evidence of where the junction is (docs/DESIGN.md, Location service).
 
 Two cues, each turned into metres ahead of the rear axle:
   * the crossing line: the cross road's dashed yellow centre line, which runs
@@ -182,8 +182,7 @@ def dash_positions(dash_mask, line_px, cfg):
 def process_location(masks, cfg, t, seq, line_px=None):
     # FrontMasks -> LocationEvidence, with a line and a label for each cue
     # seen and a point on each of our dashes. line_px: the lane's fitted
-    # line (FrontLaneObs.line_px), or None (no dashes). side_surface stays
-    # None until the side camera's box (stage 8).
+    # line (FrontLaneObs.line_px), or None (no dashes).
     on_road = yellow_on_road(masks.yellow, masks.road)
     cross_row = crossing_line_row(on_road, masks.road, cfg)
     flare = flare_row(road_widening(masks.road, on_road, cfg), cfg)
@@ -195,7 +194,7 @@ def process_location(masks, cfg, t, seq, line_px=None):
     notes += _cue_notes(flare, flare_m, "flare", cfg.FLARE_COLOUR, width)
     dashes = dash_positions(mask_dash(masks.bgr, cfg), line_px, cfg) if line_px is not None else ()
     notes += _dash_notes(dashes, line_px, cfg)
-    return LocationEvidence(crossing_dist_m=cross_m, flare_dist_m=flare_m, side_surface=None,
+    return LocationEvidence(crossing_dist_m=cross_m, flare_dist_m=flare_m,
                             annotations=tuple(notes), t=t, seq=seq, dash_dists_m=dashes)
 
 

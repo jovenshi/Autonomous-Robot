@@ -1,5 +1,6 @@
-"""Stage 3 (docs/quiz3_plan.md): the sign voter, run modes, sign pacing, and
-the sign quiz from camera frame to display. No robot needed."""
+"""The sign voter, run modes, sign pacing, and the sign quiz from camera frame
+to display (docs/DESIGN.md, Run modes and the behaviour state machine). No
+robot needed."""
 import os
 import queue
 import sys
@@ -116,7 +117,7 @@ def test_front_frame_reads_signs_only_when_enabled(model):
 
 def test_missing_model_is_a_warning_not_a_crash(monkeypatch, capsys):
     monkeypatch.setattr(config, "SIGN_MODEL_PATH", "models/not_there.npz")
-    assert main._open_sign_model(config) is None
+    assert signs.open_sign_model(config.SIGN_MODEL_PATH, config, main.SIGN_MODEL_NOTE) is None
     assert "Signs will be boxed but not read" in capsys.readouterr().out
 
 

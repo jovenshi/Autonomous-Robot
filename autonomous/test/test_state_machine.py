@@ -20,7 +20,7 @@ START, STOP = [UiCommand.START], [UiCommand.STOP]
 
 
 def lane(ok=True, t=0.0):
-    return LaneEstimate(0.0 if ok else None, 0.0 if ok else None, 0.9 if ok else 0.0, None, t)
+    return LaneEstimate(0.0 if ok else None, 0.0 if ok else None, 0.9 if ok else 0.0, t)
 
 
 def imu(calib=3, t=0.0):

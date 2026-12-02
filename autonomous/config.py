@@ -48,11 +48,8 @@ FRONT_BANDS = [
     (217, 233, 0.6608, 140, 0.001087),
 ]
 
-SIDE_ROWS = (40, 80, 120, 160, 200)  # 5 rows spread over the side frame height
-SIDE_ROAD_ON_LEFT = None        # MEASURED: True if road appears on the image's left
-SIDE_TARGET_PX = None           # MEASURED: edge column with the robot centred on the line
-SIDE_M_PER_PX = None            # MEASURED: m/px
-SIDE_CAM_X_M = None             # MEASURED: m; + = ahead of the rear axle
+SIDE_CAM_X_M = None             # MEASURED: m; + = ahead of the rear axle. For assist (b) and
+                                # side-camera calibration; not used yet
 MIN_LINE_PX = 30                # pixels per band
 LINE_WINDOW_PX = 10             # px (lane size); yellow is only counted this close to its densest column
 ROAD_COL_FRAC = 0.5             # a band column counts as road if this fraction of its rows is road
@@ -174,9 +171,9 @@ FLARE_WIDE_STRIPS = 3           # widened strips in a row needed (a mat seam is 
 FLARE_NORMAL_STRIPS = 3         # strips at the bottom of the view whose median width is the normal road
 FLARE_BASE_MAX_M = 0.09         # m; the bottom of the view must be at most this much wider than ROAD_WIDTH_M (straights: +0.02-0.06; inside a corner: more)
 FLARE_BASE_MIN_M = -0.09        # m; ...and at most this much narrower: narrower, the road mask is missing road there (washed-out road, run_20261116_145642: -0.12 to -0.22) and normal road beyond read as a flare
-# Dash odometry (docs/quiz3_plan.md): how far the robot moved between two
-# frames, from how far our own line's dashes slid towards it. MEASURED on
-# junction_3: dash centres 0.115 m apart (dash ~0.045 m, gap ~0.07 m).
+# Dash odometry (docs/DESIGN.md, Location service): how far the robot moved
+# between two frames, from how far our own line's dashes slid towards it.
+# MEASURED on junction_3: dash centres 0.115 m apart (dash ~0.045 m, gap ~0.07 m).
 DASH_LAB_B_MIN = 145            # Lab b* (128 = neutral) a dash pixel needs; MEASURED on junction_1-3 (dashes 150-220, road 121-132)
 DASH_WINDOW_M = 0.02            # m; yellow this close to the fitted lane line counts as our dash
 DASH_GAP_ROWS = 1               # rows; breaks this short inside a dash are bridged (far dashes fragment)
@@ -189,7 +186,6 @@ DASH_MIN_MATCHES = 2            # dashes that must agree on the shift
 DASH_COLOUR = (60, 255, 120)    # BGR annotation colour of a dash centre
 CROSS_LINE_COLOUR = (0, 215, 255)   # BGR annotation colours: crossing line,
 FLARE_COLOUR = (230, 120, 255)      # where the road starts to widen
-SIDE_GREEN_MIN_FRAC = 0.2       # fraction
 SIGN_HZ = 10                    # Hz
 # (x, y, w, h) in FRONT_LANE_SIZE px; a candidate's centre must lie inside.
 # The signs are front left of the robot (sign quiz, and the junction's far
@@ -241,7 +237,7 @@ STOP_HOLD_S = 3.0               # s
 
 # ---------------------------------------------------------------- location zones and quiz modes
 # s is the rear axle's distance along the road from the junction centre, in
-# metres, negative before the centre (docs/quiz3_plan.md).
+# metres, negative before the centre (docs/DESIGN.md, Location service).
 
 # Zones, as rear-axle s. READ_SIGN starts when the sign is cut off by the
 # edge of the front camera's view (estimation/location.py), at
@@ -265,7 +261,7 @@ LOCATION_SPEED_FRAMES = 30      # frames of dash travel the learned speed (m/s p
 LOCATION_SPEED_MIN_CMD = 0.05   # speed command below which a frame doesn't teach the speed (stopped, judging pause)
 LOCATION_BACK_MAX_M = 0.1       # m; a camera fix putting s further back than this in a pass is ignored (the robot only goes forward)
 START_MODE = "DRIVE"            # name of a RunMode member
-# Side camera (docs/quiz3_plan.md, stage 8; wide view since 2026-11-15).
+# Side camera (docs/DESIGN.md, Side camera; wide view since 2026-11-15).
 # The side camera looks out to the right, the robot's body along the bottom
 # of its image. Across SIDE_BOX, a band through the middle of the view, the
 # road fraction ramps up as the corner's grass slides out of view (0.5 at
@@ -320,8 +316,6 @@ LANE_GAIN_SPEED_SCALING = False # scale lateral/heading gains by CRUISE_SPEED / 
 LANE_GAIN_MIN_SPEED = 0.2       # 0-1; speed floor for that scaling
 REACQUIRE_CONF = 0.6
 REACQUIRE_FRAMES = 5
-CAM_GAP_WARN_M = 0.03           # m
-FUSE_GAP_MIN_CONF = 0.6         # both cameras need this conf before cam_gap_m is reported
 SPEED_MIN_SCALE = 0.4           # lowest fraction of base speed from low conf or large heading error
 SPEED_HEADING_SLOW_RAD = 0.35   # rad (~20 deg); heading error at which speed reaches SPEED_MIN_SCALE
 LANE_CONF_WARN = 0.4            # fused lane conf below this -> LANE_CONF_LOW
@@ -332,7 +326,6 @@ RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
-ADVANCE_AFTER_OPENING_S = 0.4   # s; MEASURED on the course
 ADVANCE_AFTER_LINE_S = 0.8      # s; MEASURED on the course
 TURN_KP = 0.02                  # steer per deg
 TURN_MIN_STEER = 0.053          # steer

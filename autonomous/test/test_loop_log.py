@@ -21,7 +21,7 @@ START = datetime.datetime(2026, 10, 11, 15, 30, 5)
 
 
 def lane(lateral=0.012, heading=-0.03, conf=0.9):
-    return LaneEstimate(lateral, heading, conf, None, 0.0)
+    return LaneEstimate(lateral, heading, conf, 0.0)
 
 
 def imu(yaw=4.5, rate=-12.25, valid=True):
@@ -68,8 +68,8 @@ def test_missing_values_are_empty_cells(tmp_path):
 def test_quiz_columns(tmp_path):
     # Mode, zone, s (negative before the centre), source and the voted sign;
     # zone, s and source empty with no junction pass under way.
-    loc = LocationObs(Zone.PAUSE, True, True, False, 0.25, 1.0, "dashes", 0.0)
-    no_pass = LocationObs(Zone.CONTINUE, False, False, False, None, 0.0, "none", 0.0)
+    loc = LocationObs(Zone.PAUSE, True, False, 0.25, 1.0, "dashes", 0.0)
+    no_pass = LocationObs(Zone.CONTINUE, False, False, None, 0.0, "none", 0.0)
     log = LoopLog(str(tmp_path), config, start=START)
     log.write(1.0, State.APPROACH, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.QUIZ_INTERSECTION,
               loc, SignVote(SignType.LEFT, None, 0.5))
@@ -86,7 +86,7 @@ def test_quiz_columns(tmp_path):
 
 def test_side_check_columns(tmp_path):
     # The side camera's latest edge this pass and the estimate's error there.
-    loc = LocationObs(Zone.TURN, True, True, True, 0.1, 1.0, "side", 0.0,
+    loc = LocationObs(Zone.TURN, True, True, 0.1, 1.0, "side", 0.0,
                       side_edge="ENTRY", side_error_m=0.042)
     log = LoopLog(str(tmp_path), config, start=START)
     log.write(1.0, State.CROSS, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.QUIZ_INTERSECTION, loc)

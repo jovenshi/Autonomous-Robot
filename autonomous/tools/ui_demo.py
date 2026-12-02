@@ -53,8 +53,8 @@ def demo_packet(elapsed, now, loop, cfg):
     state, into = phase_at(elapsed)
     lateral = WEAVE_M * math.sin(2 * math.pi * WEAVE_HZ * elapsed)
     heading = 0.15 * math.cos(2 * math.pi * WEAVE_HZ * elapsed)
-    lane = (LaneEstimate(None, None, 0.0, None, now) if state == State.SAFE_STOP
-            else LaneEstimate(lateral, heading, 0.9, None, now))
+    lane = (LaneEstimate(None, None, 0.0, now) if state == State.SAFE_STOP
+            else LaneEstimate(lateral, heading, 0.9, now))
     steer = 0.0
     if state == State.LANE_FOLLOW:
         steer = max(-cfg.STEER_MAX, min(cfg.STEER_MAX, cfg.KP_LAT * lateral + cfg.KH * heading))

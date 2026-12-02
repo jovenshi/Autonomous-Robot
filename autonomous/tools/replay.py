@@ -51,7 +51,7 @@ from estimation.location import LocationTracker
 from perception.color import make_front_masks
 from perception.front_lane import LaneTracker
 from perception.pipeline import process_front_frame
-from perception.signs import crop_sign, load_sign_model, normalise_crop, process_signs, sign_label
+from perception.signs import crop_sign, normalise_crop, open_sign_model, process_signs, sign_label
 from robot_types import State
 from tools.debug_draw import draw_lane, lane_text, put_lines
 from tools.recording import iter_frames
@@ -65,7 +65,7 @@ def replay_step(frame, lane_ctrl, cfg, tracker=None):
     # tracker: a LaneTracker kept across frames, so the search window works
     # as it does on the robot.
     result = process_front_frame(frame, False, cfg, tracker)
-    lane = fuse_lane(result, None, frame.t, cfg)
+    lane = fuse_lane(result, frame.t, cfg)
     drive = drive_for_state(State.LANE_FOLLOW, lane, None, None, lane_ctrl, result, cfg)
     return result, lane, drive, mix(drive, cfg)
 
@@ -221,17 +221,8 @@ def main():
     if args.recording is None:
         p.error("the recording folder is needed (or use --screen to pick one)")
     window = not args.no_window and args.save is None
-    run(args.recording, 0.0 if args.save else args.speed, window, config,
-        open_model(args.model, config), args.save, args.step)
-
-
-def open_model(path, cfg):
-    # The sign model, or None (candidates only) with a note when it can't be read.
-    try:
-        return load_sign_model(path, cfg)
-    except (FileNotFoundError, ValueError) as e:
-        print(f"{e}\nShowing sign candidates only.")
-        return None
+    model = open_sign_model(args.model, config, "{e}\nShowing sign candidates only.")
+    run(args.recording, 0.0 if args.save else args.speed, window, config, model, args.save, args.step)
 
 
 if __name__ == "__main__":

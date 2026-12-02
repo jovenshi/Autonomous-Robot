@@ -1,0 +1,17 @@
+{
+  "camera": "side",
+  "frame_size": [
+    320,
+    240
+  ],
+  "cam_fps": 30,
+  "exposure_mode": "auto",
+  "capture_size": [
+    1024,
+    768
+  ],
+  "created": "2026-11-16T15:41:23",
+  "mode": "QUIZ_INTERSECTION",
+  "loop_log": "/home/ndrobotics/code/autonomous/logs/run_20261116_153739.csv",
+  "source": "main.py"
+}

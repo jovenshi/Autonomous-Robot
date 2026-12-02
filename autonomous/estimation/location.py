@@ -1,4 +1,4 @@
-"""Where the robot is along one junction pass (docs/quiz3_plan.md, stage 5).
+"""Where the robot is along one junction pass (docs/DESIGN.md, Location service).
 
 s is the rear axle's distance along the road from the junction centre,
 negative before it. On each new camera frame s is set from the best source:
@@ -280,12 +280,12 @@ class LocationTracker:
 
     def _observation(self, now):
         if self.s is None:
-            return LocationObs(Zone.CONTINUE, False, False, False, None, 0.0, "none", now)
+            return LocationObs(Zone.CONTINUE, False, False, None, 0.0, "none", now)
         self.position = max(self.position, zone_position(self.s, self.cfg),
                             1 if self.sign_cut else 0)
         pos = self.position
         conf = max(0.0, 1.0 - self.guessed_m / self.cfg.LOCATION_DR_CONF_M)
-        return LocationObs(zone=_ZONE_ORDER[pos], sign_read_ready=pos >= 1,
+        return LocationObs(zone=_ZONE_ORDER[pos],
                            pause_point_ready=pos >= 2, turn_point_ready=pos >= 4,
                            dist_to_centre_m=-self.s, conf=conf, source=self.source, t=now,
                            side_edge=self.side_edge, side_error_m=self.side_error_m)

@@ -26,7 +26,7 @@ from robot_types import (DriveCmd, FrontLaneObs, FrontResult, ImuSample, LaneEst
 
 
 def est(lateral=0.0, heading=0.0, conf=1.0):
-    return LaneEstimate(lateral, heading, conf, None, 0.0)
+    return LaneEstimate(lateral, heading, conf, 0.0)
 
 
 @pytest.fixture

@@ -67,22 +67,6 @@ def draw_front_overlay(img, front, scale=1.0):
                      f"conf {lane.conf:.2f}", scale)
 
 
-def draw_side_overlay(img, side, cfg, scale=1.0):
-    # Target column (SIDE_TARGET_PX, where the edge sits with the robot
-    # centred), the detected edge column and the offset at the camera.
-    height = img.shape[0]
-    if cfg.SIDE_TARGET_PX is not None:
-        x = int(round(cfg.SIDE_TARGET_PX * scale))
-        cv2.line(img, (x, 0), (x, height - 1), YELLOW, max(1, int(scale)))
-    obs = side.side if side is not None else None
-    if obs is None:
-        return
-    if obs.boundary_x_px is not None:
-        x = int(round(obs.boundary_x_px * scale))
-        cv2.line(img, (x, 0), (x, height - 1), BLUE, max(2, int(2 * scale)))
-    _draw_strip(img, f"offset {cm(obs.offset_m)}    conf {obs.conf:.2f}", scale)
-
-
 def draw_annotations(img, annotations, scale=1.0):
     # Draws perception's Annotations (view px) without knowing what they
     # mean: rectangles, lines, points and text, each in its own colour.

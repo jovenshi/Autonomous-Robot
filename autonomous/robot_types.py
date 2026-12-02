@@ -57,6 +57,12 @@ class State(Enum):
     SAFE_STOP = auto()
 
 
+# States where the robot is moving and must keep seeing the lane.
+LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
+# Stopped, waiting for START: hand driving is allowed and START_STOP means START.
+WAITING_STATES = (State.IDLE, State.SAFE_STOP)
+
+
 class HealthWarning(Enum):  # "Warning" in the design; renamed to avoid the builtin
     IMU_INVALID = auto()
     IMU_NOT_CALIBRATED = auto()
@@ -65,7 +71,6 @@ class HealthWarning(Enum):  # "Warning" in the design; renamed to avoid the buil
     CAM_FPS_LOW = auto()
     CAM_TOO_DARK = auto()
     CAM_TOO_BRIGHT = auto()
-    CAMS_DISAGREE = auto()
     LANE_CONF_LOW = auto()
     LOOP_OVERRUN = auto()
     MOTOR_SERIAL_ERROR = auto()
@@ -162,7 +167,6 @@ class LocationEvidence:
     # ahead of the rear axle; None = not seen this frame.
     crossing_dist_m: Optional[float]   # to the crossing road's yellow line
     flare_dist_m: Optional[float]      # to where the road starts to widen
-    side_surface: Optional[Surface]    # under the side camera's box, or None
     annotations: tuple[Annotation, ...]
     t: float
     seq: int
@@ -201,20 +205,8 @@ class FrontResult:
 
 
 @dataclass(frozen=True)
-class SideLaneObs:
-    offset_m: Optional[float]          # at the camera
-    boundary_found: bool
-    opening: bool                      # road leaves to the right here
-    conf: float                        # 0-1
-    boundary_x_px: Optional[float]
-    t: float
-    seq: int
-
-
-@dataclass(frozen=True)
 class SideResult:
     view: np.ndarray                   # 320 x 240 image for the display
-    side: Optional[SideLaneObs]        # None: side lane measurement is not built (out of scope)
     mean_v: float
     t: float
     seq: int
@@ -242,7 +234,6 @@ class LaneEstimate:
     lateral_err_m: Optional[float]     # at the rear axle
     heading_err_rad: Optional[float]
     conf: float                        # 0-1
-    cam_gap_m: Optional[float]         # front minus side, when both are good
     t: float
 
 
@@ -256,7 +247,6 @@ class RoadYaw:
 @dataclass(frozen=True)
 class LocationObs:
     zone: Zone
-    sign_read_ready: bool              # in READ_SIGN: signs can be read
     pause_point_ready: bool            # reached the PAUSE zone
     turn_point_ready: bool             # reached the TURN zone
     dist_to_centre_m: Optional[float]  # rear axle to the junction centre; + = still ahead

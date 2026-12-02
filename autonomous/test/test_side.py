@@ -75,7 +75,7 @@ def test_real_side_frames(name, surface, frac):
     frame = Frame(cv2.imread(os.path.join(SIDE_DATA, name)), 1.0, 7, "side")
     result = process_side_frame(frame, config)
     assert result.surface == surface and result.road_frac == pytest.approx(frac, abs=0.03)
-    assert (result.t, result.seq, result.side) == (1.0, 7, None)
+    assert (result.t, result.seq) == (1.0, 7)
     kinds = [a.kind for a in result.annotations]
     assert kinds == [AnnotationKind.RECT, AnnotationKind.TEXT]
     assert all(a.cam_id == "side" for a in result.annotations)
@@ -100,11 +100,11 @@ STEP = 0.01                                   # m per front frame, 0.1 s apart
 
 def side(frac, seq, t):
     surface = Surface.ROAD if frac >= 0.6 else Surface.GRASS if frac <= 0.2 else None
-    return SideResult(np.zeros((2, 2, 3), np.uint8), None, 100.0, t, seq, surface, (), frac)
+    return SideResult(np.zeros((2, 2, 3), np.uint8), 100.0, t, seq, surface, (), frac)
 
 
 def ev(cross=None, seq=1, dashes=(), t=0.0):
-    return LocationEvidence(cross, None, None, (), t, seq, tuple(dashes))
+    return LocationEvidence(cross, None, (), t, seq, tuple(dashes))
 
 
 def drive_through(cfg, true_start, est_start, edge_at, frac_after, steps):
@@ -251,7 +251,7 @@ def test_control_loop_uses_the_side_camera(tmp_path):
 def test_side_check_is_printed_once_per_edge(capsys):
     from robot_types import LocationObs, Zone
     sys_ = make_quiz_system()
-    loc = LocationObs(Zone.TURN, True, True, True, 0.2, 1.0, "side", 0.0,
+    loc = LocationObs(Zone.TURN, True, True, 0.2, 1.0, "side", 0.0,
                       side_edge="ENTRY", side_error_m=0.042)
     main._report_side_check(sys_, loc)
     main._report_side_check(sys_, loc)
@@ -263,7 +263,7 @@ def test_quiz_panel_shows_the_side_check():
     from robot_types import LocationObs, Zone
     from test_ui import bare_packet
     from ui.panels import quiz_rows
-    loc = LocationObs(Zone.TURN, True, True, True, 0.2, 1.0, "side", 0.0,
+    loc = LocationObs(Zone.TURN, True, True, 0.2, 1.0, "side", 0.0,
                       side_edge="EXIT", side_error_m=-0.051)
     rows = dict((label, value) for label, value, _ in quiz_rows(bare_packet(location=loc), config))
     assert rows["side check"] == "exit -5.1 cm"

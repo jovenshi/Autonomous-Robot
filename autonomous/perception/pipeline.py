@@ -1,6 +1,6 @@
 """Camera thread entry points: one call per frame, one result object out.
 
-process_side_frame is added with perception/side_lane.py. Location evidence
+process_side_frame is in perception/side_surface.py. Location evidence
 and signs (process_vision) are read in the front camera thread, or, with
 VISION_WORKER_ENABLED, in the vision worker process (perception/worker.py),
 which calls the same process_vision on the frames the camera thread shares.

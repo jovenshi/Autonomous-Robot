@@ -216,7 +216,7 @@ def ready(tmp_path, render=None, **kw):
 
 
 def loc(zone, dist=0.5):
-    return LocationObs(zone, False, False, False, dist, 1.0, "dashes", 0.0)
+    return LocationObs(zone, False, False, dist, 1.0, "dashes", 0.0)
 
 
 def vote(sign):

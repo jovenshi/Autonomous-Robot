@@ -68,7 +68,7 @@ def test_deadband_lift_is_continuous_and_full_above_the_ramp():
 
 
 def test_speed_scaling_only_when_enabled():
-    est = LaneEstimate(0.05, 0.0, 1.0, None, 0.0)
+    est = LaneEstimate(0.05, 0.0, 1.0, 0.0)
     off = ns(STEER_SMOOTH=0.0, LANE_GAIN_SPEED_SCALING=False)
     on = ns(STEER_SMOOTH=0.0, LANE_GAIN_SPEED_SCALING=True, CRUISE_SPEED=0.6,
             LANE_GAIN_MIN_SPEED=0.2)

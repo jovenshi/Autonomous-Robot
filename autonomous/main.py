@@ -248,7 +248,7 @@ def control_step(sys, now):
     front = sys.front_slot.get()
     imu_raw = sys.imu_slot.get()
     imu = imu_raw if is_fresh(imu_raw, now, cfg) else None
-    lane = fuse_lane(front, None, now, cfg)
+    lane = fuse_lane(front, now, cfg)
     sys.road_yaw.update(imu, lane, sys.behaviour.state, now)
     road_yaw = sys.road_yaw.get() if sys.imu is not None else None
     commands = _read_commands(sys.commands)

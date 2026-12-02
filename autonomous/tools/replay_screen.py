@@ -52,7 +52,7 @@ from tools.guide_draw import Button, Zone, clip_text, draw_button, hit  # noqa: 
 from tools.recording import load_frame, read_index, read_meta  # noqa: E402
 from ui.overlay import (AMBER, BG, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEXT,  # noqa: E402
                         YELLOW, draw_annotations, draw_front_overlay, draw_no_data,
-                        draw_side_overlay, draw_sign_overlay)
+                        draw_sign_overlay)
 from ui.panels import state_colour  # noqa: E402
 from ui.text import draw_text, text_width  # noqa: E402
 
@@ -293,7 +293,6 @@ class Playback:
             return img
         img[:] = cv2.resize(self.side.view, size, interpolation=cv2.INTER_LINEAR)
         scale = size[0] / self.side.view.shape[1]
-        draw_side_overlay(img, self.side, self.cfg, scale)
         draw_annotations(img, self.side.annotations, scale)
         return img
 

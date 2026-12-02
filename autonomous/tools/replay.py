@@ -65,7 +65,7 @@ def replay_step(frame, lane_ctrl, cfg, tracker=None):
     # tracker: a LaneTracker kept across frames, so the search window works
     # as it does on the robot.
     result = process_front_frame(frame, False, cfg, tracker)
-    lane = fuse_lane(result, None, frame.t, cfg)
+    lane = fuse_lane(result, frame.t, cfg)
     drive = drive_for_state(State.LANE_FOLLOW, lane, None, None, lane_ctrl, result, cfg)
     return result, lane, drive, mix(drive, cfg)
 

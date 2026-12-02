@@ -14,10 +14,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from estimation.health import check_health
-from estimation.lane_fusion import fuse_lane, is_fresh, side_to_axle
+from estimation.lane_fusion import fuse_lane, is_fresh
 from estimation.road_yaw import RoadYawTracker
 from robot_types import (FrontLaneObs, FrontResult, HealthWarning as W, ImuSample,
-                         LaneEstimate, RoadYaw, SideLaneObs, SideResult, State)
+                         LaneEstimate, RoadYaw, SideResult, State)
 
 VIEW = np.zeros((2, 2, 3), np.uint8)
 NOW = 100.0
@@ -28,18 +28,12 @@ def front(lateral=0.02, heading=0.1, conf=0.9, t=NOW, mean_v=120.0):
     return FrontResult(VIEW, lane, None, None, mean_v, t, 1)
 
 
-def side(offset=0.01, conf=0.9, t=NOW, mean_v=120.0):
-    obs = SideLaneObs(offset, offset is not None, False, conf, 100.0, t, 1)
-    return SideResult(VIEW, obs, mean_v, t, 1)
+def side(t=NOW, mean_v=120.0):
+    return SideResult(VIEW, mean_v, t, 1)
 
 
 def imu(yaw=10.0, rate=0.0, valid=True, calib=3, drift=0.0, t=NOW):
     return ImuSample(yaw, rate, valid, calib, drift, t)
-
-
-@pytest.fixture(autouse=True)
-def side_cam_x(monkeypatch):
-    monkeypatch.setattr(config, "SIDE_CAM_X_M", 0.10)
 
 
 # ---------------------------------------------------------------- lane_fusion
@@ -50,51 +44,22 @@ def test_is_fresh():
     assert not is_fresh(None, NOW, config)
 
 
-def test_side_to_axle_sign():
-    # pointing right: the camera ahead of the axle is further right than the axle
-    assert side_to_axle(0.05, 0.2, config) == pytest.approx(0.05 - 0.10 * math.sin(0.2))
-
-
-def test_side_to_axle_needs_calibration(monkeypatch):
-    monkeypatch.setattr(config, "SIDE_CAM_X_M", None)
-    with pytest.raises(ValueError):
-        side_to_axle(0.0, 0.0, config)
-
-
 def test_front_only():
-    est = fuse_lane(front(), None, NOW, config)
-    assert (est.lateral_err_m, est.heading_err_rad, est.conf) == (0.02, 0.1, 0.9)
-    assert est.cam_gap_m is None
+    est = fuse_lane(front(), NOW, config)
+    assert (est.lateral_err_m, est.heading_err_rad, est.conf, est.t) == (0.02, 0.1, 0.9, NOW)
 
 
-def test_side_only_has_no_heading():
-    est = fuse_lane(None, side(offset=0.03, conf=0.5), NOW, config)
-    assert est.lateral_err_m == pytest.approx(0.03)
-    assert est.heading_err_rad is None and est.conf == 0.5
-
-
-def test_weighted_by_conf_with_gap():
-    f, s = front(lateral=0.04, heading=0.0, conf=0.9), side(offset=0.01, conf=0.6)
-    est = fuse_lane(f, s, NOW, config)
-    assert est.lateral_err_m == pytest.approx((0.04 * 0.9 + 0.01 * 0.6) / 1.5)
-    assert est.cam_gap_m == pytest.approx(0.03)
-    assert est.conf == 0.9
-
-
-def test_gap_needs_both_confident():
-    est = fuse_lane(front(conf=0.9), side(conf=0.3), NOW, config)
-    assert est.cam_gap_m is None
-
-
-def test_stale_and_unmeasured_readings_are_ignored():
-    est = fuse_lane(front(t=NOW - 1.0), side(offset=None), NOW, config)
+@pytest.mark.parametrize("f", [None, front(t=NOW - 1.0), front(lateral=None), front(conf=0.0)],
+                         ids=["none", "stale", "unmeasured", "no conf"])
+def test_stale_and_unmeasured_readings_are_ignored(f):
+    est = fuse_lane(f, NOW, config)
     assert est.lateral_err_m is None and est.conf == 0.0 and est.t == NOW
 
 
 # ---------------------------------------------------------------- road_yaw
 
 def lane(heading=0.0, conf=0.9):
-    return LaneEstimate(0.0, heading, conf, None, NOW)
+    return LaneEstimate(0.0, heading, conf, NOW)
 
 
 def test_first_anchor_then_blend():
@@ -120,7 +85,7 @@ def test_no_anchor_from_a_road_far_off_the_known_one():
     dict(imu_s=imu(rate=50.0)),
     dict(imu_s=imu(valid=False)),
     dict(lane_e=lane(conf=0.3)),
-    dict(lane_e=LaneEstimate(0.0, None, 0.9, None, NOW)),
+    dict(lane_e=LaneEstimate(0.0, None, 0.9, NOW)),
 ])
 def test_no_anchor_when_conditions_fail(kwargs):
     tracker = RoadYawTracker(config)
@@ -191,7 +156,6 @@ def test_healthy_system_has_no_warnings():
     (dict(fps={"front": 30.0, "side": 12.0}), W.CAM_FPS_LOW),
     (dict(front=front(mean_v=20.0)), W.CAM_TOO_DARK),
     (dict(side=side(mean_v=240.0)), W.CAM_TOO_BRIGHT),
-    (dict(lane=LaneEstimate(0.0, 0.0, 0.9, 0.05, NOW)), W.CAMS_DISAGREE),
     (dict(lane=lane(conf=0.2)), W.LANE_CONF_LOW),
     (dict(overruns=2), W.LOOP_OVERRUN),
     (dict(motor_error=True), W.MOTOR_SERIAL_ERROR),

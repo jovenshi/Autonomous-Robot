@@ -109,7 +109,7 @@ def simulate(cfg, start_m=0.05, speed=None, seconds=6.0):
     ts, lats, steers = [], [], []
     for k in range(int(seconds / dt)):
         lateral, heading = seen[0]
-        est = LaneEstimate(lateral, heading, 1.0, None, k * dt)
+        est = LaneEstimate(lateral, heading, 1.0, k * dt)
         imu = ImuSample(0.0, rate, True, 3, 0.0, k * dt)
         drive = drive_for_state(State.LANE_FOLLOW, est, imu, None, ctrl, None, run_cfg)
         rate = plant.step(mix(drive, run_cfg), drive.speed)

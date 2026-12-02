@@ -36,7 +36,7 @@ def test_location_evidence_replaces_intersection_obs():
     assert not hasattr(robot_types, "IntersectionObs")
     fields = [f.name for f in dataclasses.fields(FrontResult)]
     assert "location" in fields and "inter" not in fields
-    evidence = LocationEvidence(0.9, None, Surface.ROAD, (), 1.0, 7)
+    evidence = LocationEvidence(0.9, None, (), 1.0, 7)
     assert VisionResult(evidence, None, 1.0, 7).location.crossing_dist_m == 0.9
 
 
@@ -53,7 +53,7 @@ def test_ui_packet_defaults_to_drive_mode():
                       sign_vote=SignVote(SignType.PAUSE, None, 0.0), fps={}, overruns=0,
                       warnings=(), front=None, side=None)
     assert packet.mode == RunMode.DRIVE and packet.location is None
-    obs = LocationObs(Zone.READ_SIGN, True, False, False, 0.5, 0.8, "crossing", 0.0)
+    obs = LocationObs(Zone.READ_SIGN, False, False, 0.5, 0.8, "crossing", 0.0)
     assert dataclasses.replace(packet, location=obs).location.zone == Zone.READ_SIGN
 
 

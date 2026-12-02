@@ -18,15 +18,14 @@ lists only where the two differ; anything not listed matches.
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 4 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1).
-  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 10 naming, 14 dead code;
-  4 fixed (rows 10-13, cleanup PR P1).
+  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 10 naming, 4 dead code.
+  Closed in the cleanup PR (P1): 12 fixed (rows 10-13, 26-32, 34) and 2 kept
+  on purpose (rows 35, 36).
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** side fixes are on with old-mount values (row 1); the road
   brightness cut no longer adapts (row 2); DECIDE / STOP_HOLD / TURN raise, and
   junctions are only handled in QUIZ_INTERSECTION (rows 5-7); the motor
-  command is chosen in three places (rows 8-9); the dropped side-lane fusion
-  is still wired through the types, fusion, health, display and config
-  (rows 26-33).
+  command is chosen in three places (rows 8-9).
 - **Side camera recordings:** the newest two-camera runs
   (`run_20261116_*`) have near-black side frames (mean brightness 7-14), so
   there is no usable recording from the new mount yet.
@@ -65,17 +64,17 @@ nothing reaches it, or it only served a dropped design item.
 | 23 | 16 references in 14 files (`main.py`, `config.py`, `perception/*.py`, `behavior/state_machine.py`, `estimation/location.py`, 7 tests) | Docs the code points to | They cite `docs/quiz3_plan.md` / `junction_plan.md`, now folded into DESIGN.md and deleted | naming | Repoint them to DESIGN.md sections in the cleanup PR (P1) |
 | 24 | `docs/DESIGN.md` throughout | Design names match the code | The design still uses `types.py`, `behaviour/`, `tests/`, `ui/process.py`, `Warning`, `intersection.py`, `side_lane.py`, `IntersectionObs`, `STOP`, `approach_score`, views Status/Front/Side/Split | naming | Phase 2 rewrite uses the code's names |
 | 25 | `docs/DESIGN.md` (side camera sections) | Design matches the hardware | Describes a down-facing side camera measuring the road edge, fused lateral, `SideBias`, `LaneFilter`, opening and edge-back cues; none can exist with the outward-facing mount | naming | Phase 2 rewrite |
-| 26 | `main.py:259`, `estimation/lane_fusion.py:18-37, 59-75` | Side lateral fusion (dropped) | `fuse_lane` is always called with `side=None`; `side_to_axle`, the side branch and `cam_gap_m` are unreachable in production | dead code | Remove the side branch: `fuse_lane(front, now, cfg)` |
-| 27 | `robot_types.py:203-211, 217` | Side lateral fusion (dropped) | `SideLaneObs` is never produced; `SideResult.side` is always None | dead code | Remove both; update `test_ui.py`, `test_estimation.py` |
-| 28 | `robot_types.py:245`, `estimation/health.py:74`, `ui/panels.py:220` | Side lateral fusion (dropped) | `LaneEstimate.cam_gap_m` is always None, so `CAMS_DISAGREE` can never fire and the "cam gap" row always shows "--" | dead code | Remove the field, the warning test and the row |
-| 29 | `ui/overlay.py:71-75`, `config.py:51-54` | Side lateral fusion (dropped) | `SIDE_ROWS`, `SIDE_ROAD_ON_LEFT`, `SIDE_M_PER_PX` are unused; `SIDE_TARGET_PX` only draws a side-lane target column | dead code | Remove (Phase 3 overlay work) |
-| 30 | `config.py:335` | Opening cue (dropped) | `ADVANCE_AFTER_OPENING_S`: the side camera can't see an opening on the right, so this cue doesn't exist | dead code | Remove; the side-camera pivot point (assist b) takes its place |
-| 31 | `config.py:192` | `is_opening` (never built) | `SIDE_GREEN_MIN_FRAC` is unused | dead code | Remove |
-| 32 | `config.py:323-324` | Side lateral fusion (dropped) | `CAM_GAP_WARN_M`, `FUSE_GAP_MIN_CONF` only serve the dead side branch and row 28 | dead code | Remove with rows 26-28 |
-| 33 | `perception/color.py:23, 138-143` | Side surface by road mask only | `make_side_masks` also builds `mask_green`, which `side_surface.py` throws away (the webcam's grass fails it); production never uses `mask_green` | dead code | `make_side_masks` returns the road mask (and `mean_v`); keep `mask_green` only if the new mount's colours pass it |
-| 34 | `robot_types.py:165`, `perception/location.py:198` | `LocationEvidence.side_surface` | Always None: the side result goes to the tracker directly | dead code | Remove the field |
-| 35 | `robot_types.py:105` | `Surface.YELLOW` | Never produced (no YELLOW fix) | dead code | Remove |
-| 36 | `robot_types.py:259-260`, `estimation/location.py:288` | `sign_read_ready`, `pause_point_ready` | Set, never read | dead code | Remove, or use them in DECIDE (turn plan step 1) |
+| 26 | `main.py:259`, `estimation/lane_fusion.py:18-37, 59-75` | Side lateral fusion (dropped) | `fuse_lane` is always called with `side=None`; `side_to_axle`, the side branch and `cam_gap_m` are unreachable in production | dead code, **fixed** (P1) | `fuse_lane(front, now, cfg)`; `side_to_axle`, `_usable_side`, `_cam_gap` and the side branch removed |
+| 27 | `robot_types.py:203-211, 217` | Side lateral fusion (dropped) | `SideLaneObs` is never produced; `SideResult.side` is always None | dead code, **fixed** (P1) | Both removed |
+| 28 | `robot_types.py:245`, `estimation/health.py:74`, `ui/panels.py:220` | Side lateral fusion (dropped) | `LaneEstimate.cam_gap_m` is always None, so `CAMS_DISAGREE` can never fire and the "cam gap" row always shows "--" | dead code, **fixed** (P1) | Field, `CAMS_DISAGREE`, `_cams_disagree` and the row removed |
+| 29 | `ui/overlay.py:71-75`, `config.py:51-54` | Side lateral fusion (dropped) | `SIDE_ROWS`, `SIDE_ROAD_ON_LEFT`, `SIDE_M_PER_PX` are unused; `SIDE_TARGET_PX` only draws a side-lane target column | dead code, **fixed** (P1) | All four removed, with `draw_side_overlay`; the side box is drawn by `draw_annotations` |
+| 30 | `config.py:335` | Opening cue (dropped) | `ADVANCE_AFTER_OPENING_S`: the side camera can't see an opening on the right, so this cue doesn't exist | dead code, **fixed** (P1) | Removed |
+| 31 | `config.py:192` | `is_opening` (never built) | `SIDE_GREEN_MIN_FRAC` is unused | dead code, **fixed** (P1) | Removed |
+| 32 | `config.py:323-324` | Side lateral fusion (dropped) | `CAM_GAP_WARN_M`, `FUSE_GAP_MIN_CONF` only serve the dead side branch and row 28 | dead code, **fixed** (P1) | Both removed |
+| 33 | `perception/color.py:23, 138-143` | Side surface by road mask only | `make_side_masks` also builds `mask_green`, which `side_surface.py` throws away (the webcam's grass fails it); production never uses `mask_green` | dead code | `make_side_masks` returns the road mask (and `mean_v`); keep `mask_green` only if the new mount's colours pass it. P1 kept `mask_green` (owner's call); decide in Phase 3 |
+| 34 | `robot_types.py:165`, `perception/location.py:198` | `LocationEvidence.side_surface` | Always None: the side result goes to the tracker directly | dead code, **fixed** (P1) | Removed |
+| 35 | `robot_types.py:105` | `Surface.YELLOW` | Never produced (no YELLOW fix) | dead code, **kept** (P1) | Kept: assist (b) needs the side camera to see the yellow crossing line (decisions 002, 013) |
+| 36 | `robot_types.py:259-260`, `estimation/location.py:288` | `sign_read_ready`, `pause_point_ready` | Set, never read | dead code, `sign_read_ready` **fixed**, `pause_point_ready` **kept** (P1) | `sign_read_ready` removed. `pause_point_ready` kept: it becomes the DECIDE trigger in turn plan step 1 (decisions 009, 013) |
 | 37 | `config.py:255` | `JUNCTION_CORNER_M` | Read only by tests and comments since the zones were taped | dead code | Keep as a documented course measurement or remove; tests use it |
 | 38 | `config.py:333, 343` | TURN (not built) | `TURN_SPEED`, `TURN_TIMEOUT_S` are unused until TURN exists | dead code (pending) | Used by turn plan steps 2-3 |
 | 39 | `control/command.py:14` | DECIDE runs for one step | DECIDE is in `_STOPPED_STATES`, so it sends speed 0 for one loop between APPROACH and TURN / CROSS | dead code (pending) | Settle with turn plan step 1 |

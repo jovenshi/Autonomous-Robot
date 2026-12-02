@@ -19,11 +19,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from robot_types import (RunMode, DriveCmd, FrontLaneObs, FrontResult, HealthWarning, ImuSample,
-                         LaneEstimate, MotorCmd, RoadYaw, SideLaneObs, SideResult, State,
+                         LaneEstimate, MotorCmd, RoadYaw, SideResult, State,
                          UiCommand, UiPacket)
 from tools.ui_demo import demo_packet, synthetic_front
 from ui.link import make_ui_packet, read_commands, send, start_ui, stop_ui
-from ui.overlay import BLUE, PURPLE, draw_front_overlay, draw_no_data, draw_side_overlay, mark_stale
+from ui.overlay import BLUE, PURPLE, draw_front_overlay, draw_no_data, mark_stale
 from ui.panels import History, draw_lane_gauge, draw_steer_bar, preflight, road_yaw_rows
 from ui.screen import VIEWS, Screen, _route, make_layout
 
@@ -57,7 +57,7 @@ def empty_front():
 
 
 def empty_side():
-    return SideResult(blank(), SideLaneObs(None, False, False, 0.0, None, 0.0, 1), 0.0, 0.0, 1)
+    return SideResult(blank(), 0.0, 0.0, 1)
 
 
 @pytest.mark.parametrize("front", [None, empty_front()], ids=["none", "empty"])
@@ -65,14 +65,6 @@ def test_front_overlay_with_nothing_measured(front):
     img = blank()
     draw_front_overlay(img, front)
     assert img.shape == (H, W, 3) and img.any()           # centreline marker drawn
-
-
-@pytest.mark.parametrize("side", [None, empty_side()], ids=["none", "empty"])
-@pytest.mark.parametrize("target", [None, 160.0])
-def test_side_overlay_with_nothing_measured(side, target, monkeypatch):
-    monkeypatch.setattr(config, "SIDE_TARGET_PX", target)
-    draw_side_overlay(blank(), side, config)
-    draw_side_overlay(np.zeros((480, 640, 3), np.uint8), side, config, scale=2.0)
 
 
 def test_front_overlay_draws_points_and_line():
@@ -117,7 +109,7 @@ def test_preflight_all_ok_and_each_failure():
 
 def test_history_trims_and_breaks_at_gaps_and_missing_values():
     history = History(CFG)
-    lane = LaneEstimate(0.01, 0.0, 1.0, None, 0.0)
+    lane = LaneEstimate(0.01, 0.0, 1.0, 0.0)
     times = [0.0, 0.1, 0.2, 1.0, 1.1, 7.0]          # gap at 0.2 -> 1.0; 7.0 trims the start
     for t in times:
         history.add(bare_packet(t=t, lane=lane, drive=DriveCmd(0.5, 0.1)))
@@ -134,7 +126,7 @@ def test_lane_gauge_marker_sits_on_the_robots_side_of_the_line():
     # lateral + = rear axle right of the line -> marker right of the centre tick.
     for lateral, side in ((0.05, "right"), (-0.05, "left")):
         img = np.zeros((120, 400, 3), np.uint8)
-        draw_lane_gauge(img, (0, 0, 400, 96), LaneEstimate(lateral, 0.0, 0.9, None, 0.0), CFG)
+        draw_lane_gauge(img, (0, 0, 400, 96), LaneEstimate(lateral, 0.0, 0.9, 0.0), CFG)
         cols = np.where((img[70] == PURPLE).all(axis=1))[0]
         assert len(cols) and ((cols > 200).all() if side == "right" else (cols < 200).all())
     draw_lane_gauge(np.zeros((120, 400, 3), np.uint8), (0, 0, 400, 96), None, CFG)

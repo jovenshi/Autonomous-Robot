@@ -35,7 +35,7 @@ def process_side_frame(frame, cfg):
     # and, for the display, the band and its label.
     road, _ = make_side_masks(frame, cfg)
     surface, frac = classify_surface(road, cfg)
-    return SideResult(view=frame.image, side=None,
+    return SideResult(view=frame.image,
                       mean_v=_mean_v(frame.image), t=frame.t, seq=frame.seq,
                       surface=surface, annotations=_box_notes(surface, frac, cfg),
                       road_frac=frac)

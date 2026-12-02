@@ -216,7 +216,7 @@ def lane_rows(packet):
     if lane is None:
         return [("lane", "no data", MUTED)]
     return [("lateral", cm(lane.lateral_err_m), TEXT), ("heading", deg(lane.heading_err_rad), TEXT),
-            ("conf", f"{lane.conf:.2f}", TEXT), ("cam gap", cm(lane.cam_gap_m), TEXT)]
+            ("conf", f"{lane.conf:.2f}", TEXT)]
 
 
 def road_yaw_rows(packet):

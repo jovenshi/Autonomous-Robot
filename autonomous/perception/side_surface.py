@@ -1,4 +1,4 @@
-"""Side camera: the road fraction across SIDE_BOX (docs/quiz3_plan.md, stage 8).
+"""Side camera: the road fraction across SIDE_BOX (docs/DESIGN.md, Side camera).
 
 The side camera looks out to the right of the robot. SIDE_BOX is a band
 across the middle of its (wide) view. Coming into the junction the band's

@@ -1,4 +1,4 @@
-"""Quiz 3 types and config (docs/quiz3_plan.md, stage 1): no robot needed."""
+"""Quiz 3 types and config (docs/DESIGN.md, Data types passed between blocks): no robot needed."""
 import dataclasses
 import os
 import sys

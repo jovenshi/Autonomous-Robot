@@ -1,5 +1,5 @@
-"""Stage 5 (docs/quiz3_plan.md): location evidence from the front camera and
-the LocationTracker. Synthetic junction images drawn in ground coordinates
+"""Location evidence from the front camera and the LocationTracker
+(docs/DESIGN.md, Location service). Synthetic junction images drawn in ground coordinates
 through FRONT_BANDS, so the true distances are known. No robot needed."""
 import math
 import os

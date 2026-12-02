@@ -1,5 +1,6 @@
-"""Stage 3 (docs/quiz3_plan.md): the sign voter, run modes, sign pacing, and
-the sign quiz from camera frame to display. No robot needed."""
+"""The sign voter, run modes, sign pacing, and the sign quiz from camera frame
+to display (docs/DESIGN.md, Run modes and the behaviour state machine). No
+robot needed."""
 import os
 import queue
 import sys

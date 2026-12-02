@@ -5,8 +5,8 @@ safety, then the current state's handler. drive_for_state() turns the
 resulting state into a DriveCmd.
 
 Working now: IDLE, LANE_FOLLOW, SAFE_STOP (straight driving), and for the
-intersection quiz (RunMode.QUIZ_INTERSECTION, docs/quiz3_plan.md stage 6)
-APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
+intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
+behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
     LANE_FOLLOW -> APPROACH in READ_SIGN and PAUSE
                 -> CROSS (hold_steer on road_yaw) in ENTERING, TURN, EXITING
                 -> REACQUIRE in CONTINUE after the junction

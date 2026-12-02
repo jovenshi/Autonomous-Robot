@@ -1,6 +1,7 @@
-"""Stage 6 (docs/quiz3_plan.md): the intersection quiz. Behaviour driven by
-LocationObs, the judging pause, and a closed-loop run through main's
-control_step on synthetic junction frames. No robot needed."""
+"""The intersection quiz (docs/DESIGN.md, Run modes and the behaviour state
+machine). Behaviour driven by LocationObs, the judging pause, and a
+closed-loop run through main's control_step on synthetic junction frames.
+No robot needed."""
 import os
 import queue
 import sys

@@ -1,6 +1,6 @@
-"""Stage 4 (docs/quiz3_plan.md): PS5 controller and announcer in the operator
-process. No controller, speaker or robot needed: the controller and sound
-player are fakes, phrases are rendered as tones."""
+"""PS5 controller and announcer in the operator process (docs/DESIGN.md,
+Display and operator controls). No controller, speaker or robot needed: the
+controller and sound player are fakes, phrases are rendered as tones."""
 import math
 import os
 import queue

@@ -1,4 +1,4 @@
-"""Front camera evidence of where the junction is (docs/quiz3_plan.md, stage 5).
+"""Front camera evidence of where the junction is (docs/DESIGN.md, Location service).
 
 Two cues, each turned into metres ahead of the rear axle:
   * the crossing line: the cross road's dashed yellow centre line, which runs

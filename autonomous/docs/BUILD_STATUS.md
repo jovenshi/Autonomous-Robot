@@ -18,8 +18,8 @@ lists only where the two differ; anything not listed matches.
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 4 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1).
-  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 10 naming, 4 dead code.
-  Closed in the cleanup PR (P1): 12 fixed (rows 10-13, 26-32, 34) and 2 kept
+  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 9 naming, 4 dead code.
+  Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36).
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** side fixes are on with old-mount values (row 1); the road
@@ -61,7 +61,7 @@ nothing reaches it, or it only served a dropped design item.
 | 20 | `main.py:19`, `tools/replay.py:16`, `test/test_*.py` (7 docstrings) | Docstrings | "Run from the robot/ folder ... pytest tests": the folder is `autonomous/`, the tests `test/` | naming | Fix the text |
 | 21 | `config.py:372` | Comment | `SABER_BAUD` "must match the DIP switches": the 2x12's baud is set by command 15, not DIP switches | naming | Fix the comment |
 | 22 | `config.py:335-336` | `MEASURED` means measured | `ADVANCE_AFTER_OPENING_S` (0.4) and `ADVANCE_AFTER_LINE_S` (0.8) say "MEASURED on the course" but are the design's start values, and nothing uses them yet | naming | `ADVANCE_AFTER_LINE_S`: mark as a start value to measure (turn plan step 2). `ADVANCE_AFTER_OPENING_S`: see row 30 |
-| 23 | 16 references in 14 files (`main.py`, `config.py`, `perception/*.py`, `behavior/state_machine.py`, `estimation/location.py`, 7 tests) | Docs the code points to | They cite `docs/quiz3_plan.md` / `junction_plan.md`, now folded into DESIGN.md and deleted | naming | Repoint them to DESIGN.md sections in the cleanup PR (P1) |
+| 23 | 16 references in 14 files (`main.py`, `config.py`, `perception/*.py`, `behavior/state_machine.py`, `estimation/location.py`, 7 tests) | Docs the code points to | They cite `docs/quiz3_plan.md` / `junction_plan.md`, now folded into DESIGN.md and deleted | naming, **fixed** (P1) | Repointed to DESIGN.md sections (15 files; 16 references). The sign model's white-panel note cited a section DESIGN.md doesn't keep, so its citation was dropped |
 | 24 | `docs/DESIGN.md` throughout | Design names match the code | The design still uses `types.py`, `behaviour/`, `tests/`, `ui/process.py`, `Warning`, `intersection.py`, `side_lane.py`, `IntersectionObs`, `STOP`, `approach_score`, views Status/Front/Side/Split | naming | Phase 2 rewrite uses the code's names |
 | 25 | `docs/DESIGN.md` (side camera sections) | Design matches the hardware | Describes a down-facing side camera measuring the road edge, fused lateral, `SideBias`, `LaneFilter`, opening and edge-back cues; none can exist with the outward-facing mount | naming | Phase 2 rewrite |
 | 26 | `main.py:259`, `estimation/lane_fusion.py:18-37, 59-75` | Side lateral fusion (dropped) | `fuse_lane` is always called with `side=None`; `side_to_axle`, the side branch and `cam_gap_m` are unreachable in production | dead code, **fixed** (P1) | `fuse_lane(front, now, cfg)`; `side_to_axle`, `_usable_side`, `_cam_gap` and the side branch removed |

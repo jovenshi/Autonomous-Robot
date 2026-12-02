@@ -1,4 +1,4 @@
-"""Stage 8 (docs/quiz3_plan.md): the side camera's band, its edges as fixes
+"""Side camera (docs/DESIGN.md, Side camera): the band, its edges as fixes
 in the LocationTracker, the measuring tool and the wiring in main. Real
 side frames from truth_2 (wide view, tape positions) and synthetic ones; no
 camera needed."""

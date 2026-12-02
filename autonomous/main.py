@@ -8,7 +8,8 @@ which reads the frames the camera thread shares (hal/shared_frame.py). The
 side camera (SIDE_CAM_ENABLED, if it opens) classes the ground in SIDE_BOX
 (perception/side_surface.py) for the location tracker, display and log.
 Modes: DRIVE (straight driving), QUIZ_INTERSECTION (drive through the
-junction reporting each zone, docs/quiz3_plan.md stage 6), QUIZ_SIGNS.
+junction reporting each zone; docs/DESIGN.md, Run modes and the behaviour
+state machine), QUIZ_SIGNS.
 
 RECORD (PS5 D-pad Up, r) records the run's camera frames (run_recorder.py)
 and STARTs it in the selected mode; RECORD again (or STOP, or the run ending)

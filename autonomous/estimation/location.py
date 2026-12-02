@@ -1,4 +1,4 @@
-"""Where the robot is along one junction pass (docs/quiz3_plan.md, stage 5).
+"""Where the robot is along one junction pass (docs/DESIGN.md, Location service).
 
 s is the rear axle's distance along the road from the junction centre,
 negative before it. On each new camera frame s is set from the best source:

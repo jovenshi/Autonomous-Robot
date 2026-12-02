@@ -187,6 +187,16 @@ def load_sign_model(path, cfg):
                      classes=classes)
 
 
+def open_sign_model(path, cfg, note):
+    # load_sign_model, or None when the model can't be read: prints note
+    # with {e} replaced by the reason. The caller carries on without labels.
+    try:
+        return load_sign_model(path, cfg)
+    except (FileNotFoundError, ValueError) as e:
+        print(note.format(e=e))
+        return None
+
+
 def classify_sign(features, model):
     # -> (SignType, margin, scores). Class scores = weights . features +
     # biases; the best class wins; margin = best minus runner-up; scores is

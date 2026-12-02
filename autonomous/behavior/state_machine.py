@@ -19,15 +19,13 @@ DECIDE, STOP_HOLD and TURN raise (out of scope for Quiz 3).
 choose_action is complete, ready for DECIDE.
 """
 from estimation.road_yaw import off_road_deg
-from robot_types import Action, RunMode, SignType, State, UiCommand, Zone
+from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
 
 _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
                   UiCommand.MODE_INTERSECTION: RunMode.QUIZ_INTERSECTION,
                   UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS}
 
-# States where the robot is moving and must keep seeing the lane.
-_LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
-_MOVING_STATES = _LANE_STATES + (State.TURN, State.CROSS)
+_MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS)
 # States that steer from IMU yaw: a stale IMU stops the robot only here.
 _IMU_STEER_STATES = (State.TURN, State.CROSS)
 # States where the robot stands still long enough to measure gyro drift.
@@ -124,7 +122,7 @@ class Behaviour:
     def _recovering(self, imu, road_yaw, now):
         # True while knocked more than RECOVER_DEG off the road's direction
         # in a lane state, with a fresh IMU to steer back by.
-        if self.state not in _LANE_STATES or imu is None or now - imu.t > self.cfg.MAX_OBS_AGE_S:
+        if self.state not in LANE_STATES or imu is None or now - imu.t > self.cfg.MAX_OBS_AGE_S:
             return False
         off = off_road_deg(imu, road_yaw)
         return off is not None and abs(off) > self.cfg.RECOVER_DEG
@@ -136,7 +134,7 @@ class Behaviour:
         if (self.state in _IMU_STEER_STATES and imu is not None
                 and now - imu.t > self.cfg.MAX_OBS_AGE_S):
             return "IMU data stale"
-        if self.state in _LANE_STATES and now - self._lane_seen_t > self.cfg.LANE_LOST_TIMEOUT_S:
+        if self.state in LANE_STATES and now - self._lane_seen_t > self.cfg.LANE_LOST_TIMEOUT_S:
             return "lane lost"
         return None
 

@@ -36,7 +36,7 @@ def test_old_loop_log_loads_in_the_replay_screen():
 
 
 def test_old_loop_log_loads_in_steer_report():
-    t, heading, rate = steer_report.read_loop_log(LOG)
+    t, heading, rate = steer_report.latency_columns(LOG)
     assert len(t) == len(heading) == len(rate) > 0
     # The robot wasn't twisted by hand in this log, so the latency tool must
     # refuse it with its own message, not fail on a missing column.

@@ -37,7 +37,7 @@ from behavior.sign_voter import SignVoter
 from behavior.state_machine import Behaviour
 from control.command import drive_for_state
 from control.lane_controller import LaneController
-from control.manual import MANUAL_STATES, ManualControl
+from control.manual import ManualControl
 from control.mixer import mix
 from estimation.health import check_health
 from estimation.lane_fusion import fuse_lane, is_fresh
@@ -52,15 +52,17 @@ from loop_log import LoopLog
 from perception.front_lane import LaneTracker
 from perception.pipeline import SignPacer, process_front_frame
 from perception.side_surface import process_side_frame
-from perception.signs import load_sign_model
+from perception.signs import open_sign_model
 from perception.worker import start_worker, stop_worker, take_result
-from robot_types import LatestValue, State, UiCommand, VisionResult
+from robot_types import LANE_STATES, WAITING_STATES, LatestValue, State, UiCommand, VisionResult
 from run_recorder import RunRecorder
 from tools.calib_status import startup_line
 from ui.link import make_ui_packet, read_ui, send, start_ui, stop_ui
 
-_LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
 _HERE = os.path.dirname(os.path.abspath(__file__))
+# Without a sign model the robot still drives, and the display shows sign
+# candidates without labels.
+SIGN_MODEL_NOTE = "Warning: {e}\n         Signs will be boxed but not read."
 
 
 @dataclass
@@ -172,7 +174,7 @@ def _build_front_camera(cfg, slot, signs_enabled, exposure_hold, shared=None, re
     source = CsiSource(cfg.FRONT_CAM_NUM, cfg.FRONT_SIZE, cfg)
     exposure = ExposureControl(source, "front", cfg)
     tracker = LaneTracker()                          # search window, camera thread only
-    sign_model = _open_sign_model(cfg) if shared is None else None
+    sign_model = open_sign_model(cfg.SIGN_MODEL_PATH, cfg, SIGN_MODEL_NOTE) if shared is None else None
     pacer = SignPacer()
 
     def process(frame):
@@ -214,16 +216,6 @@ def _build_side_camera(cfg, slot, recorder=None):
         print(f"Warning: side camera did not start ({e}); carrying on without it")
         return None
     return stream
-
-
-def _open_sign_model(cfg):
-    # The trained sign model, or None with a warning: the robot still
-    # drives, and the display shows sign candidates without labels.
-    try:
-        return load_sign_model(cfg.SIGN_MODEL_PATH, cfg)
-    except (FileNotFoundError, ValueError) as e:
-        print(f"Warning: {e}\n         Signs will be boxed but not read.")
-        return None
 
 
 _KEYS = {"s": UiCommand.STOP, "r": UiCommand.RECORD, "1": UiCommand.MODE_DRIVE,
@@ -280,7 +272,7 @@ def control_step(sys, now):
                                sys.saber.serial_error, now, location)
     if not sys.signs_enabled.is_set():
         vote = _sign_vote(sys, vision, now)          # sign reading went off this loop: clear
-    if state in _LANE_STATES and state != sys.prev_state:
+    if state in LANE_STATES and state != sys.prev_state:
         sys.lane_ctrl.reset()
     if sys.prev_state == State.IDLE and state != State.IDLE:
         # A new run: its own junction pass, and its own road (the last run's
@@ -353,7 +345,7 @@ def _update_recording(sys, state, commands):
         return
     if UiCommand.STOP in commands:
         recorder.stop("STOP")
-    elif sys.prev_state not in MANUAL_STATES and state in MANUAL_STATES:
+    elif sys.prev_state not in WAITING_STATES and state in WAITING_STATES:
         recorder.stop(sys.behaviour.stop_reason or "run ended")
     elif mode != sys.record_mode:
         recorder.stop("mode changed")

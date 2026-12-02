@@ -30,7 +30,6 @@ Keys: space play/pause, n or right arrow step, left arrow back 5 s, q / Esc back
 """
 import argparse
 import bisect
-import csv
 import os
 import sys
 import time
@@ -43,10 +42,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from estimation.location import LocationTracker  # noqa: E402
+from loop_log import read_loop_log  # noqa: E402
 from perception.front_lane import LaneTracker  # noqa: E402
 from perception.pipeline import SignPacer, process_front_frame  # noqa: E402
 from perception.side_surface import process_side_frame  # noqa: E402
-from perception.signs import load_sign_model, sign_label  # noqa: E402
+from perception.signs import open_sign_model, sign_label  # noqa: E402
 from robot_types import State  # noqa: E402
 from tools.guide_draw import Button, Zone, clip_text, draw_button, hit  # noqa: E402
 from tools.recording import load_frame, read_index, read_meta  # noqa: E402
@@ -72,21 +72,6 @@ PICKER_ROWS = 8
 
 
 # ---------------------------------------------------------------- loop log
-
-def read_loop_log(path, t0=-np.inf, t1=np.inf):
-    # The loop log's rows from t0 to t1 as dicts (t as float), '#' lines skipped.
-    with open(path, newline="") as f:
-        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
-    out = []
-    for row in rows:
-        try:
-            row["t"] = float(row["t"])
-        except (KeyError, ValueError):
-            continue
-        if t0 <= row["t"] <= t1:
-            out.append(row)
-    return out
-
 
 def find_loop_log(meta, override=None):
     # The run's loop log path, or None: --log, meta.json's loop_log, or a
@@ -613,14 +598,6 @@ def _loading(cfg, path):
     return img
 
 
-def open_model(path, cfg):
-    try:
-        return load_sign_model(path, cfg)
-    except (FileNotFoundError, ValueError) as e:
-        print(f"[{TAG}] {e}; sign candidates are boxed but not read")
-        return None
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description="Play a recording on the robot's display.")
     p.add_argument("recording", nargs="?", default=None,
@@ -629,7 +606,9 @@ def main(argv=None):
     p.add_argument("--log", default=None, help="loop log CSV (default: the one meta.json names)")
     args = p.parse_args(argv)
     try:
-        if not run(args.recording, config, open_model(args.model, config), args.log):
+        model = open_sign_model(args.model, config,
+                                f"[{TAG}] {{e}}; sign candidates are boxed but not read")
+        if not run(args.recording, config, model, args.log):
             print(f"[{TAG}] No display: run this on the Pi with its screen attached.")
     except KeyboardInterrupt:
         pass

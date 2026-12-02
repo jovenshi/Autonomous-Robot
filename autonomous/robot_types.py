@@ -57,6 +57,12 @@ class State(Enum):
     SAFE_STOP = auto()
 
 
+# States where the robot is moving and must keep seeing the lane.
+LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
+# Stopped, waiting for START: hand driving is allowed and START_STOP means START.
+WAITING_STATES = (State.IDLE, State.SAFE_STOP)
+
+
 class HealthWarning(Enum):  # "Warning" in the design; renamed to avoid the builtin
     IMU_INVALID = auto()
     IMU_NOT_CALIBRATED = auto()

@@ -5,16 +5,14 @@ manual/robot_controller.py, so the robot handles the same in both programs:
 R2 = throttle, L2 = reverse, left stick X = steering, ramps, and IMU heading
 hold with the stick released.
 
-Only in MANUAL_STATES (the robot is stopped: IDLE, or SAFE_STOP), so in every
+Only in WAITING_STATES (the robot is stopped: IDLE, or SAFE_STOP), so in every
 mode, and all the time in Sign Reading, where the robot never drives itself.
 The readings come from the display process (ui/gamepad.py) at UI_HZ; one older
 than MANUAL_INPUT_TIMEOUT_S (controller lost, display stopped) stops the
 motors at once, without a ramp.
 """
-from robot_types import DriveCmd, MotorCmd, State
+from robot_types import WAITING_STATES, DriveCmd, MotorCmd
 from ui.course import course_module
-
-MANUAL_STATES = (State.IDLE, State.SAFE_STOP)
 
 
 class ManualControl:
@@ -34,7 +32,7 @@ class ManualControl:
         # autonomous command stands). drive.speed: + forward, - reverse;
         # DriveCmd.steer + = left as everywhere in autonomous/.
         inp = self.latest
-        if (not self.cfg.MANUAL_DRIVE_ENABLED or state not in MANUAL_STATES or inp is None
+        if (not self.cfg.MANUAL_DRIVE_ENABLED or state not in WAITING_STATES or inp is None
                 or now - inp.t > self.cfg.MANUAL_INPUT_TIMEOUT_S):
             self.drive.reset()
             return None

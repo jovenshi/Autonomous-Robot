@@ -7,14 +7,12 @@ Lane-following states: base x conf factor x heading factor, where
 CROSS keeps its base speed (the lane is expected to vanish there).
 TURN speed depends on its phase and is set by drive_for_state.
 """
-from robot_types import State
-
-_LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
+from robot_types import LANE_STATES, State
 
 
 def target_speed(state, est, cfg):
     base = _base_speed(state, cfg)
-    if state not in _LANE_STATES:
+    if state not in LANE_STATES:
         return base
     return base * _conf_factor(est, cfg) * _heading_factor(est, cfg)
 

@@ -16,7 +16,7 @@ GRASS, empty when mixed or no side camera); side_edge and side_err_m are
 the side camera's latest edge this pass (ENTRY, EXIT) and, there, its s
 minus the estimate's (+ = the estimate was behind), empty until one.
 
-tools/weave_report.py reads these files.
+read_loop_log reads them back; tools/weave_report.py reads them too.
 """
 import csv
 import datetime
@@ -31,6 +31,27 @@ GAINS = ("KD_YAW", "KP_LAT", "KH", "CRUISE_SPEED")
 def gains_line(cfg):
     # "# KD_YAW=0.004 KP_LAT=4.0 KH=0.8 CRUISE_SPEED=0.7"
     return "# " + " ".join(f"{name}={getattr(cfg, name)}" for name in GAINS)
+
+
+def read_loop_log(path, t0=float("-inf"), t1=float("inf")):
+    # A loop log's rows from t0 to t1 as dicts (t as float, the other cells
+    # as text), '#' lines skipped. Rows without a readable time are skipped
+    # and counted in a printed note, so a corrupt log is noticed.
+    with open(path, newline="") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    out = []
+    unreadable = 0
+    for row in rows:
+        try:
+            row["t"] = float(row["t"])
+        except (KeyError, TypeError, ValueError):
+            unreadable += 1
+            continue
+        if t0 <= row["t"] <= t1:
+            out.append(row)
+    if unreadable:
+        print(f"{path}: skipped {unreadable} rows without a readable time")
+    return out
 
 
 class LoopLog:

@@ -38,6 +38,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import config  # noqa: E402
+from loop_log import read_loop_log  # noqa: E402
 
 SAMPLES_CSV = "samples.csv"
 SEGMENTS_JSON = "segments.json"
@@ -315,13 +316,11 @@ def config_values(result):
 
 # ---------------------------------------------------------------- camera latency
 
-def read_loop_log(path):
+def latency_columns(path):
     # (t, heading_err_rad, yaw_rate_dps) arrays from a main.py loop log,
     # rows where both were measured.
-    with open(path, newline="") as f:
-        lines = [line for line in f if not line.startswith("#")]
-    rows = [r for r in csv.DictReader(lines) if r["heading_err_rad"] and r["yaw_rate_dps"]]
-    return (np.array([float(r["t"]) for r in rows]),
+    rows = [r for r in read_loop_log(path) if r["heading_err_rad"] and r["yaw_rate_dps"]]
+    return (np.array([r["t"] for r in rows]),
             np.array([float(r["heading_err_rad"]) for r in rows]),
             np.array([float(r["yaw_rate_dps"]) for r in rows]))
 
@@ -331,7 +330,7 @@ def latency_from_log(path, cfg, grid_hz=200):
     # recorded while the robot was twisted left and right by hand in front
     # of the line. heading = road_yaw - yaw, so -d(heading)/dt follows the
     # yaw rate, delayed by the camera. Returns {latency_s, corr, seconds}.
-    t, heading, rate = read_loop_log(path)
+    t, heading, rate = latency_columns(path)
     if len(t) < 30:
         raise ValueError("too few rows with both the camera heading and the gyro: was the line "
                          "in view?")

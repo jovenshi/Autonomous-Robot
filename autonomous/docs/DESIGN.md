@@ -337,7 +337,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
 | `turn_steer(yaw, target, cfg)` | P on yaw error, clamped to ±1, at least `TURN_MIN_STEER` |
-| `turn_done(...)` | Baseline: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row. Assist (a) adds the front-camera handoff |
+| `turn_done(yaw, target, settled, cfg)` | Baseline: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled). Assist (a) adds the front-camera handoff |
 | `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line. Kept but not used: an IMU lost mid-turn is a SAFE_STOP (decision 019) until this is tested like an assist |
 | `hold_steer(yaw, target, cfg)` | Gentle P (`HOLD_KP`) to hold `road_yaw` |
 | `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
@@ -356,7 +356,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
-| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop |
+| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`) |
 
 ## Location service
 
@@ -454,9 +454,9 @@ new run starts (decision 024).
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
 | LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs; quiz: from ENTERING → CROSS). `road_yaw` anchored |
 | APPROACH | lane controller | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
-| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT; SAFE_STOP "turn not built" until turn step 2), CROSS (STRAIGHT, or UNKNOWN's fallback) |
+| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT), CROSS (STRAIGHT, or UNKNOWN's fallback) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
-| TURN **(planned)** | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Turn service |
+| TURN | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Pivot settled → REACQUIRE, `road_yaw.after_turn` (Turn service) |
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
 | REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
@@ -508,7 +508,7 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
    (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
-   `TURN_PIVOT_S_M` **(proposed, start value 0)**. s reads 2-6 cm short at the
+   `TURN_PIVOT_S_M` (start value 0). s reads 2-6 cm short at the
    true centre (Location service, Accuracy), so s ≥ 0 pivots 2-6 cm past it;
    the course trials tune the offset against a tape (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
@@ -796,10 +796,10 @@ or the course; start values are marked; `None` means not measured.
 | Variable | Value | Used by |
 | --- | --- | --- |
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
-| `TURN_ADVANCE_MAX_S` **(planned)** | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
+| `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
-| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` **(planned)** | 3°, 3 loops (start value) | `turn_done` |
-| `TURN_PIVOT_S_M` **(proposed)** | 0.0 m (start value; tune from the course trials) | advance end |
+| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` | 3°, 3 loops (start value) | `turn_done` |
+| `TURN_PIVOT_S_M` | 0.0 m (start value; tune from the course trials) | advance end |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |

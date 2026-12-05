@@ -16,13 +16,13 @@ def turn_steer(yaw_deg, target_deg, cfg):
     return math.copysign(magnitude, error)
 
 
-def turn_done(yaw_deg, target_deg, front_conf, cfg):
-    # Within TURN_TOL_DEG, or within TURN_HANDOFF_DEG once the front camera
-    # sees the new line with conf >= TURN_HANDOFF_CONF.
-    error = abs(target_deg - yaw_deg)
-    if error < cfg.TURN_TOL_DEG:
-        return True
-    return error < cfg.TURN_HANDOFF_DEG and front_conf >= cfg.TURN_HANDOFF_CONF
+def turn_done(yaw_deg, target_deg, settled, cfg):
+    # Baseline settling (decision 017): settled = loops in a row so far
+    # within TURN_TOL_DEG. -> (done, settled for the next loop); done once
+    # TURN_SETTLE_FRAMES loops in a row are within it. (Assist (a), the
+    # front-camera handoff, is turn step 5.)
+    settled = settled + 1 if abs(target_deg - yaw_deg) < cfg.TURN_TOL_DEG else 0
+    return settled >= cfg.TURN_SETTLE_FRAMES, settled
 
 
 def vision_turn_steer(front, direction, cfg):

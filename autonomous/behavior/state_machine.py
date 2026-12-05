@@ -9,8 +9,8 @@ junctions by the voted sign (turn plan step 1): LANE_FOLLOW -> APPROACH when a
 pass starts -> DECIDE on reaching the PAUSE zone, resolved in the same step
 (decision 020) -> STOP_HOLD for STOP_HOLD_S then DECIDE again with the pause
 served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
-decision 004), or SAFE_STOP "turn not built" (LEFT, RIGHT, until turn step 2);
-and for the
+decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, pivot to
+road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2); and for the
 intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
 behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
     LANE_FOLLOW -> APPROACH in READ_SIGN and PAUSE
@@ -20,8 +20,9 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
-has no judging pause. QUIZ_SIGNS stays in IDLE. TURN raises (turn step 2).
+has no judging pause. QUIZ_SIGNS stays in IDLE.
 """
+from control.turn_controller import turn_done
 from estimation.road_yaw import off_road_deg
 from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
 
@@ -67,6 +68,14 @@ class Behaviour:
         self._pass_decided = False         # DRIVE: DECIDE has run this pass (sign reading ends)
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
+        # This turn only (Turn service, Contract), cleared on leaving TURN:
+        self.turn_direction = None         # +1 left, -1 right
+        self.yaw_target_deg = None         # road_yaw +/- TURN_ANGLE_DEG, set on entry
+        self.turn_phase = None             # "advance" or "pivot"; drive_for_state steers by it
+        self._phase_t = None               # when the current phase began
+        self._settled = 0                  # pivot loops in a row within TURN_TOL_DEG
+        self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
+        self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
 
     def step(self, front, side, lane, road_yaw, sign, imu, commands, motor_error, now,
@@ -75,6 +84,7 @@ class Behaviour:
         # sign: the SignVote (or None); location: LocationObs (DRIVE and the
         # intersection quiz), or None.
         self.location = location if self.mode != RunMode.QUIZ_SIGNS else None
+        self.turn_finished, self._fault = None, None
         self._update_pause(now)
         if self._apply_commands(commands, now):
             return self.state
@@ -100,9 +110,9 @@ class Behaviour:
                 return self.state
         next_state = self._handler(self.state)(front, side, lane, road_yaw, sign, imu, now)
         if next_state != self.state:
-            self._enter(next_state, now)
+            self._enter(next_state, now, self._fault)
         if self.state == State.DECIDE:
-            self._decide(now)              # in the same step: no stopped loop (decision 020)
+            self._decide(road_yaw, now)    # in the same step: no stopped loop (decision 020)
         self._set_sign_flag()              # DRIVE's reading window moves with s
         return self.state
 
@@ -187,6 +197,7 @@ class Behaviour:
             State.LANE_FOLLOW: self._on_lane_follow,
             State.APPROACH: self._on_approach,
             State.STOP_HOLD: self._on_stop_hold,
+            State.TURN: self._on_turn,
             State.CROSS: self._on_cross,
             State.REACQUIRE: self._on_reacquire,
             State.SAFE_STOP: self._on_safe_stop,
@@ -244,11 +255,10 @@ class Behaviour:
             return False
         return -loc.dist_to_centre_m >= self.cfg.SIGN_READ_START_M
 
-    def _decide(self, now):
+    def _decide(self, road_yaw, now):
         # DECIDE: this pass's latched sign (or none) -> the action, entered
         # at once. PAUSE -> STOP_HOLD; STRAIGHT (and the UNKNOWN fallback,
-        # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> SAFE_STOP
-        # until the turn is built (turn step 2).
+        # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> TURN.
         self._pass_decided = True
         vote = self._pass_sign
         action = choose_action(vote.sign if vote is not None else None, self._stop_done, self.cfg)
@@ -258,7 +268,43 @@ class Behaviour:
         elif action == Action.STRAIGHT:
             self._enter(State.CROSS, now)
         else:
-            self._enter(State.SAFE_STOP, now, "turn not built")
+            self._start_turn(1 if action == Action.LEFT else -1, road_yaw, now)
+
+    def _start_turn(self, direction, road_yaw, now):
+        # Turn service, phase 0: the target is road_yaw +/- TURN_ANGLE_DEG;
+        # with no road direction anchored this run, SAFE_STOP (decision 019).
+        if road_yaw is None or not road_yaw.valid:
+            self._enter(State.SAFE_STOP, now, "no road direction")
+            return
+        self._enter(State.TURN, now)
+        self.turn_direction = direction
+        self.yaw_target_deg = road_yaw.yaw_deg + direction * self.cfg.TURN_ANGLE_DEG
+        self.turn_phase, self._phase_t, self._settled = "advance", now, 0
+
+    def _on_turn(self, front, side, lane, road_yaw, sign, imu, now):
+        # Advance (hold_steer on road_yaw, drive_for_state) until s >=
+        # TURN_PIVOT_S_M, capped by TURN_ADVANCE_MAX_S from TURN entry
+        # (decisions 007, 018); then pivot (turn_steer) until turn_done
+        # settles (decision 017); then REACQUIRE, main turning road_yaw with
+        # the robot (after_turn).
+        cfg = self.cfg
+        if self.turn_phase == "advance":
+            loc = self.location
+            s = -loc.dist_to_centre_m if loc is not None and loc.dist_to_centre_m is not None else None
+            if s is not None and s >= cfg.TURN_PIVOT_S_M:
+                self.turn_phase, self._phase_t = "pivot", now
+                print(f"TURN: pivot at s {s:+.2f}")
+            elif now - self.state_t > cfg.TURN_ADVANCE_MAX_S:
+                self._fault = "advance did not reach the junction centre"
+                return State.SAFE_STOP
+            return State.TURN
+        if imu is None:
+            return State.TURN
+        done, self._settled = turn_done(imu.yaw_deg, self.yaw_target_deg, self._settled, cfg)
+        if done:
+            self.turn_finished = self.turn_direction
+            return State.REACQUIRE
+        return State.TURN
 
     def _on_stop_hold(self, front, side, lane, road_yaw, sign, imu, now):
         # Stopped for STOP_HOLD_S (gyro drift is measured), then DECIDE
@@ -305,6 +351,9 @@ class Behaviour:
         self.state = state
         self.state_t = now
         self.stop_reason = reason if state == State.SAFE_STOP else None
+        if state != State.TURN:
+            self.turn_direction = self.yaw_target_deg = self.turn_phase = self._phase_t = None
+            self._settled = 0
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
         self._moving_s, self._reacquire_run = 0.0, 0

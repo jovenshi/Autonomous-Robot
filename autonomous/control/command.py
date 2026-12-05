@@ -3,10 +3,11 @@
 During the Behaviour's judging pause (intersection quiz, every zone change)
 and in DECIDE and STOP_HOLD the robot stands still. CROSS holds the road's
 direction across the junction with hold_steer on road_yaw (steer 0 without a
-valid IMU or road yaw). TURN raises until turn step 2.
+valid IMU or road yaw). TURN advances on road_yaw, then pivots by the IMU to
+its target (Turn service).
 """
 from control.speed_governor import target_speed
-from control.turn_controller import hold_steer
+from control.turn_controller import hold_steer, turn_steer
 from estimation.road_yaw import off_road_deg
 from robot_types import LANE_STATES, DriveCmd, State
 
@@ -34,7 +35,23 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
     if state == State.CROSS:
         steer = hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg) if off is not None else 0.0
         return DriveCmd(speed=target_speed(state, est, cfg), steer=steer)
-    raise NotImplementedError(f"drive_for_state: {state.name} is built in turn step 2")
+    if state == State.TURN:
+        return _turn_drive(imu, off, road_yaw, behaviour, cfg)
+    raise NotImplementedError(f"drive_for_state: no motion for {state.name}")
+
+
+def _turn_drive(imu, off, road_yaw, behaviour, cfg):
+    # TURN (Turn service, phases): advance with hold_steer on road_yaw at
+    # APPROACH_SPEED (steer 0 without a valid IMU or road yaw, as CROSS);
+    # pivot with turn_steer to the turn's target at TURN_SPEED, stopped
+    # without a fresh IMU to steer by.
+    phase = behaviour.turn_phase if behaviour is not None else None
+    if phase == "advance":
+        steer = hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg) if off is not None else 0.0
+        return DriveCmd(speed=cfg.APPROACH_SPEED, steer=steer)
+    if phase == "pivot" and imu is not None and imu.valid:
+        return DriveCmd(speed=cfg.TURN_SPEED, steer=turn_steer(imu.yaw_deg, behaviour.yaw_target_deg, cfg))
+    return DriveCmd(speed=0.0, steer=0.0)
 
 
 def _arc_limit(steer, speed, cfg):

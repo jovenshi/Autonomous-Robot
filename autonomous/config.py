@@ -349,10 +349,12 @@ RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
-ADVANCE_AFTER_LINE_S = 0.8      # s; MEASURED on the course
+TURN_PIVOT_S_M = 0.0            # m; the advance ends at s >= this (start value; the course trials tune it against a tape, decision 018)
+TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE zone to the centre) at the slower measured 0.235 m/s plus a margin (decision 007)
 TURN_KP = 0.02                  # steer per deg
 TURN_MIN_STEER = 0.053          # steer
 TURN_TOL_DEG = 3                # deg
+TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the pivot is done (start value, decision 017)
 TURN_HANDOFF_DEG = 15           # deg
 TURN_HANDOFF_CONF = 0.6         # conf
 VISION_TURN_STEER = 0.3         # steer

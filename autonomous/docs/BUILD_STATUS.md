@@ -11,21 +11,23 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 638.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 5 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1, row 42 in turn step 1).
-  **Open now:** 2 bugs, 2 not built, 4 rule breaches, 8 naming, 4 dead code.
+  **Open now:** 2 bugs, 0 not built, 4 rule breaches, 8 naming, 4 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
   kept on purpose (decision 012). Closed with the cruise speed change: row 40.
-  Closed in turn step 1: row 7. Closed in its own PR: row 42.
+  Closed in turn step 1: row 7. Closed in its own PR: row 42. Closed in turn step 2:
+  rows 5, 6.
   "Not built" is a fifth category used here for designed states that raise.
-- **Biggest items:** side fixes are on with old-mount values (row 1); TURN
-  raises, so DECIDE stops safely on LEFT and RIGHT (rows 5-6).
+- **Biggest items:** side fixes are on with old-mount values (row 1); a
+  missing or invalid IMU is not yet a fault in the IMU-steered states (row 4,
+  turn step 3).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`
   (room light, driving through one junction) and `tapedpass_20261205_160504`
   (pushed through a junction, about 2 s at -0.50, -0.30, -0.10, 0.00 and
@@ -45,8 +47,8 @@ nothing reaches it, or it only served a dropped design item.
 | 2 | `config.py:145-146`, `tools/tune_colors.py:157-158` | "The black-road threshold is recomputed every frame" (Otsu, clamped) | `ROAD_V_T_MIN = ROAD_V_T_MAX = 146` fixes the cut. `tune_colors` writes equal values when the road and not-road taps overlap. The side camera then reads grass as road | bug, **fixed** (P2) | Otsu clamped to 60-170, from the `tune_colors --survey` of the test-room recordings (raw Otsu 64-192). The top is held at 170 by the side camera's test frames, which are synthetic (grass V 175); recheck on the daylight recordings (P2c, decision 023: `tools/compare_cuts.py`), and split the clamp per camera in P4 if the front's Otsu goes above 170. `tune_colors` no longer sets the limits from taps: overlapping taps are reported, not written (decision 022) |
 | 3 | `test/test_side.py:55-65` | Test before merging | 3 cases fail (truth_2 frames 423, 523, 808: road fraction 0.70 / 0.68 / 0.75, expected 0 / 0.21 / 0) because of row 2 | bug, **fixed** (P2) | They pass with the adaptive cut; the xfail marks are removed. P4 replaces the frames with ones from the new mount |
 | 4 | `behavior/state_machine.py:136-138`, `control/command.py:35` | Course: missing or stale heading data is a defined fault | Only a *stale* IMU sample stops CROSS. A missing IMU (`imu is None`) or `valid = False` is not a fault: CROSS then drives with steer 0 | bug | One "heading unusable" test (missing, invalid or stale) for the IMU-steered states, giving a named SAFE_STOP reason (turn plan step 3) |
-| 5 | `behavior/state_machine.py` (`_handler`) | DECIDE, STOP_HOLD, TURN handlers | Built in turn step 1: DECIDE (resolved in the step it is entered) and STOP_HOLD. TURN still falls through to `_not_built`, which raises `NotImplementedError`; DECIDE sends LEFT and RIGHT to SAFE_STOP "turn not built" instead, so nothing enters TURN | not built | Turn plan steps 2-3 |
-| 6 | `control/command.py:37` | `drive_for_state` for TURN | Raises `NotImplementedError` | not built | Turn plan step 2 |
+| 5 | `behavior/state_machine.py` (`_handler`) | DECIDE, STOP_HOLD, TURN handlers | Built in turn step 1: DECIDE (resolved in the step it is entered) and STOP_HOLD. TURN still falls through to `_not_built`, which raises `NotImplementedError`; DECIDE sends LEFT and RIGHT to SAFE_STOP "turn not built" instead, so nothing enters TURN | not built, **fixed** (turn step 2) | DECIDE, STOP_HOLD (turn step 1) and TURN (advance, pivot, settle, `after_turn`) are built; nothing raises |
+| 6 | `control/command.py:37` | `drive_for_state` for TURN | Raises `NotImplementedError` | not built, **fixed** (turn step 2) | `drive_for_state` drives TURN by its phase: advance `hold_steer` at `APPROACH_SPEED`, pivot `turn_steer` at `TURN_SPEED` |
 | 7 | `behavior/state_machine.py:70` | Junctions in normal driving | The `LocationObs` is used only in QUIZ_INTERSECTION. In DRIVE the robot lane-follows through every junction and a voted sign never acts | not built, **fixed** (turn step 1) | The location is fed in DRIVE (decision 008); DECIDE runs on reaching the PAUSE zone. Zones are still shown and spoken in the quiz only |
 | 8 | `behavior/state_machine.py:76-86`, `control/command.py:23-29` | One motion selector per update (course motor-authority table) | The recovery pivot (`RECOVER_DEG`) is not a State. `Behaviour._recovering` and `drive_for_state` each test `off_road_deg` separately, so `drive_for_state` pivots while the state still says LANE_FOLLOW | rule breach, **fixed** (P3) | `Behaviour.step` sets `recovering` once (fresh IMU, lane state); `drive_for_state` only carries it out (decision 012) |
 | 9 | `main.py:295-299`, `control/manual.py:44` | One motion selector per update; one mixer | Hand driving replaces the `drive_for_state` command afterwards in `control_step`, and is mixed by the course's `manual_drive.mix`, not `control/mixer.mix` (no `STEER_TRIM` or deadband lift) | rule breach, **kept on purpose** (P3) | Approved exception (decision 012): hand driving may replace the command in `control_step`; a STOP zeroes the motors and locks it out until both triggers are released (`ManualControl.stop`) |

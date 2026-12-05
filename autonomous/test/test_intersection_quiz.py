@@ -89,13 +89,18 @@ def test_judging_pause_at_every_zone_change(quiz):
     assert quiz.paused and quiz.state == State.APPROACH
 
 
-def test_no_pause_or_location_outside_the_quiz():
+def test_no_judging_pause_outside_the_quiz():
+    # DRIVE uses the location (decision 008) but has no judging pause;
+    # Sign Reading never moves and takes no location.
     beh = Behaviour(config)
     step(beh, 0.0, commands=[UiCommand.START])
     step(beh, 0.03)
-    for i, s in enumerate((-1.0, -0.5, -0.1, 0.3)):
-        assert step(beh, 1.0 + i, s) == State.LANE_FOLLOW  # DRIVE: as before
-        assert beh.location is None and not beh.paused
+    for i, s in enumerate((-1.0, -0.8, -0.7)):
+        step(beh, 1.0 + i, s)
+        assert beh.location is not None and not beh.paused
+    signs = Behaviour(config)
+    step(signs, 0.0, commands=[UiCommand.MODE_SIGNS, UiCommand.START])
+    assert step(signs, 0.03, -0.8) == State.IDLE and signs.location is None
 
 
 def test_cross_timeout_counts_driving_time_only(quiz):
@@ -146,26 +151,28 @@ def test_stop_ends_the_pause_and_mode_needs_idle(quiz):
 MPS_PER_UNIT = 1.0          # the simulated robot's real speed per unit of command
 
 
-def make_quiz_system():
+def make_quiz_system(voter=None):
+    # voter: a SignVoter stand-in (add, reset, decided), or None (no sign).
     flags = threading.Event(), threading.Event()
     return main.System(
         cfg=config, front_slot=LatestValue(), signs_enabled=flags[0], exposure_hold=flags[1],
         front_cam=FakeCam(), front_exposure=None, saber=FakeSaber(),
         lane_ctrl=LaneController(config), road_yaw=RoadYawTracker(config),
         behaviour=Behaviour(config, *flags), commands=queue.Queue(),
-        locator=LocationTracker(config),
+        locator=LocationTracker(config), voter=voter,
     )
 
 
-def run_quiz(start_s, seconds, capsys, end_s=None):
+def run_quiz(start_s, seconds, capsys, end_s=None, mode=UiCommand.MODE_INTERSECTION, voter=None):
     # The robot on its line at start_s; every loop the camera sees the
     # junction from where the robot really is, and it moves by the speed it
     # was sent, until it stops or passes end_s (LOCATION_PASS_END_M + 0.1 by
-    # default). Returns (zones announced in order with the true s at each,
-    # states seen, true s at the end, loops paused).
+    # default). mode: the run mode's UiCommand; voter: see make_quiz_system.
+    # Returns (zones announced in order with the true s at each, states
+    # seen, true s at the end, loops paused).
     end_s = config.LOCATION_PASS_END_M + 0.1 if end_s is None else end_s
-    sys_ = make_quiz_system()
-    sys_.commands.put(UiCommand.MODE_INTERSECTION)
+    sys_ = make_quiz_system(voter)
+    sys_.commands.put(mode)
     sys_.commands.put(UiCommand.START)
     s_true, dt, zones, states, paused = start_s, 1.0 / config.CONTROL_HZ, [], [], 0
     for i in range(int(seconds * config.CONTROL_HZ)):

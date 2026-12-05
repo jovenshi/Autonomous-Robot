@@ -11,23 +11,27 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
-- **Counts:** 4 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
-  (row 41 added in P1).
-  **Open now:** 2 bugs, 3 not built, 4 rule breaches, 8 naming, 4 dead code.
+- **Counts:** 5 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
+  (row 41 added in P1, row 42 in turn step 1).
+  **Open now:** 3 bugs, 2 not built, 4 rule breaches, 8 naming, 4 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
   kept on purpose (decision 012). Closed with the cruise speed change: row 40.
+  Closed in turn step 1: row 7.
   "Not built" is a fifth category used here for designed states that raise.
-- **Biggest items:** side fixes are on with old-mount values (row 1); DECIDE / STOP_HOLD / TURN raise, and
-  junctions are only handled in QUIZ_INTERSECTION (rows 5-7).
-- **Side camera recordings:** the newest two-camera runs
-  (`run_20261116_*`) have near-black side frames (mean brightness 7-14), so
-  there is no usable recording from the new mount yet.
+- **Biggest items:** side fixes are on with old-mount values (row 1); TURN
+  raises, so DECIDE stops safely on LEFT and RIGHT (rows 5-6); the crossing
+  cue is missed when the road mask is speckled (row 42).
+- **Side camera recordings:** new mount: `run_20261201_210216` / `210251`
+  (room light, driving through one junction) and `tapedpass_20261205_160504`
+  (pushed through a junction, about 2 s at -0.50, -0.30, -0.10, 0.00 and
+  +0.25 m, rear axle). For P4's plain straight: `210216` side seq 194-308 and
+  466-576 (grass only), 324-336 (a dark mat seam, no road).
 
 Severity: **bug** = wrong behaviour now or a failing test. **not built** =
 designed, raises if reached. **rule breach** = breaks a coding rule.
@@ -42,9 +46,9 @@ nothing reaches it, or it only served a dropped design item.
 | 2 | `config.py:145-146`, `tools/tune_colors.py:157-158` | "The black-road threshold is recomputed every frame" (Otsu, clamped) | `ROAD_V_T_MIN = ROAD_V_T_MAX = 146` fixes the cut. `tune_colors` writes equal values when the road and not-road taps overlap. The side camera then reads grass as road | bug, **fixed** (P2) | Otsu clamped to 60-170, from the `tune_colors --survey` of the test-room recordings (raw Otsu 64-192). The top is held at 170 by the side camera's test frames, which are synthetic (grass V 175); recheck on the daylight recordings (P2c, decision 023: `tools/compare_cuts.py`), and split the clamp per camera in P4 if the front's Otsu goes above 170. `tune_colors` no longer sets the limits from taps: overlapping taps are reported, not written (decision 022) |
 | 3 | `test/test_side.py:55-65` | Test before merging | 3 cases fail (truth_2 frames 423, 523, 808: road fraction 0.70 / 0.68 / 0.75, expected 0 / 0.21 / 0) because of row 2 | bug, **fixed** (P2) | They pass with the adaptive cut; the xfail marks are removed. P4 replaces the frames with ones from the new mount |
 | 4 | `behavior/state_machine.py:136-138`, `control/command.py:35` | Course: missing or stale heading data is a defined fault | Only a *stale* IMU sample stops CROSS. A missing IMU (`imu is None`) or `valid = False` is not a fault: CROSS then drives with steer 0 | bug | One "heading unusable" test (missing, invalid or stale) for the IMU-steered states, giving a named SAFE_STOP reason (turn plan step 3) |
-| 5 | `behavior/state_machine.py:180, 233` | DECIDE, STOP_HOLD, TURN handlers | Fall through to `_not_built`, which raises `NotImplementedError`. Nothing enters these states today | not built | Turn plan steps 1-3 |
+| 5 | `behavior/state_machine.py` (`_handler`) | DECIDE, STOP_HOLD, TURN handlers | Built in turn step 1: DECIDE (resolved in the step it is entered) and STOP_HOLD. TURN still falls through to `_not_built`, which raises `NotImplementedError`; DECIDE sends LEFT and RIGHT to SAFE_STOP "turn not built" instead, so nothing enters TURN | not built | Turn plan steps 2-3 |
 | 6 | `control/command.py:37` | `drive_for_state` for TURN | Raises `NotImplementedError` | not built | Turn plan step 2 |
-| 7 | `behavior/state_machine.py:70` | Junctions in normal driving | The `LocationObs` is used only in QUIZ_INTERSECTION. In DRIVE the robot lane-follows through every junction and a voted sign never acts | not built | Feed the location in DRIVE too and run DECIDE from the zones (turn plan step 1) |
+| 7 | `behavior/state_machine.py:70` | Junctions in normal driving | The `LocationObs` is used only in QUIZ_INTERSECTION. In DRIVE the robot lane-follows through every junction and a voted sign never acts | not built, **fixed** (turn step 1) | The location is fed in DRIVE (decision 008); DECIDE runs on reaching the PAUSE zone. Zones are still shown and spoken in the quiz only |
 | 8 | `behavior/state_machine.py:76-86`, `control/command.py:23-29` | One motion selector per update (course motor-authority table) | The recovery pivot (`RECOVER_DEG`) is not a State. `Behaviour._recovering` and `drive_for_state` each test `off_road_deg` separately, so `drive_for_state` pivots while the state still says LANE_FOLLOW | rule breach, **fixed** (P3) | `Behaviour.step` sets `recovering` once (fresh IMU, lane state); `drive_for_state` only carries it out (decision 012) |
 | 9 | `main.py:295-299`, `control/manual.py:44` | One motion selector per update; one mixer | Hand driving replaces the `drive_for_state` command afterwards in `control_step`, and is mixed by the course's `manual_drive.mix`, not `control/mixer.mix` (no `STEER_TRIM` or deadband lift) | rule breach, **kept on purpose** (P3) | Approved exception (decision 012): hand driving may replace the command in `control_step`; a STOP zeroes the motors and locks it out until both triggers are released (`ManualControl.stop`) |
 | 10 | `main.py:62`, `control/command.py:13`, `control/speed_governor.py:12`, `behavior/state_machine.py:29` | No duplicate variables | `_LANE_STATES` is defined 4 times | rule breach, **fixed** (P1) | One `LANE_STATES` in `robot_types.py`, next to `State`, imported |
@@ -54,7 +58,7 @@ nothing reaches it, or it only served a dropped design item.
 | 14 | `tools/replay.py:56` (`tools/debug_draw.py`) | One drawing module (`ui/overlay.py`) shared by display and replay | Replay still draws the lane with the stop-gap `debug_draw.py` | rule breach | Move lane drawing to `ui/overlay.py`, delete `debug_draw.py` |
 | 15 | `perception/side_surface.py:46` | Colour work in `color.py`; masks made once per frame | `_mean_v` converts the side frame to HSV a second time (`make_side_masks` already did) | rule breach | `make_side_masks` returns `mean_v` as `make_front_masks` does (Phase 3, with the skirt excluded) |
 | 16 | core functions with no direct test: `estimation/road_yaw.py:24` `off_road_deg`, `behavior/state_machine.py:257` `set_hand_driven`, `estimation/health.py:52` `fps_min`, `perception/color.py:64, 88, 103` (`mask_dash`, `mask_dark_lines`, `roi_brightness`; `road_v_cut` has had its own test since P2), `perception/front_lane.py:86, 111` (`band_to_ground`, `fit_rms`), `perception/signs.py:153` `make_hog`, `ui/overlay.py:102, 121` | Test before merging | Each is covered only through its callers. About 120 public functions in `tools/` are named in no test either (most in `calibrate.py`, `steer_report.py`, `guide_draw.py`, `replay_screen.py`) | rule breach (minor) | Add direct tests for the core ones; tools as they change |
-| 17 | `behavior/state_machine.py:168`, `robot_types.py:261` | Names say what they mean | `turn_point_ready` means "reached the TURN zone" but `_quiz_target` uses it to mean "past the junction" (it is reached only after the APPROACH and CROSS zones are ruled out) | naming | Rename, or test the zone and position directly |
+| 17 | `behavior/state_machine.py:168`, `robot_types.py:261` | Names say what they mean | `turn_point_ready` means "reached the TURN zone" but `_pass_target` uses it to mean "past the junction" (it is reached only after the APPROACH and CROSS zones are ruled out) | naming | Rename, or test the zone and position directly |
 | 18 | `tools/guide_draw.py:134` / `ui/panels.py:59` (`draw_banner`); `tools/replay.py:153` / `tools/side_fixes.py:117` (`save_picture`) | Names say what they mean | Same name, different jobs | naming | Rename one of each pair |
 | 19 | `perception/location.py:40-43` | Docstring | Says the front camera sees 0.71-1.66 m; since the 2026-11-15 calibration it is 0.66-1.29 m | naming | Fix the text |
 | 20 | `main.py:19`, `tools/replay.py:16`, `test/test_*.py` (7 docstrings) | Docstrings | "Run from the robot/ folder ... pytest tests": the folder is `autonomous/`, the tests `test/` | naming | Fix the text |
@@ -79,3 +83,4 @@ nothing reaches it, or it only served a dropped design item.
 | 39 | `control/command.py:14` | DECIDE runs for one step | DECIDE is in `_STOPPED_STATES`, so it sends speed 0 for one loop between APPROACH and TURN / CROSS | dead code (pending) | Settle with turn plan step 1 |
 | 40 | `config.py:309-310` | Every value's reason recorded in `config.py` | `CRUISE_SPEED` = 0.2 is below `APPROACH_SPEED` = 0.3 (and `CROSS_SPEED`, `REACQUIRE_SPEED` = 0.3), so the robot speeds up approaching a junction. Set from 0.6 to 0.2 in 4ba6dde (2026-10-26, "Latest work from the pi") with no reason; the approach speed has been 0.3 from the start | naming, **fixed** | `CRUISE_SPEED` set to 0.3, matching `APPROACH_SPEED`; the reason is in `config.py` and DESIGN.md |
 | 41 | `tools/weave_report.py:25`, `tools/lane_sim.py:142` | No duplicate helpers | Two more loop-log readers beside `loop_log.read_loop_log`: `weave_report.read_log` (also returns the gains line) and an inline reader in `lane_sim`. Found in P1, left out to keep that PR to the approved list | rule breach | Read the rows with `loop_log.read_loop_log`; `weave_report` keeps reading its gains line |
+| 42 | `perception/location.py:90` (`_on_wide_road`) | Location service: crossing-line cue | On `run_20261201_211550` (seq 2411-2490) and `run_20261201_211613` (seq 3070-3131) the robot approaches a real junction (flare cue correct, 0.7-1.1 m) but no frame gives a crossing cue: the cross line's dashes cover 78-84% of the width, above `CROSS_LINE_MIN_FRAC`, but the road mask is speckled (raw Otsu 110-148), so the road's span at those rows never reaches the cross road's width and `_on_wide_road` is False. Same with the fixed cut of 146, so not from P2. Without it, s comes from the flare and dashes only | bug | Not decided: close the road mask's speckle before the width test (as `road_widening` does with `FLARE_CLOSE_PX`), then recheck on these runs and `test/data/seam/` |

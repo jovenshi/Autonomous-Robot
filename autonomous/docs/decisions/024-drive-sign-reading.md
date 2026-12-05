@@ -37,5 +37,10 @@ before DECIDE at -0.65 m, so the vote must be held.
 - `config.SIGN_READ_START_M`; `behavior/state_machine.Behaviour`
   (`_latch_sign`, `_reading_signs`, `_set_sign_flag`, `_decide`).
 - DESIGN.md: run modes (when signs are read), configuration table.
-- Still to measure: reading while driving (motion blur at `CRUISE_SPEED`),
-  and a right-hand sign at -1.3 m.
+- Driving, 2026-12-05 (`recordings/run_20261205_170355`, loop log
+  `logs/run_20261205_170347.csv`; DRIVE from s = -1.27 at speed 0.29, LEFT
+  sign): LEFT read on all 42 frames while the sign was in view (box x 74 to
+  15), NONE once it left. The vote held LEFT from s = -1.24 to -0.85, the
+  voter dropped it, and DECIDE at the PAUSE zone (-0.64) still acted on LEFT
+  (SAFE_STOP "turn not built", as designed until turn step 2).
+- Still to measure: a right-hand sign at -1.3 m.

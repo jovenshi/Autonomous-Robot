@@ -270,7 +270,8 @@ ZONE_REF_X_M = 0.0              # m ahead of the rear axle of the point whose po
 # Start value, checked 2026-12-05 on the robot, still, with a LEFT sign:
 # at -1.30 (located -1.27 to -1.29) LEFT on 150 / 150 frames, the box 74 px
 # from the view's edge; at -1.10 (located -1.09) 150 / 150, but the box at
-# the edge (x = 0). Passes start at -1.34 (flare) to -1.05 (211613).
+# the edge (x = 0). Passes start at -1.34 (flare) to -1.05 (211613). Driving
+# at 0.29 from -1.27 (run_20261205_170355): LEFT on all 42 frames in view.
 SIGN_READ_START_M = -1.3
 SIGN_CUT_EDGE_PX = 8            # px (full frame); a sign box this close to the view's edge is being cut off
 SIGN_CUT_READINGS = 2           # sign readings in a row with no box, after one at the edge, that mean the sign is cut off

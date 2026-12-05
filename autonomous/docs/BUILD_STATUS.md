@@ -11,20 +11,20 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 4 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1).
-  **Open now:** 2 bugs, 3 not built, 6 rule breaches, 9 naming, 4 dead code.
+  **Open now:** 2 bugs, 3 not built, 4 rule breaches, 9 naming, 4 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
-  on purpose (rows 35, 36). Closed in P2: rows 2, 3.
+  on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
+  kept on purpose (decision 012).
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** side fixes are on with old-mount values (row 1); DECIDE / STOP_HOLD / TURN raise, and
-  junctions are only handled in QUIZ_INTERSECTION (rows 5-7); the motor
-  command is chosen in three places (rows 8-9).
+  junctions are only handled in QUIZ_INTERSECTION (rows 5-7).
 - **Side camera recordings:** the newest two-camera runs
   (`run_20261116_*`) have near-black side frames (mean brightness 7-14), so
   there is no usable recording from the new mount yet.
@@ -45,8 +45,8 @@ nothing reaches it, or it only served a dropped design item.
 | 5 | `behavior/state_machine.py:180, 233` | DECIDE, STOP_HOLD, TURN handlers | Fall through to `_not_built`, which raises `NotImplementedError`. Nothing enters these states today | not built | Turn plan steps 1-3 |
 | 6 | `control/command.py:37` | `drive_for_state` for TURN | Raises `NotImplementedError` | not built | Turn plan step 2 |
 | 7 | `behavior/state_machine.py:70` | Junctions in normal driving | The `LocationObs` is used only in QUIZ_INTERSECTION. In DRIVE the robot lane-follows through every junction and a voted sign never acts | not built | Feed the location in DRIVE too and run DECIDE from the zones (turn plan step 1) |
-| 8 | `behavior/state_machine.py:76-86`, `control/command.py:23-29` | One motion selector per update (course motor-authority table) | The recovery pivot (`RECOVER_DEG`) is not a State. `Behaviour._recovering` and `drive_for_state` each test `off_road_deg` separately, so `drive_for_state` pivots while the state still says LANE_FOLLOW | rule breach | Let `step` decide once (a `behaviour.recovering` flag read by `drive_for_state`), or add a state. Architecture change: needs your approval |
-| 9 | `main.py:295-299`, `control/manual.py:44` | One motion selector per update; one mixer | Hand driving replaces the `drive_for_state` command afterwards in `control_step`, and is mixed by the course's `manual_drive.mix`, not `control/mixer.mix` (no `STEER_TRIM` or deadband lift) | rule breach | Record it as an approved departure (it was added on purpose), or move the choice into `drive_for_state`. Your call |
+| 8 | `behavior/state_machine.py:76-86`, `control/command.py:23-29` | One motion selector per update (course motor-authority table) | The recovery pivot (`RECOVER_DEG`) is not a State. `Behaviour._recovering` and `drive_for_state` each test `off_road_deg` separately, so `drive_for_state` pivots while the state still says LANE_FOLLOW | rule breach, **fixed** (P3) | `Behaviour.step` sets `recovering` once (fresh IMU, lane state); `drive_for_state` only carries it out (decision 012) |
+| 9 | `main.py:295-299`, `control/manual.py:44` | One motion selector per update; one mixer | Hand driving replaces the `drive_for_state` command afterwards in `control_step`, and is mixed by the course's `manual_drive.mix`, not `control/mixer.mix` (no `STEER_TRIM` or deadband lift) | rule breach, **kept on purpose** (P3) | Approved exception (decision 012): hand driving may replace the command in `control_step`; a STOP zeroes the motors and locks it out until both triggers are released (`ManualControl.stop`) |
 | 10 | `main.py:62`, `control/command.py:13`, `control/speed_governor.py:12`, `behavior/state_machine.py:29` | No duplicate variables | `_LANE_STATES` is defined 4 times | rule breach, **fixed** (P1) | One `LANE_STATES` in `robot_types.py`, next to `State`, imported |
 | 11 | `control/manual.py:17`, `ui/gamepad.py:23`, `ui/panels.py:27` | No duplicate variables | `MANUAL_STATES`, `START_STATES`, `HAND_STATES` are the same tuple (IDLE, SAFE_STOP) three times | rule breach, **fixed** (P1) | One `WAITING_STATES` in `robot_types.py`, imported |
 | 12 | `tools/replay.py:228`, `tools/replay_screen.py:616` | No duplicate helpers | Two `open_model` functions doing the same thing (load the sign model, or None with a note) | rule breach, **fixed** (P1) | One `perception/signs.open_sign_model` for these and `main._open_sign_model`; each caller passes its own message |

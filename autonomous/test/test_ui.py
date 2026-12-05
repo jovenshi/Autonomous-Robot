@@ -208,12 +208,12 @@ def test_taps_and_keys():
     assert screen.handle_input([tap("next")]) == UiCommand.NEXT_VIEW
     assert screen.handle_input([tap("light")]) is None
     assert screen.handle_input([key(pygame.K_v)]) == UiCommand.NEXT_VIEW
-    screen.update(bare_packet(state=State.IDLE))
-    assert screen.handle_input([key(pygame.K_SPACE)]) == UiCommand.START
-    screen.update(bare_packet(state=State.LANE_FOLLOW))
-    assert screen.handle_input([key(pygame.K_SPACE)]) == UiCommand.STOP
-    screen.update(bare_packet(state=State.SAFE_STOP))
-    assert screen.handle_input([key(pygame.K_SPACE)]) == UiCommand.START
+    # Decision 016: Space is START in every state (as PS5 Cross; obeyed in
+    # IDLE and SAFE_STOP), s is STOP (as PS5 R1 and s + Enter).
+    for state in (State.IDLE, State.LANE_FOLLOW, State.SAFE_STOP):
+        screen.update(bare_packet(state=state))
+        assert screen.handle_input([key(pygame.K_SPACE)]) == UiCommand.START
+        assert screen.handle_input([key(pygame.K_s)]) == UiCommand.STOP
     assert not screen.quit
     assert screen.handle_input([key(pygame.K_q)]) is None and screen.quit
 

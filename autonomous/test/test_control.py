@@ -223,7 +223,7 @@ def test_judging_pause_stops_every_moving_state(no_smoothing):
         cmd = drive_for_state(state, est(lateral=0.05), None, paused, LaneController(config),
                               None, config)
         assert cmd == DriveCmd(0.0, 0.0)
-    moving = types.SimpleNamespace(paused=False)
+    moving = types.SimpleNamespace(paused=False, recovering=False)
     assert drive_for_state(State.APPROACH, est(), None, moving, LaneController(config), None,
                            config).speed > 0
 
@@ -267,25 +267,35 @@ def test_missing_or_invalid_imu_steers_like_kd_yaw_zero(monkeypatch, no_smoothin
 
 # ---------------------------------------------------------------- recovery from a knock
 
+RECOVERING = types.SimpleNamespace(paused=False, recovering=True)     # Behaviour.step's decision
+NOT_RECOVERING = types.SimpleNamespace(paused=False, recovering=False)
+
+
 def test_knocked_off_pivots_back_toward_road():
     road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)
     pointing_right = ImuSample(-45.0, 0.0, True, 3, 0.0, 0.0)       # road is 45 deg to the left
-    drive = drive_for_state(State.LANE_FOLLOW, est(conf=0.0), pointing_right, None,
+    drive = drive_for_state(State.LANE_FOLLOW, est(conf=0.0), pointing_right, RECOVERING,
                             LaneController(config), None, config, road)
     assert drive.speed == 0.0 and drive.steer == pytest.approx(config.STEER_MAX)
     pointing_left = ImuSample(25.0, 0.0, True, 3, 0.0, 0.0)
-    drive = drive_for_state(State.LANE_FOLLOW, est(conf=0.0), pointing_left, None,
+    drive = drive_for_state(State.LANE_FOLLOW, est(conf=0.0), pointing_left, RECOVERING,
                             LaneController(config), None, config, road)
     assert drive.speed == 0.0 and drive.steer < -config.TURN_MIN_STEER + 1e-9
+
+
+def test_pivot_back_only_when_the_behaviour_decided_it():
+    # Decision 012: the recovery is decided once, in Behaviour.step;
+    # drive_for_state does not test RECOVER_DEG itself.
+    road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)
+    far = ImuSample(-45.0, 0.0, True, 3, 0.0, 0.0)
+    for behaviour in (NOT_RECOVERING, None):
+        assert drive_for_state(State.LANE_FOLLOW, est(), far, behaviour, LaneController(config),
+                               None, config, road).speed > 0.0
 
 
 def test_small_heading_change_keeps_lane_following():
     road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)
     slightly = ImuSample(-10.0, 0.0, True, 3, 0.0, 0.0)
-    drive = drive_for_state(State.LANE_FOLLOW, est(), slightly, None,
+    drive = drive_for_state(State.LANE_FOLLOW, est(), slightly, NOT_RECOVERING,
                             LaneController(config), None, config, road)
     assert drive.speed > 0.0
-    unanchored = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=False)
-    far = ImuSample(-45.0, 0.0, True, 3, 0.0, 0.0)
-    assert drive_for_state(State.LANE_FOLLOW, est(), far, None, LaneController(config), None,
-                           config, unanchored).speed > 0.0

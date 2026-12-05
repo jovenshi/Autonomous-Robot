@@ -21,7 +21,7 @@ from robot_types import LocationObs, SignType, SignVote, State, UiCommand, Zone 
 from test_ui import bare_packet, screen_at, tap  # noqa: E402
 from ui import announcer as announcer_mod  # noqa: E402
 from ui.announcer import Announcer, render_phrase, wav_seconds  # noqa: E402
-from ui.gamepad import Gamepad, start_or_stop  # noqa: E402
+from ui.gamepad import Gamepad  # noqa: E402
 from ui.link import read_commands  # noqa: E402
 from ui.screen import _read_input  # noqa: E402
 
@@ -78,12 +78,12 @@ def pad(monkeypatch):
     return gamepad, ps5
 
 
-def press(gamepad, ps5, key, state=State.IDLE):
+def press(gamepad, ps5, key):
     # One tap: pressed this cycle, released before the next.
     ps5.held = {key}
-    out = gamepad.poll([], state)
+    out = gamepad.poll([])
     ps5.held = set()
-    gamepad.poll([event(pygame.JOYBUTTONUP, button=0, joy=0, instance_id=0)], state)
+    gamepad.poll([event(pygame.JOYBUTTONUP, button=0, joy=0, instance_id=0)])
     return out
 
 
@@ -96,26 +96,26 @@ def test_each_button_sends_its_command(pad):
     assert press(gamepad, ps5, "reqL1") == []                    # not in PS5_BUTTONS
 
 
-def test_cross_starts_when_stopped_and_stops_when_running(pad):
+def test_cross_is_start_and_r1_is_stop(pad):
+    # Decision 016: Cross only ever sends START (obeyed in IDLE and
+    # SAFE_STOP), R1 only ever sends STOP.
     gamepad, ps5 = pad
-    assert press(gamepad, ps5, "reqCross", State.IDLE) == [UiCommand.START]
-    assert press(gamepad, ps5, "reqCross", State.SAFE_STOP) == [UiCommand.START]
-    assert press(gamepad, ps5, "reqCross", State.LANE_FOLLOW) == [UiCommand.STOP]
-    assert start_or_stop(State.APPROACH) == UiCommand.STOP
+    assert press(gamepad, ps5, "reqCross") == [UiCommand.START]
+    assert press(gamepad, ps5, "reqR1") == [UiCommand.STOP]
 
 
 def test_held_button_counts_once_until_released(pad):
-    # PS5_Controller repeats a held button every 0.5 s: holding Cross must not
-    # send START and then STOP.
+    # PS5_Controller repeats a held button every 0.5 s: a held button sends
+    # its command once.
     gamepad, ps5 = pad
     ps5.held = {"reqCross"}
-    assert gamepad.poll([], State.IDLE) == [UiCommand.START]
+    assert gamepad.poll([]) == [UiCommand.START]
     for _ in range(20):
-        assert gamepad.poll([], State.LANE_FOLLOW) == []
+        assert gamepad.poll([]) == []
     ps5.held = set()
-    gamepad.poll([event(pygame.JOYBUTTONUP, button=0, joy=0, instance_id=0)], State.LANE_FOLLOW)
+    gamepad.poll([event(pygame.JOYBUTTONUP, button=0, joy=0, instance_id=0)])
     ps5.held = {"reqCross"}
-    assert gamepad.poll([], State.LANE_FOLLOW) == [UiCommand.STOP]
+    assert gamepad.poll([]) == [UiCommand.START]
 
 
 def test_no_controller_returns_at_once():
@@ -125,20 +125,20 @@ def test_no_controller_returns_at_once():
     gamepad._detach("test")
     t0 = time.perf_counter()
     for _ in range(100):
-        assert gamepad.poll([], State.IDLE) == []
+        assert gamepad.poll([]) == []
     assert time.perf_counter() - t0 < 0.05
 
 
 def test_lost_controller_is_dropped_then_reattached(pad, monkeypatch):
     gamepad, ps5 = pad
     ps5.fail = True
-    assert gamepad.poll([], State.IDLE) == [] and ps5.joystick is None
+    assert gamepad.poll([]) == [] and ps5.joystick is None
     ps5.fail = False
     monkeypatch.setattr(pygame.joystick, "get_count", lambda: 0)
-    gamepad.poll([event(pygame.JOYDEVICEREMOVED, instance_id=0)], State.IDLE)
+    gamepad.poll([event(pygame.JOYDEVICEREMOVED, instance_id=0)])
     assert ps5.joystick is None
     ps5.held = {"reqSquare"}
-    assert gamepad.poll([event(pygame.JOYDEVICEADDED, device_index=0)], State.IDLE) == \
+    assert gamepad.poll([event(pygame.JOYDEVICEADDED, device_index=0)]) == \
         [UiCommand.MODE_SIGNS]
     assert ps5.joystick.index == 0
 
@@ -148,7 +148,7 @@ def test_course_controller_loads_without_a_controller():
     gamepad = Gamepad(config)
     assert gamepad.ps5 is not None and type(gamepad.ps5).__name__ == "PS5_Controller"
     if gamepad.ps5.joystick is None:
-        assert gamepad.poll([], State.IDLE) == []
+        assert gamepad.poll([]) == []
 
 
 def test_taps_and_ps5_buttons_both_reach_main(pad):

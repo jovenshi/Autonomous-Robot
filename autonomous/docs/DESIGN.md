@@ -343,7 +343,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
 | `drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw)` | The one motion selector: one `DriveCmd` per loop for the state (see Turn service, Motor authority) |
 | `mix(cmd, cfg)` | Wheels from speed and steer, with measured `STEER_TRIM` and `STEER_DEADBAND` |
-| `ManualControl`: `take`, `step(state, imu, now)` | Driving by hand in IDLE and SAFE_STOP (approved exception, decision 012) |
+| `ManualControl`: `take`, `stop`, `step(state, imu, now)` | Driving by hand in IDLE and SAFE_STOP (approved exception, decision 012); `stop` (every STOP) locks it out until both triggers are released |
 
 ### ui/ (operator process) and main.py
 
@@ -353,7 +353,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `run_ui(packet_q, cmd_q, cfg)` | Operator process loop: newest packet → `Screen.draw` → input → announcer |
 | `Screen`: `update`, `draw`, `next_view`, `handle_input` | Views DRIVE, CAMERA, DIAGNOSTIC; banner; control column |
 | `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
-| `Gamepad.poll(events, state)` | PS5 buttons → `UiCommand`s; triggers and stick → `ManualInput` |
+| `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
 | `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop |
@@ -461,8 +461,9 @@ run, in QUIZ_SIGNS, and from APPROACH to the end of the junction in DRIVE.
 error; IMU missing, invalid or stale in IMU-steered states (planned: today only
 stale); lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
 knocked more than `RECOVER_DEG` off `road_yaw` in a lane state, the robot pivots
-back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. **(planned)** decided once
-in `Behaviour.step`, carried out by `drive_for_state` (decision 012).
+back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. Decided once, in
+`Behaviour.step` (`Behaviour.recovering`), and carried out by `drive_for_state`
+(decision 012).
 
 ## Turn service
 
@@ -526,7 +527,7 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
 | Straight through | CROSS | `hold_steer` on `road_yaw` |
 | Turn complete, handoff met | REACQUIRE → LANE_FOLLOW | Lane following, under the completion-update rule |
 | Stop, mode exit, judging pause, fault | IDLE, DECIDE, STOP_HOLD, SAFE_STOP; `Behaviour.paused` | Speed 0, steer 0 |
-| Driving by hand (approved exception) | IDLE, SAFE_STOP with the triggers held | `ManualControl` replaces the command in `control_step`. A STOP zeroes the motors and locks hand driving out until both triggers are released **(planned)** |
+| Driving by hand (approved exception) | IDLE, SAFE_STOP with the triggers held | `ManualControl` replaces the command in `control_step`. A STOP zeroes the motors and locks hand driving out until both triggers are released (`ManualControl.stop`) |
 
 ### Completion-update rule (decision 006)
 
@@ -684,14 +685,13 @@ number, with a QUIZ section).
 
 | Control | PS5 | Display keyboard | Terminal (main.py) |
 | --- | --- | --- | --- |
-| START (IDLE, SAFE_STOP) | Cross **(planned: START only)** | Space **(planned: START only)** | Enter |
-| STOP (any state) | R1 **(planned)** | `s` **(planned)**; STOP button on screen | `s` + Enter |
+| START (IDLE, SAFE_STOP; ignored elsewhere) | Cross | Space | Enter |
+| STOP (any state; also locks out hand driving until both triggers are released) | R1 | `s`; STOP button on screen | `s` + Enter |
 | RECORD and START; again: STOP | D-pad Up | `r` | `r` + Enter |
 | Mode: Drive / Intersection / Signs (IDLE only) | Circle / Triangle / Square | 1 / 2 / 3 | 1 / 2 / 3 + Enter |
 | Next view | Options | `v` | — |
 | Drive by hand (IDLE, SAFE_STOP) | R2 throttle, L2 reverse, left stick steer | — | — |
 
-Until P3, Cross and Space toggle: START in IDLE and SAFE_STOP, STOP elsewhere.
 A screen STOP is a convenience, not an emergency stop: a physical switch on
 motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
@@ -832,7 +832,7 @@ or the course; start values are marked; `None` means not measured.
 | `UI_VIEW_STALE_S`, `UI_CHART_S`, `UI_CHART_LAT_M`, `UI_CHART_GAP_S`, `UI_CMD_QUEUE_SIZE`, `UI_STOP_TIMEOUT_S`, `UI_FONT`, `UI_FONT_BOLD` | 1.0 s, 5.0 s, 0.10 m, 0.3 s, 8, 1.0 s, Piboto | display |
 | `CAM_FPS_MIN`, `STATUS_PRINT_S`, `OVERRUN_WINDOW_S` | 20 fps, 1.0 s, 1.0 s | health, terminal |
 | `LOOP_LOG_ENABLED`, `LOOP_LOG_DIR` | True, "logs" | `LoopLog` |
-| `PS5_BUTTONS` | Cross START_STOP (planned: START), Square/Triangle/Circle modes, Options next view, D-pad Up RECORD; R1 STOP **(planned)** | `Gamepad` |
+| `PS5_BUTTONS` | Cross START, R1 STOP, Square/Triangle/Circle modes, Options next view, D-pad Up RECORD | `Gamepad` |
 | `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |

@@ -92,9 +92,14 @@ def _on_wide_road(row, yellow_mask, road_mask, cfg):
     # of row is CROSS_ROAD_EXTRA_M wider than ROAD_WIDTH_M, or reaches both
     # image edges (close in, the view itself is narrower than that): the
     # cross road is that wide and that thick; our road alone, or a dark mat
-    # seam, is not.
+    # seam, is not. Speckle holes in the road (its bright aggregate under the
+    # room lights, run_20261201_211613) are closed first, up to
+    # CROSS_ROAD_CLOSE_PX, or they split its width (BUILD_STATUS row 42).
     lo, hi = max(0, row - cfg.CROSS_ROAD_CHECK_PX), row + cfg.CROSS_ROAD_CHECK_PX + 1
-    strip = cv2.bitwise_or(road_mask[lo:hi], yellow_mask[lo:hi])
+    k = cfg.CROSS_ROAD_CLOSE_PX
+    pad_lo = max(0, lo - k)
+    road = cv2.morphologyEx(road_mask[pad_lo:hi + k], cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    strip = cv2.bitwise_or(road[lo - pad_lo:hi - pad_lo], yellow_mask[lo:hi])
     span = road_span(strip, cfg.MIN_LINE_PX, cfg)
     if span is None:
         return False

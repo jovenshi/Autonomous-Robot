@@ -472,6 +472,25 @@ def test_mat_seam_on_a_straight_is_no_junction(name, h_max):
     assert ev.flare_dist_m is None and ev.crossing_dist_m is None
 
 
+CROSSING_DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "crossing")
+
+
+@pytest.mark.parametrize("name", sorted(os.listdir(CROSSING_DATA)))
+def test_crossing_line_found_on_a_speckled_road(name):
+    # BUILD_STATUS row 42: run_20261201_211550 / 211613, real junctions under
+    # the room lights, the road mask speckled by the asphalt's bright
+    # aggregate (holes 7-10 px). The cross road's width was split by the
+    # holes and no frame gave a crossing cue; closed up to
+    # CROSS_ROAD_CLOSE_PX it is found, within the front camera's range.
+    import cv2
+    frame = Frame(cv2.imread(os.path.join(CROSSING_DATA, name)), 0.0, 1, "front")
+    ev = process_location(make_front_masks(frame, config), config, 0.0, 1)
+    assert ev.crossing_dist_m is not None and 0.66 <= ev.crossing_dist_m <= 1.29
+    assert ev.flare_dist_m is None or ev.flare_dist_m < ev.crossing_dist_m
+    unclosed = cfg_with(CROSS_ROAD_CLOSE_PX=1)
+    assert process_location(make_front_masks(frame, unclosed), unclosed, 0.0, 1).crossing_dist_m is None
+
+
 def test_washed_out_road_keeps_the_lane_with_the_adaptive_cut():
     # run_20261116_145642: washed-out road, raw Otsu cut 176 on this frame.
     # The fixed cut of 146 (before plan step P2) lost the lane here.

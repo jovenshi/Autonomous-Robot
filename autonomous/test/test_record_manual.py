@@ -108,6 +108,22 @@ def test_manual_control_stale_reading_stops_at_once():
     assert hand.drive.speed == 0.0               # no ramp down: stopped
 
 
+def test_stop_locks_out_hand_driving_until_both_triggers_are_released():
+    # Decision 012: a STOP always wins, and hand driving stays locked out
+    # until R2 and L2 both read released.
+    hand = ManualControl(config)
+    hand.take(held(r2=1.0, l2=0.5, t=1.0))
+    assert hand.step(State.IDLE, None, 1.0) is not None
+    hand.stop()
+    assert hand.step(State.IDLE, None, 1.0 + DT) is None and hand.drive.speed == 0.0
+    hand.take(held(l2=0.5, t=1.0 + 2 * DT))        # R2 let go, L2 still held
+    assert hand.step(State.IDLE, None, 1.0 + 2 * DT) is None
+    hand.take(held(t=1.0 + 3 * DT))                # both released
+    assert hand.step(State.IDLE, None, 1.0 + 3 * DT) is None and not hand.locked
+    hand.take(held(r2=1.0, t=1.0 + 4 * DT))
+    assert hand.step(State.IDLE, None, 1.0 + 4 * DT) is not None
+
+
 def test_manual_control_released_controls_leave_the_robot_command():
     hand = ManualControl(config)
     hand.take(held(t=1.0))
@@ -127,24 +143,23 @@ def test_dpad_up_sends_record_once_until_the_hat_is_centred(pad):
     gamepad, ps5 = pad
     ps5.control_request["reqArrowUp"] = False
     ps5.held = {"reqArrowUp"}
-    assert gamepad.poll([], State.IDLE) == [UiCommand.RECORD]
-    assert gamepad.poll([], State.LANE_FOLLOW) == []                 # still held
+    assert gamepad.poll([]) == [UiCommand.RECORD]
+    assert gamepad.poll([]) == []                 # still held
     ps5.held = set()
-    gamepad.poll([event(pygame.JOYHATMOTION, joy=0, instance_id=0, hat=0, value=(0, 0))],
-                 State.LANE_FOLLOW)
+    gamepad.poll([event(pygame.JOYHATMOTION, joy=0, instance_id=0, hat=0, value=(0, 0))])
     ps5.held = {"reqArrowUp"}
-    assert gamepad.poll([], State.LANE_FOLLOW) == [UiCommand.RECORD]
+    assert gamepad.poll([]) == [UiCommand.RECORD]
 
 
 def test_gamepad_reads_triggers_and_stick(pad):
     gamepad, ps5 = pad
     ps5.control_request.update(reqR2Value=0.75, reqL2Value=0.0, reqLeftJoyMade=True,
                                reqLeftJoyXValue=-127)
-    gamepad.poll([], State.IDLE)
+    gamepad.poll([])
     inp = gamepad.manual_input
     assert (inp.r2, inp.l2, inp.stick_x) == (0.75, 0.0, -1.0)
     gamepad._detach("test")
-    gamepad.poll([], State.IDLE)
+    gamepad.poll([])
     assert gamepad.manual_input is None          # no controller: nothing sent, main stops
 
 
@@ -315,6 +330,17 @@ def test_idle_is_driven_by_hand_and_drift_is_paused(recorder):
     assert system.saber.sent[-1] == MotorCmd(0.0, 0.0) and drift.is_set()
 
 
+def test_stop_in_idle_stops_hand_driving(recorder):
+    # A STOP in IDLE changes no state but still zeroes the motors (decision 012).
+    system = recording_system(recorder)
+    system.manual.take(held(r2=1.0, t=1.0))
+    step(system, 1.0)
+    assert system.saber.sent[-1].left > 0
+    system.manual.take(held(r2=1.0, t=1.0 + DT))
+    step(system, 1.0 + DT, UiCommand.STOP)
+    assert system.saber.sent[-1] == MotorCmd(0.0, 0.0) and system.manual.locked
+
+
 def test_hand_input_is_ignored_while_driving_itself(recorder):
     system = recording_system(recorder)
     step(system, 1.0, UiCommand.START)
@@ -335,8 +361,11 @@ def test_ui_packet_carries_recording_and_manual(recorder):
     assert packet.manual is False
     step(system, 1.0 + DT, UiCommand.STOP)
     system.ui_packet_q.get_nowait()
-    system.manual.take(held(r2=1.0, t=1.0 + 2 * DT))
+    system.manual.take(held(t=1.0 + 2 * DT))        # triggers released after the STOP (decision 012)
     step(system, 1.0 + 2 * DT)
+    system.ui_packet_q.get_nowait()
+    system.manual.take(held(r2=1.0, t=1.0 + 3 * DT))
+    step(system, 1.0 + 3 * DT)
     packet = system.ui_packet_q.get_nowait()
     assert packet.recording is None and packet.manual is True
 

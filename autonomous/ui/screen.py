@@ -31,7 +31,7 @@ import numpy as np
 
 from robot_types import State, UiCommand
 from ui.announcer import Announcer
-from ui.gamepad import Gamepad, start_or_stop
+from ui.gamepad import Gamepad
 from ui.overlay import (AMBER, BG, GREEN, LINE, MUTED, PANEL, RED, TEXT, draw_annotations,
                         draw_front_overlay, draw_no_data, draw_sign_overlay,
                         draw_sign_panel, mark_stale)
@@ -221,8 +221,9 @@ class Screen:
 
     def _key_command(self, key, pygame):
         if key == pygame.K_SPACE:
-            state = self.packet.state if self.packet is not None else State.IDLE
-            return start_or_stop(state)
+            return UiCommand.START             # as PS5 Cross; obeyed in IDLE and SAFE_STOP
+        if key == pygame.K_s:
+            return UiCommand.STOP              # as PS5 R1 and s + Enter in the terminal
         if key == pygame.K_v:
             return UiCommand.NEXT_VIEW
         if key == pygame.K_r:
@@ -341,8 +342,7 @@ def _drain(packet_q, screen, until):
 def _read_input(events, screen, gamepad, cmd_q):
     # Taps and keys, then PS5 buttons, all from this cycle's events; then the
     # PS5 triggers and stick (main drives by hand with them only when stopped).
-    state = screen.packet.state if screen.packet is not None else State.IDLE
-    for command in [screen.handle_input(events)] + gamepad.poll(events, state):
+    for command in [screen.handle_input(events)] + gamepad.poll(events):
         _route(command, screen, cmd_q)
     if gamepad.manual_input is not None:
         try:

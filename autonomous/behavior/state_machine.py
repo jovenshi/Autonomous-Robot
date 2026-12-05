@@ -59,6 +59,7 @@ class Behaviour:
         self._moving_s = 0.0               # time in this state not spent paused
         self._reacquire_run = 0            # loops in a row with lane conf >= REACQUIRE_CONF
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
+        self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
         self._enter(State.IDLE, 0.0)
 
     def step(self, front, side, lane, road_yaw, sign, imu, commands, motor_error, now,
@@ -71,7 +72,8 @@ class Behaviour:
             return self.state
         if lane is not None and lane.lateral_err_m is not None:
             self._lane_seen_t = now
-        if self._recovering(imu, road_yaw, now):
+        self.recovering = self._recovering(imu, road_yaw, now)
+        if self.recovering:
             # Pivoting back to the road (control/command.py): the line is
             # expected to be out of view, for up to RECOVER_TIMEOUT_S.
             if self._recover_t is None:
@@ -241,6 +243,8 @@ class Behaviour:
         self.state = state
         self.state_t = now
         self.stop_reason = reason if state == State.SAFE_STOP else None
+        if state not in LANE_STATES:
+            self.recovering = False        # the pivot back is for lane states only
         self._moving_s, self._reacquire_run = 0.0, 0
         if state == State.IDLE:
             self._start_requested = False

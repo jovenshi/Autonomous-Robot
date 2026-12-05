@@ -11,7 +11,7 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one

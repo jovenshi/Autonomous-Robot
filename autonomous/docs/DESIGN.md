@@ -443,14 +443,18 @@ only grass beyond the road edge.
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 
 Modes change only in IDLE. Signs are read through a whole intersection-quiz
-run, in QUIZ_SIGNS, and from APPROACH to the end of the junction in DRIVE.
+run and in QUIZ_SIGNS. In DRIVE they are read from `SIGN_READ_START_M` (or
+from the pass's start, if later) until DECIDE, in LANE_FOLLOW and APPROACH;
+the newest voted sign of the pass (not NONE) is held for DECIDE, as the voter
+drops it once the sign leaves the view, and cleared when the pass ends or a
+new run starts (decision 024).
 
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
 | LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs; quiz: from ENTERING → CROSS). `road_yaw` anchored |
 | APPROACH | lane controller | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
-| DECIDE | — | — | Same step: `choose_action(vote, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT; SAFE_STOP "turn not built" until turn step 2), CROSS (STRAIGHT, or UNKNOWN's fallback) |
+| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT; SAFE_STOP "turn not built" until turn step 2), CROSS (STRAIGHT, or UNKNOWN's fallback) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
 | TURN **(planned)** | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Turn service |
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
@@ -749,6 +753,7 @@ or the course; start values are marked; `None` means not measured.
 | `FLARE_TO_CENTRE_M` | 0.18 m (MEASURED on junction_1-3) | `camera_fix` |
 | `READ_SIGN_LATEST_M`, `ZONE_BOUNDS_M`, `ZONE_REF_X_M` | −0.93; (−0.93, −0.65, −0.55, −0.10, 0.05, 0.35); 0 (MEASURED with a tape) | zones |
 | `SIGN_CUT_EDGE_PX`, `SIGN_CUT_READINGS` | 8, 2 | READ_SIGN from the sign leaving view |
+| `SIGN_READ_START_M` | −1.3 (start value; a LEFT sign read 150 / 150 there on the robot, decision 024) | DRIVE sign reading window |
 | `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30 | `LocationTracker` |
 | `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
 | `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference |

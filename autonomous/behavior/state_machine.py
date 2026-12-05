@@ -63,6 +63,8 @@ class Behaviour:
         self._moving_s = 0.0               # time in this state not spent paused
         self._reacquire_run = 0            # loops in a row with lane conf >= REACQUIRE_CONF
         self._stop_done = False            # this junction's PAUSE served (STOP_HOLD done)
+        self._pass_sign = None             # DRIVE: the sign voted this pass, held through DECIDE
+        self._pass_decided = False         # DRIVE: DECIDE has run this pass (sign reading ends)
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
         self._enter(State.IDLE, 0.0)
@@ -70,11 +72,13 @@ class Behaviour:
     def step(self, front, side, lane, road_yaw, sign, imu, commands, motor_error, now,
              location=None):
         # commands: list of UiCommand; motor_error: SabertoothDriver.serial_error;
-        # location: LocationObs (used in QUIZ_INTERSECTION only), or None.
+        # sign: the SignVote (or None); location: LocationObs (DRIVE and the
+        # intersection quiz), or None.
         self.location = location if self.mode != RunMode.QUIZ_SIGNS else None
         self._update_pause(now)
         if self._apply_commands(commands, now):
             return self.state
+        self._latch_sign(sign)
         if lane is not None and lane.lateral_err_m is not None:
             self._lane_seen_t = now
         self.recovering = self._recovering(imu, road_yaw, now)
@@ -98,7 +102,8 @@ class Behaviour:
         if next_state != self.state:
             self._enter(next_state, now)
         if self.state == State.DECIDE:
-            self._decide(sign, now)        # in the same step: no stopped loop (decision 020)
+            self._decide(now)              # in the same step: no stopped loop (decision 020)
+        self._set_sign_flag()              # DRIVE's reading window moves with s
         return self.state
 
     def _apply_commands(self, commands, now):
@@ -220,12 +225,33 @@ class Behaviour:
             return State.DECIDE if self.location.pause_point_ready else State.APPROACH
         return target
 
-    def _decide(self, sign, now):
-        # DECIDE: the voted sign (a SignVote, or None) -> the action, entered
+    def _latch_sign(self, vote):
+        # DRIVE (decision 024): the newest voted sign of this pass is held
+        # until DECIDE, though the voter drops it SIGN_CLEAR_FRAMES after the
+        # sign leaves the view. A NONE vote never replaces a sign. Cleared
+        # when the pass ends (or is lost) and on a new run.
+        if self.location is None or self.location.dist_to_centre_m is None:
+            self._pass_sign, self._pass_decided = None, False
+        elif vote is not None and vote.sign != SignType.NONE and not self._pass_decided:
+            self._pass_sign = vote
+
+    def _reading_signs(self):
+        # DRIVE: signs are read from SIGN_READ_START_M (or from the pass's
+        # start, if it starts later) until DECIDE, in LANE_FOLLOW and APPROACH.
+        loc = self.location
+        if (self.state not in (State.LANE_FOLLOW, State.APPROACH) or self._pass_decided
+                or loc is None or loc.dist_to_centre_m is None):
+            return False
+        return -loc.dist_to_centre_m >= self.cfg.SIGN_READ_START_M
+
+    def _decide(self, now):
+        # DECIDE: this pass's latched sign (or none) -> the action, entered
         # at once. PAUSE -> STOP_HOLD; STRAIGHT (and the UNKNOWN fallback,
         # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> SAFE_STOP
         # until the turn is built (turn step 2).
-        action = choose_action(sign.sign if sign is not None else None, self._stop_done, self.cfg)
+        self._pass_decided = True
+        vote = self._pass_sign
+        action = choose_action(vote.sign if vote is not None else None, self._stop_done, self.cfg)
         print(f"DECIDE: {action.name}")
         if action == Action.PAUSE:
             self._enter(State.STOP_HOLD, now)
@@ -286,6 +312,8 @@ class Behaviour:
             self._start_requested = False
         if state in (State.IDLE, State.APPROACH):
             self._stop_done = False        # a new run or a new junction
+        if state == State.IDLE:
+            self._pass_sign, self._pass_decided = None, False
         if state not in _MOVING_STATES:
             self._pause_until, self.paused = None, False
         if state in (State.LANE_FOLLOW, State.REACQUIRE):
@@ -308,13 +336,15 @@ class Behaviour:
     def _set_sign_flag(self):
         # Signs are read all the time in QUIZ_SIGNS, and through a whole
         # intersection quiz run (READ_SIGN starts when the sign leaves the
-        # view, so it must be watched from the start); otherwise from
-        # APPROACH until the junction is left (LANE_FOLLOW, IDLE or SAFE_STOP).
-        quiz_run = self.mode == RunMode.QUIZ_INTERSECTION and self.state in _MOVING_STATES
-        if self.mode == RunMode.QUIZ_SIGNS or quiz_run or self.state == State.APPROACH:
-            self._set_flag(self.signs_enabled, True)
-        elif self.state in (State.LANE_FOLLOW, State.IDLE, State.SAFE_STOP):
-            self._set_flag(self.signs_enabled, False)
+        # view, so it must be watched from the start); in DRIVE over the
+        # reading window of each pass (_reading_signs, decision 024).
+        if self.mode == RunMode.QUIZ_SIGNS:
+            on = True
+        elif self.mode == RunMode.QUIZ_INTERSECTION:
+            on = self.state in _MOVING_STATES
+        else:
+            on = self._reading_signs()
+        self._set_flag(self.signs_enabled, on)
 
     @staticmethod
     def _set_flag(flag, on):

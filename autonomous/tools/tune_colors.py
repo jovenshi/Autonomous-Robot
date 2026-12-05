@@ -5,6 +5,7 @@ Stop main.py first (it owns the camera), then from the autonomous/ folder:
 
     python -m tools.tune_colors                                  # live camera
     python -m tools.tune_colors recordings/front_20261011_140000 # a recording
+    python -m tools.tune_colors --survey recordings/run_A recordings/run_B
 
 or tap TUNE COLOURS in tools/menu.py. Put the robot on the course where it
 sees the yellow line and the road, as it does when driving.
@@ -16,8 +17,17 @@ Screens, one colour at a time:
     REVIEW         old -> new values and the lane found with them;
                    APPLY writes config.py (config.py.bak keeps the old one)
 
-Each tap sets the step's values so that every tap passes (NOT ROAD taps
-fail), with a margin: tap the palest and the darkest parts too. Rings on the
+Each tap sets the step's values so that every tap passes, with a margin:
+tap the palest and the darkest parts too. NOT ROAD taps only check: they
+should fail. When the road and NOT ROAD taps are too close in brightness for
+any dark cut to part them, the screen and terminal say so: tap more of both.
+
+The road's dark cut is not tuned from taps: it is worked out every frame
+(Otsu), between ROAD_V_T_MIN and ROAD_V_T_MAX. Those limits must hold across
+every light the course sees, so they come from a survey of recordings, not
+one frame. --survey prints, per recording, the range of the raw Otsu cut,
+how often the limits in config.py clip it, and the lane found with them.
+Edit config.py by hand from it; the survey writes nothing. Rings on the
 picture show each tap: green passes as intended, red doesn't. Fine-tune
 along the bottom: tap a value, then -/+. The tint shows where the test
 passes, worked out by the real perception/color.py code; MASK shows the bare
@@ -48,10 +58,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 from perception.color import (front_lane_roi, make_front_masks, mask_red,  # noqa: E402
                               mask_road, mask_yellow, road_v_cut)
-from perception.front_lane import process_front_lane  # noqa: E402
+from perception.front_lane import LaneTracker, process_front_lane  # noqa: E402
 from robot_types import LatestValue  # noqa: E402
 from tools import config_writer  # noqa: E402
-from tools.recording import load_frame, read_index  # noqa: E402
+from tools.recording import iter_frames, load_frame, read_index  # noqa: E402
 from tools.guide_draw import (PRIMARY, Button, Zone, draw_adjuster, draw_banner,  # noqa: E402
                               draw_column, draw_level_line, draw_paragraph, hit, say)
 from ui.overlay import BG, GREEN, LINE, MUTED, PANEL, RED, TEXT, draw_front_overlay  # noqa: E402
@@ -65,7 +75,8 @@ H_MARGIN = 3                             # hue added either side of the tapped h
 SV_MARGIN = 25                           # saturation margin past the taps
 YELLOW_V_FRAC = 0.5                      # yellow's brightness floor: this x the darkest tap
                                          # (kept loose, as perception/color.py says, for shade)
-ROAD_V_MARGIN = 10                       # brightness margin for the road's dark cut
+ROAD_V_MARGIN = 10                       # road and NOT ROAD taps closer than 2 x this in V
+                                         # are reported as overlapping
 ADJ_STEPS = (("-10", -10), ("-1", -1), ("+1", 1), ("+10", 10))
 
 
@@ -100,11 +111,10 @@ STEPS = (
     Step("road", "Road", "Tap the road in several places",
          "Tap the road in 3-5 places, including any shadow or shine on it. Then tap NOT ROAD "
          "and tap the mat beside the road. Blue should cover the road up to its edges, not "
-         "the mat. The dark cut is chosen each frame from the light, between the two limits.",
+         "the mat. The dark cut is chosen each frame from the light, between ROAD_V_T_MIN "
+         "and ROAD_V_T_MAX (set from --survey, not here).",
          (255, 120, 0),
-         (Param("ROAD_S_MAX", "colour max", "More colourful than this is not road"),
-          Param("ROAD_V_T_MIN", "dark cut min", "The dark cut never goes below this"),
-          Param("ROAD_V_T_MAX", "dark cut max", "The dark cut never goes above this"))),
+         (Param("ROAD_S_MAX", "colour max", "More colourful than this is not road"),)),
     Step("red", "PAUSE red", "Hold up the PAUSE sign and tap its red",
          "Hold the PAUSE sign where the robot would see it and tap its red in 2-3 places. "
          "Cyan should fill the red octagon. No sign to hand? NEXT keeps the red values.",
@@ -114,7 +124,7 @@ STEPS = (
           Param("RED_S_MIN", "colour min", "Paler than this is not red (saturation)"))),
 )
 PARAMS = {p.name: p for step in STEPS for p in step.params}
-PAIRS = (("YELLOW_H_MIN", "YELLOW_H_MAX"), ("ROAD_V_T_MIN", "ROAD_V_T_MAX"))
+PAIRS = (("YELLOW_H_MIN", "YELLOW_H_MAX"),)
 NOT_ROAD_BANNER = "NOT ROAD: tap the mat beside the road"
 
 
@@ -136,26 +146,18 @@ def config_with(overrides, base=None):
     return types.SimpleNamespace(**values)
 
 
-def fit_values(step_key, taps, misses):
-    # The values that make every tap pass (and every NOT ROAD tap fail), with
-    # margins. taps, misses: (N, 3) HSV arrays. Returns only the values the
-    # taps say something about.
-    taps, misses = np.asarray(taps, int).reshape(-1, 3), np.asarray(misses, int).reshape(-1, 3)
+def fit_values(step_key, taps):
+    # The values that make every tap pass, with margins. taps: (N, 3) HSV
+    # array (NOT ROAD taps set nothing: see road_overlap). Returns only the
+    # values the taps say something about.
+    taps = np.asarray(taps, int).reshape(-1, 3)
     out = {}
     if step_key == "yellow" and len(taps):
         h, s, v = taps.T
         out = {"YELLOW_H_MIN": h.min() - H_MARGIN, "YELLOW_H_MAX": h.max() + H_MARGIN,
                "YELLOW_S_MIN": s.min() - SV_MARGIN, "YELLOW_V_MIN": v.min() * YELLOW_V_FRAC}
-    elif step_key == "road":
-        if len(taps):
-            out["ROAD_S_MAX"] = taps[:, 1].max() + SV_MARGIN
-            out["ROAD_V_T_MIN"] = taps[:, 2].max() + ROAD_V_MARGIN
-        if len(misses):
-            out["ROAD_V_T_MAX"] = misses[:, 2].min() - ROAD_V_MARGIN
-        if len(taps) and len(misses) and out["ROAD_V_T_MIN"] > out["ROAD_V_T_MAX"]:
-            # Road and mat overlap in brightness: cut halfway between them.
-            mid = (taps[:, 2].max() + misses[:, 2].min()) // 2
-            out["ROAD_V_T_MIN"] = out["ROAD_V_T_MAX"] = mid
+    elif step_key == "road" and len(taps):
+        out["ROAD_S_MAX"] = taps[:, 1].max() + SV_MARGIN
     elif step_key == "red" and len(taps):
         h = taps[:, 0]
         low, high = h[h < 90], h[h >= 90]          # red wraps around 0 / 179
@@ -165,6 +167,17 @@ def fit_values(step_key, taps, misses):
             out["RED_H_HIGH_MIN"] = high.min() - H_MARGIN
         out["RED_S_MIN"] = taps[:, 1].min() - SV_MARGIN
     return {name: int(value) for name, value in out.items()}
+
+
+def road_overlap(taps, misses):
+    # (brightest road tap V, darkest NOT ROAD tap V) when they are less than
+    # 2 x ROAD_V_MARGIN apart, so no dark cut parts them with a margin;
+    # else None. taps, misses: (N, 3) HSV arrays.
+    taps, misses = np.asarray(taps, int).reshape(-1, 3), np.asarray(misses, int).reshape(-1, 3)
+    if not len(taps) or not len(misses):
+        return None
+    road_v, mat_v = int(taps[:, 2].max()), int(misses[:, 2].min())
+    return (road_v, mat_v) if road_v + ROAD_V_MARGIN > mat_v - ROAD_V_MARGIN else None
 
 
 def tidy(values, moved=None):
@@ -214,6 +227,47 @@ def print_values(values, heading):
     print(f"\n# {heading}")
     for name in PARAMS:
         print(f"{name} = {values[name]}")
+
+
+# ---------------------------------------------------------------- road cut survey
+
+def survey_road_cut(rec_dirs, cfg):
+    # Per front recording: {name, otsu (raw cut per frame), below / above
+    # (fraction of frames ROAD_V_T_MIN / ROAD_V_T_MAX clip), lane_found
+    # (fraction with a lane at cfg's limits, tracked as the robot does)}.
+    raw = config_with({"ROAD_V_T_MIN": 0, "ROAD_V_T_MAX": 255}, cfg)
+    out = []
+    for rec in rec_dirs:
+        otsu, found, tracker = [], [], LaneTracker()
+        for frame in iter_frames(rec, skip_missing=True):
+            masks = make_front_masks(frame, cfg)
+            h, w = masks.hsv.shape[:2]
+            otsu.append(road_v_cut(masks.hsv, front_lane_roi(cfg, w, h), raw))
+            found.append(process_front_lane(masks, cfg, frame.t, frame.seq, tracker).lateral_m
+                         is not None)
+        if not otsu:
+            raise SystemExit(f"[{TAG}] No frames in {rec}")
+        otsu = np.array(otsu)
+        out.append({"name": os.path.basename(os.path.normpath(rec)), "otsu": otsu,
+                    "below": float(np.mean(otsu < cfg.ROAD_V_T_MIN)),
+                    "above": float(np.mean(otsu > cfg.ROAD_V_T_MAX)),
+                    "lane_found": float(np.mean(found))})
+    return out
+
+
+def print_survey(rows, cfg):
+    print(f"Raw Otsu road cut per frame; limits in config.py: ROAD_V_T_MIN {cfg.ROAD_V_T_MIN}, "
+          f"ROAD_V_T_MAX {cfg.ROAD_V_T_MAX}")
+    print(f"{'recording':<34}{'frames':>7}  {'min':>4} {'p5':>4} {'p50':>4} {'p95':>4} {'max':>4}"
+          f"  {'clip low':>8} {'clip high':>9} {'lane found':>10}")
+    for r in rows:
+        o = r["otsu"]
+        p5, p50, p95 = (int(np.percentile(o, q)) for q in (5, 50, 95))
+        print(f"{r['name']:<34}{len(o):>7}  {o.min():>4} {p5:>4} {p50:>4} {p95:>4} {o.max():>4}"
+              f"  {r['below']:>8.0%} {r['above']:>9.0%} {r['lane_found']:>10.0%}")
+    every = np.concatenate([r["otsu"] for r in rows])
+    print(f"All frames: raw Otsu {every.min()}-{every.max()}. Set the limits in config.py by hand "
+          "(see the note there on the side camera's limit).")
 
 
 # ---------------------------------------------------------------- frame sources
@@ -401,6 +455,11 @@ class TuneApp:
             level = "ok" if good == len(taps) else "warn"
             ty = draw_level_line(img, level, f"{good} of {len(taps)} taps right", (tx, ty),
                                  tw, 14) + 4
+            overlap = road_overlap([t.hsv for t in taps if not t.miss],
+                                   [t.hsv for t in taps if t.miss]) if step.key == "road" else None
+            if overlap is not None:
+                ty = draw_level_line(img, "warn", f"Road V {overlap[0]}, mat V {overlap[1]}: "
+                                     "too close, tap more", (tx, ty), tw, 14) + 4
         else:
             ty = draw_paragraph(img, "No taps yet", (tx, ty), tw, 14, MUTED) + 4
         ty = draw_paragraph(img, f"Tinted: {np.count_nonzero(mask) / mask.size:.1%} of view",
@@ -610,9 +669,15 @@ class TuneApp:
         taps = self.taps[step.key]
         for param in step.params:
             self.values[param.name] = self.start_values[param.name]
-        self.values.update(fit_values(step.key, [t.hsv for t in taps if not t.miss],
-                                      [t.hsv for t in taps if t.miss]))
+        hits, misses = [t.hsv for t in taps if not t.miss], [t.hsv for t in taps if t.miss]
+        self.values.update(fit_values(step.key, hits))
         tidy(self.values)
+        overlap = road_overlap(hits, misses) if step.key == "road" else None
+        if overlap is not None:
+            say(TAG, f"Road taps reach V {overlap[0]} and NOT ROAD taps go down to V "
+                     f"{overlap[1]}: too close for a dark cut to part them. Tap more of both "
+                     "(the darkest mat, the brightest road). The dark cut limits are not set "
+                     "from taps.")
 
     def adjust(self, delta):
         param = self.step.params[self.chip[self.step.key]]
@@ -689,7 +754,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Tune the colour tests on the robot's display.")
     p.add_argument("recording", nargs="?", help="a folder made by tools/record.py "
                                                 "(default: the live front camera)")
+    p.add_argument("--survey", nargs="+", metavar="RECORDING",
+                   help="no display: print the raw Otsu road cut over these recordings")
     args = p.parse_args(argv)
+    if args.survey:
+        print_survey(survey_road_cut(args.survey, config), config)
+        return
     if args.recording:
         frames = RecordingFrames(args.recording)
     else:

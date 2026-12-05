@@ -8,7 +8,8 @@
 - The lighting is room lights plus daylight from windows, which can change
   during a run.
 - Plan step P2 (adaptive road threshold, 014) is tested on recordings made in
-  daylight as well as in room light.
+  daylight as well as in room light. Changed by 023: P2 merges on the
+  room-light evidence and the daylight check is a follow-up, P2c.
 - A new plan item, P2b, compares `EXPOSURE_MODE` 'locked' and 'managed' under
   changing daylight, and the better one goes in `config.py`.
 

@@ -775,7 +775,7 @@ or the course; start values are marked; `None` means not measured.
 | Variable | Value | Used by |
 | --- | --- | --- |
 | `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "STRAIGHT", 3.0 s | modes, DECIDE, STOP_HOLD |
-| `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.2, 0.3, 0.3, 0.3 (cruise below approach: no reason recorded, BUILD_STATUS row 40) | `target_speed` |
+| `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3, 0.3 (cruise matches approach) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
 | `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |

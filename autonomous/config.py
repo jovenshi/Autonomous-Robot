@@ -302,7 +302,7 @@ VISION_STOP_TIMEOUT_S = 1.0     # s; shutdown waits this long for the worker bef
 
 # ---------------------------------------------------------------- speeds and lane control
 
-CRUISE_SPEED = 0.2              # 0-1
+CRUISE_SPEED = 0.3              # 0-1; matches APPROACH_SPEED
 APPROACH_SPEED = 0.3
 CROSS_SPEED = 0.3
 REACQUIRE_SPEED = 0.3

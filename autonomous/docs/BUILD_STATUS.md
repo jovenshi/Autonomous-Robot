@@ -18,9 +18,9 @@ lists only where the two differ; anything not listed matches.
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 4 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1).
-  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 9 naming, 4 dead code.
+  **Open now:** 4 bugs, 3 not built, 6 rule breaches, 8 naming, 4 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
-  on purpose (rows 35, 36).
+  on purpose (rows 35, 36). Closed with the cruise speed change: row 40.
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** side fixes are on with old-mount values (row 1); the road
   brightness cut no longer adapts (row 2); DECIDE / STOP_HOLD / TURN raise, and
@@ -78,5 +78,5 @@ nothing reaches it, or it only served a dropped design item.
 | 37 | `config.py:255` | `JUNCTION_CORNER_M` | Read only by tests and comments since the zones were taped | dead code | Keep as a documented course measurement or remove; tests use it |
 | 38 | `config.py:333, 343` | TURN (not built) | `TURN_SPEED`, `TURN_TIMEOUT_S` are unused until TURN exists | dead code (pending) | Used by turn plan steps 2-3 |
 | 39 | `control/command.py:14` | DECIDE runs for one step | DECIDE is in `_STOPPED_STATES`, so it sends speed 0 for one loop between APPROACH and TURN / CROSS | dead code (pending) | Settle with turn plan step 1 |
-| 40 | `config.py:309-310` | Every value's reason recorded in `config.py` | `CRUISE_SPEED` = 0.2 is below `APPROACH_SPEED` = 0.3 (and `CROSS_SPEED`, `REACQUIRE_SPEED` = 0.3), so the robot speeds up approaching a junction. Set from 0.6 to 0.2 in 4ba6dde (2026-10-26, "Latest work from the pi") with no reason; the approach speed has been 0.3 from the start | naming | Ask: if intended, say why in `config.py` and DESIGN.md; if not, set the speeds |
+| 40 | `config.py:309-310` | Every value's reason recorded in `config.py` | `CRUISE_SPEED` = 0.2 is below `APPROACH_SPEED` = 0.3 (and `CROSS_SPEED`, `REACQUIRE_SPEED` = 0.3), so the robot speeds up approaching a junction. Set from 0.6 to 0.2 in 4ba6dde (2026-10-26, "Latest work from the pi") with no reason; the approach speed has been 0.3 from the start | naming, **fixed** | `CRUISE_SPEED` set to 0.3, matching `APPROACH_SPEED`; the reason is in `config.py` and DESIGN.md |
 | 41 | `tools/weave_report.py:25`, `tools/lane_sim.py:142` | No duplicate helpers | Two more loop-log readers beside `loop_log.read_loop_log`: `weave_report.read_log` (also returns the gains line) and an inline reader in `lane_sim`. Found in P1, left out to keep that PR to the approved list | rule breach | Read the rows with `loop_log.read_loop_log`; `weave_report` keeps reading its gains line |

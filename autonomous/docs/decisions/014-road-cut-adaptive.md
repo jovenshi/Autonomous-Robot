@@ -10,7 +10,7 @@
   real gap between them.
 - It is a plan step of its own. The new values are tested on the test-room
   recordings (run_20261116_145642, run_20261116_145722, run_20261116_154123)
-  and the 4 `test/data/seam/` frames before the fixed cut of 146 is removed.
+  and the 8 `test/data/seam/` frames (4 from November, 4 from `straight_4`) before the fixed cut of 146 is removed.
 - Until then the fixed cut stays and is logged in BUILD_STATUS as a
   nonconformity.
 

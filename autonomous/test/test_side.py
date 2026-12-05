@@ -52,24 +52,14 @@ def test_box_is_classed_by_its_road_fraction(frac, surface):
     assert got == surface and measured == pytest.approx(frac, abs=0.03)
 
 
-# Expected to fail until the side camera rework: these frames are from the old
-# side mount, and with the fixed road cut ROAD_V_T_MIN = ROAD_V_T_MAX = 146
-# (2026-11-16 test-day colours) the side camera reads their grass as road.
-# Plan step P2 (adaptive road cut, decision 014) and Phase 3 (new-mount side
-# frames) replace them. strict: a pass is reported, so the mark gets removed.
-OLD_MOUNT_FIXED_CUT = pytest.mark.xfail(
-    strict=True, reason="old side mount + fixed road cut 146; fixed by P2 / Phase 3 (side camera rework)")
-
-
+# Frames from the old side mount; plan step P4 replaces them with frames
+# from the new mount.
 @pytest.mark.parametrize("name,surface,frac", [
-    pytest.param("truth_2_000423.jpg", Surface.GRASS, 0.00,       # tape -0.50: grass across the band
-                 marks=OLD_MOUNT_FIXED_CUT),
-    pytest.param("truth_2_000523.jpg", None, 0.21,                # -0.30: the corner's grass leaving
-                 marks=OLD_MOUNT_FIXED_CUT),
+    ("truth_2_000423.jpg", Surface.GRASS, 0.00),     # tape -0.50: grass across the band
+    ("truth_2_000523.jpg", None, 0.21),              # -0.30: the corner's grass leaving
     ("truth_2_000629.jpg", Surface.ROAD, 0.91),      # -0.10: the cross road
     ("truth_2_000670.jpg", Surface.ROAD, 0.89),      # 0.00
-    pytest.param("truth_2_000808.jpg", Surface.GRASS, 0.00,       # +0.25: past the cross road
-                 marks=OLD_MOUNT_FIXED_CUT),
+    ("truth_2_000808.jpg", Surface.GRASS, 0.00),     # +0.25: past the cross road
 ])
 def test_real_side_frames(name, surface, frac):
     frame = Frame(cv2.imread(os.path.join(SIDE_DATA, name)), 1.0, 7, "side")

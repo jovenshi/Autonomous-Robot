@@ -139,8 +139,22 @@ YELLOW_H_MAX = 31
 YELLOW_S_MIN = 110
 YELLOW_V_MIN = 70
 ROAD_S_MAX = 90
-ROAD_V_T_MIN = 146
-ROAD_V_T_MAX = 146
+# The road's dark cut is Otsu on the lane region's V each frame, clamped to
+# ROAD_V_T_MIN-ROAD_V_T_MAX (perception/color.road_v_cut). Set from the Otsu
+# survey (python -m tools.tune_colors --survey) of the test-room recordings
+# run_20261116_145642 / 145722 / 154123: raw Otsu 64-192 (washed out:
+# 132-192; test lighting: 64-76). The top is held at 170 by the side
+# camera's test frames, which are synthetic (grass V 175): above it, a side
+# view with no road in it reads its grass as road. 170 costs the washed-out
+# run 2 points of lane found (96% against 98%). Room light on 2026-12-01
+# (run_20261201_210216 / 210251, new side mount): raw Otsu 125-171, the top
+# clips 2% of frames, lane found 100%, lane and junction cues as with 146;
+# python -m tools.compare_cuts on all four room-light runs (210216, 210251,
+# 211550, 211613): lane found, crossing and flare frames within 1 of 146.
+# Recheck on the daylight recordings (plan step P2c, decision 023): if the
+# front's Otsu goes above 170, widen the clamp or split it per camera (P4).
+ROAD_V_T_MIN = 60
+ROAD_V_T_MAX = 170
 
 ROAD_GREEN_H_MIN = 35           # front camera: hue range never taken as road (grass); MEASURED on run_20261116_145722:
 ROAD_GREEN_H_MAX = 75           # grass H 42-47, road H 95-110 (2nd percentile 59-70 far off, at dash edges)

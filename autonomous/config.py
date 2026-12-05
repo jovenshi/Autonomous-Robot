@@ -282,6 +282,7 @@ LOCATION_PASS_END_M = 1.0       # m; s at which a pass ends and the tracker wait
 LOCATION_DR_CONF_M = 0.5        # m travelled (dashes or learned speed) since the last camera fix at which LocationObs.conf reaches 0
 LOCATION_SPEED_FRAMES = 30      # frames of dash travel the learned speed (m/s per unit of speed command) is taken over
 LOCATION_SPEED_MIN_CMD = 0.05   # speed command below which a frame doesn't teach the speed (stopped, judging pause)
+LOCATION_SPEED_STALE_S = 5.0    # s; a learned speed not taught for this long is stale (LocationObs.speed_mps_per_unit None). Covers a TURN pivot (up to TURN_TIMEOUT_S, nothing taught) between the advance that teaches it and the left turn's diagonal that uses it
 LOCATION_BACK_MAX_M = 0.1       # m; a camera fix putting s further back than this in a pass is ignored (the robot only goes forward)
 START_MODE = "DRIVE"            # name of a RunMode member
 # Side camera (docs/DESIGN.md, Side camera; wide view since 2026-11-15).
@@ -351,6 +352,15 @@ TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
 TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018)
 TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE zone to the centre) at the slower measured 0.235 m/s plus a margin (decision 007)
+# Left turns in two stages (decision 025): advance to TURN_LEFT_PIVOT1_S_M, pivot to
+# road_yaw + TURN_LEFT_PIVOT1_DEG, drive TURN_LEFT_DIAGONAL_M along that heading
+# (timed from the learned speed), pivot to road_yaw + TURN_ANGLE_DEG. Right turns
+# pivot at TURN_PIVOT_S_M. Start values from the junction model in decision 025.
+TURN_LEFT_PIVOT1_S_M = -0.26    # m, estimated s: true -0.18, ASSUMING the estimate reads 8 cm short here (the TURN_PIVOT_S_M measurement); change it with that bias
+TURN_LEFT_PIVOT1_DEG = 75       # deg from road_yaw
+TURN_LEFT_DIAGONAL_M = 0.70     # m along the first pivot's heading, to the new road's centre line
+TURN_DIAGONAL_MAX_S = 5.0       # s; a diagonal timed longer than this (implausible speed) -> SAFE_STOP. Nominal 2.5 s at 0.93 m/s per unit, 3.0 s on the fallback
+TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.235 m/s at 0.3); the diagonal's speed when no fresh learned one. 2026-12-05 the mat gave 0.92-0.96
 TURN_KP = 0.02                  # steer per deg
 TURN_MIN_STEER = 0.053          # steer
 TURN_TOL_DEG = 3                # deg

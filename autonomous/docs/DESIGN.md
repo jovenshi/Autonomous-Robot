@@ -172,7 +172,7 @@ junction centre.
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
 | `RoadYaw` | `yaw_deg`, `t_anchor`, `valid` | `RoadYawTracker` → behaviour, controllers, display |
-| `LocationObs` | `zone`, `pause_point_ready`, `turn_point_ready`, `dist_to_centre_m` (= -s), `conf`, `source`, `side_edge`, `side_error_m`, `t` | `LocationTracker` → behaviour, display, log |
+| `LocationObs` | `zone`, `pause_point_ready`, `turn_point_ready`, `dist_to_centre_m` (= -s), `conf`, `source`, `side_edge`, `side_error_m`, `t`, `speed_mps_per_unit` (learned from dash travel; None if never taught or stale, `LOCATION_SPEED_STALE_S`) | `LocationTracker` → behaviour (a left turn's timed diagonal), display, log |
 | `SignVote` | `sign`, `bbox` (median of recent boxes), `since_t` | `SignVoter` → behaviour, display, announcer |
 | `DriveCmd` | `speed` (0-1), `steer` (-1 to 1) | `drive_for_state` / `ManualControl` → `mix` |
 | `MotorCmd` | `left`, `right` (-1 to 1) | `mix` → `SabertoothDriver` |
@@ -502,23 +502,37 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
 
 ### Phases (baseline)
 
+Right turns pivot in place at the centre. Left turns go in two stages so the
+front's swing clears the sign at the far-left corner (decision 025): the
+in-place pivot reaches 45 cm from the axle, and the sign stands 35 cm from the
+centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
+(left); `turn_heading_deg` is the heading the phase holds or pivots to.
+
 0. **Entry:** if `road_yaw` was never anchored this run, SAFE_STOP "no road
    direction". An old anchor is fine: `ROAD_YAW_STALE_S` (5 s) only raises the
    ROAD_YAW_STALE warning and never makes `road_yaw` invalid, so a PAUSE hold
    (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
-   `TURN_PIVOT_S_M` (−0.08 m). Driven onto the junction, s reads about 8 cm
+   `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.26 m,
+   left: true −0.18 m with the same 8 cm short estimate). Driven onto the junction, s reads about 8 cm
    short at the true centre (two left turns against a tape; 2-6 cm when pushed
    by hand, Location service, Accuracy), so the pivot starts 8 cm before s
    reaches 0 (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
    0.235 m/s plus a margin), counted from TURN entry.
-2. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
+2. **Left only, pivot 1 and the diagonal:** `turn_steer` to `road_yaw` +
+   `TURN_LEFT_PIVOT1_DEG` (75°) until `turn_done` settles; then
+   `hold_steer` on that heading at `APPROACH_SPEED` for
+   `TURN_LEFT_DIAGONAL_M` (0.70 m), timed from the learned speed
+   (`LocationObs.speed_mps_per_unit`; the advance just taught it at the same
+   speed) or `TURN_SPEED_FALLBACK_MPS_PER_UNIT` without a fresh one. The
+   settled heading, the time and the speed's source are printed for each turn.
+3. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
    `turn_done`: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` (3, start value)
-   loops in a row. `TURN_TIMEOUT_S` counts from the start of the pivot only
+   loops in a row. `TURN_TIMEOUT_S` counts from the start of each pivot only
    (decision 017).
-3. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
+4. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
 
 ### Motor authority
 
@@ -552,7 +566,8 @@ REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
 | Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
-| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S`, from the start of the pivot only | "turn timeout" |
+| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
+| Left turn's diagonal timed implausibly long (speed too low) | Checked when it is timed, against `TURN_DIAGONAL_MAX_S` | "diagonal over its time limit" |
 | Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
 | `road_yaw` never anchored this run, at TURN entry | Stop (an old anchor is fine: see Phases) | "no road direction" |
 | STOP command | Cancel the turn → IDLE | — |
@@ -755,7 +770,7 @@ or the course; start values are marked; `None` means not measured.
 | `READ_SIGN_LATEST_M`, `ZONE_BOUNDS_M`, `ZONE_REF_X_M` | −0.93; (−0.93, −0.65, −0.55, −0.10, 0.05, 0.35); 0 (MEASURED with a tape) | zones |
 | `SIGN_CUT_EDGE_PX`, `SIGN_CUT_READINGS` | 8, 2 | READ_SIGN from the sign leaving view |
 | `SIGN_READ_START_M` | −1.3 (start value; a LEFT sign read 150 / 150 there on the robot, decision 024) | DRIVE sign reading window |
-| `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30 | `LocationTracker` |
+| `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES`, `LOCATION_SPEED_STALE_S` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30, 5.0 s | `LocationTracker` |
 | `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
 | `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference |
 | `SIDE_BOX` | (0, 100, 320, 40) in `SIDE_SIZE` px; to re-measure for the new mount (Phase 3) | `classify_surface` |
@@ -800,7 +815,9 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` | 3°, 3 loops (start value) | `turn_done` |
-| `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | advance end |
+| `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
+| `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.26 m (true −0.18 assuming the 8 cm short estimate), 75°, 0.70 m (start values, decision 025) | left turn's two stages |
+| `TURN_DIAGONAL_MAX_S`, `TURN_SPEED_FALLBACK_MPS_PER_UNIT` | 5.0 s, 0.78 m/s per unit (MEASURED 2026-11-15) | left turn's diagonal |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |

@@ -201,18 +201,19 @@ def test_deadband_never_reverses_the_inner_wheel(monkeypatch):
 
 
 def test_turn_drives_by_its_phase():
-    road = RoadYaw(yaw_deg=10.0, t_anchor=0.0, valid=True)
-    imu = ImuSample(5.0, 0.0, True, 3, 0.0, 0.0)               # 5 deg right of the road
+    # Advance and diagonal: hold_steer on the phase's heading at APPROACH_SPEED;
+    # pivots: turn_steer to it at TURN_SPEED; no fresh IMU: stopped pivoting.
+    imu = ImuSample(5.0, 0.0, True, 3, 0.0, 0.0)
     turn = types.SimpleNamespace(paused=False, recovering=False, turn_phase="advance",
-                                 yaw_target_deg=100.0)
-    cmd = drive_for_state(State.TURN, est(), imu, turn, LaneController(config), None, config, road)
-    assert cmd == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 10.0, config))
-    turn.turn_phase = "pivot"
-    cmd = drive_for_state(State.TURN, est(), imu, turn, LaneController(config), None, config, road)
-    assert cmd == DriveCmd(config.TURN_SPEED, turn_steer(5.0, 100.0, config)) and cmd.steer > 0
-    # no fresh IMU to pivot by: stopped (turn step 3 makes it a fault)
-    assert drive_for_state(State.TURN, est(), None, turn, LaneController(config), None, config,
-                           road) == DriveCmd(0.0, 0.0)
+                                 turn_heading_deg=10.0)
+    drive = lambda i=imu: drive_for_state(State.TURN, est(), i, turn, LaneController(config), None, config)
+    assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 10.0, config))
+    turn.turn_phase, turn.turn_heading_deg = "diagonal", 80.0
+    assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 80.0, config))
+    for phase in ("pivot1", "pivot"):
+        turn.turn_phase = phase
+        assert drive() == DriveCmd(config.TURN_SPEED, turn_steer(5.0, 80.0, config))
+        assert drive(None) == DriveCmd(0.0, 0.0)
 
 
 def test_cross_holds_the_road_direction():

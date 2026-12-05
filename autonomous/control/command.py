@@ -36,21 +36,22 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         steer = hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg) if off is not None else 0.0
         return DriveCmd(speed=target_speed(state, est, cfg), steer=steer)
     if state == State.TURN:
-        return _turn_drive(imu, off, road_yaw, behaviour, cfg)
+        return _turn_drive(imu, behaviour, cfg)
     raise NotImplementedError(f"drive_for_state: no motion for {state.name}")
 
 
-def _turn_drive(imu, off, road_yaw, behaviour, cfg):
-    # TURN (Turn service, phases): advance with hold_steer on road_yaw at
-    # APPROACH_SPEED (steer 0 without a valid IMU or road yaw, as CROSS);
-    # pivot with turn_steer to the turn's target at TURN_SPEED, stopped
-    # without a fresh IMU to steer by.
+def _turn_drive(imu, behaviour, cfg):
+    # TURN (Turn service, phases): the advance and a left turn's diagonal
+    # drive at APPROACH_SPEED with hold_steer on the phase's heading (steer 0
+    # without a valid IMU, as CROSS); the pivots turn_steer to it at
+    # TURN_SPEED, stopped without a fresh IMU to steer by.
     phase = behaviour.turn_phase if behaviour is not None else None
-    if phase == "advance":
-        steer = hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg) if off is not None else 0.0
+    have_imu = imu is not None and imu.valid
+    if phase in ("advance", "diagonal"):
+        steer = hold_steer(imu.yaw_deg, behaviour.turn_heading_deg, cfg) if have_imu else 0.0
         return DriveCmd(speed=cfg.APPROACH_SPEED, steer=steer)
-    if phase == "pivot" and imu is not None and imu.valid:
-        return DriveCmd(speed=cfg.TURN_SPEED, steer=turn_steer(imu.yaw_deg, behaviour.yaw_target_deg, cfg))
+    if phase in ("pivot1", "pivot") and have_imu:
+        return DriveCmd(speed=cfg.TURN_SPEED, steer=turn_steer(imu.yaw_deg, behaviour.turn_heading_deg, cfg))
     return DriveCmd(speed=0.0, steer=0.0)
 
 

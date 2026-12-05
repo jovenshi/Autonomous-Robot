@@ -287,6 +287,8 @@ def control_step(sys, now):
 
     drive = drive_for_state(state, lane, imu, sys.behaviour, sys.lane_ctrl, front, cfg, road_yaw)
     motor = mix(drive, cfg)
+    if sys.manual is not None and UiCommand.STOP in commands:
+        sys.manual.stop()                            # a STOP locks out hand driving (decision 012)
     hand = sys.manual.step(state, imu, now) if sys.manual is not None else None
     if hand is not None:
         drive, motor = hand                          # stopped, and driven by hand
@@ -563,7 +565,7 @@ def main():
         system = build_system(config)
         print("Ready. Enter = START, s + Enter = STOP, r + Enter = RECORD and START, Ctrl-C = quit")
         print("Modes: 1 + Enter = drive, 2 + Enter = intersection quiz, 3 + Enter = sign quiz")
-        print("PS5: Cross = START/STOP, D-pad Up = RECORD and START (again: STOP); "
+        print("PS5: Cross = START, R1 = STOP, D-pad Up = RECORD and START (again: STOP); "
               "stopped: R2 / L2 + left stick drive by hand")
         run(system)
     except KeyboardInterrupt:

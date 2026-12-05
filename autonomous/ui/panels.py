@@ -49,7 +49,8 @@ def draw_header(img, rect, packet):
         if packet.stop_reason:
             draw_text(img, packet.stop_reason, (x + 26, y + 80), 20, RED)
         elif packet.state in WAITING_STATES:
-            draw_text(img, "R2 / L2 + left stick: drive by hand", (x + 26, y + 80), 16, MUTED)
+            draw_text(img, "Cross START, R1 STOP; R2 / L2 + left stick drive by hand",
+                      (x + 26, y + 80), 16, MUTED)
     draw_text(img, f"{packet.drive.speed:.2f}", (x + w - 24, y + 52), 42, TEXT, bold=True,
               align="right")
     draw_text(img, "SPEED", (x + w - 24, y + 76), 13, MUTED, bold=True, align="right")

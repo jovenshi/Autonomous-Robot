@@ -59,7 +59,7 @@ class State(Enum):
 
 # States where the robot is moving and must keep seeing the lane.
 LANE_STATES = (State.LANE_FOLLOW, State.APPROACH, State.REACQUIRE)
-# Stopped, waiting for START: hand driving is allowed and START_STOP means START.
+# Stopped, waiting for START: hand driving is allowed and START is obeyed.
 WAITING_STATES = (State.IDLE, State.SAFE_STOP)
 
 

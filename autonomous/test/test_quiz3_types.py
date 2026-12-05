@@ -75,9 +75,9 @@ def test_labels_cover_their_enums():
 
 
 def test_ps5_buttons_name_real_commands():
-    commands = set(names(UiCommand)) | {"START_STOP"}
-    assert set(config.PS5_BUTTONS.values()) <= commands
-    assert config.PS5_BUTTONS["reqCross"] == "START_STOP"
+    assert set(config.PS5_BUTTONS.values()) <= set(names(UiCommand))
+    assert config.PS5_BUTTONS["reqCross"] == "START"     # decision 016
+    assert config.PS5_BUTTONS["reqR1"] == "STOP"
     for mode in ("MODE_DRIVE", "MODE_INTERSECTION", "MODE_SIGNS"):
         assert mode in config.PS5_BUTTONS.values()
 

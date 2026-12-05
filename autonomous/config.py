@@ -349,7 +349,7 @@ TURN_HANDOFF_CONF = 0.6         # conf
 VISION_TURN_STEER = 0.3         # steer
 TURN_TIMEOUT_S = 4.0            # s
 HOLD_KP = 0.01                  # steer per deg
-CROSS_TIMEOUT_S = 6.0           # s of driving (judging pauses not counted); CROSS spans 0.76 m (Entering to the end of Exiting), 3.2 s at the 0.235 m/s measured at CROSS_SPEED on 2026-11-15
+CROSS_TIMEOUT_S = 6.0           # s of driving (judging pauses not counted); CROSS spans 0.76 m in the quiz (Entering to the end of Exiting), 3.2 s at the 0.235 m/s measured at CROSS_SPEED on 2026-11-15; 1.0 m in DRIVE (from Pause), 4.3 s
 
 # ---------------------------------------------------------------- IMU and road yaw
 

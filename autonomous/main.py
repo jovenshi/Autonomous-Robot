@@ -55,7 +55,8 @@ from perception.pipeline import SignPacer, process_front_frame
 from perception.side_surface import process_side_frame
 from perception.signs import open_sign_model
 from perception.worker import start_worker, stop_worker, take_result
-from robot_types import LANE_STATES, WAITING_STATES, LatestValue, State, UiCommand, VisionResult
+from robot_types import (LANE_STATES, WAITING_STATES, LatestValue, RunMode, State, UiCommand,
+                         VisionResult)
 from run_recorder import RunRecorder
 from tools.calib_status import startup_line
 from ui.link import make_ui_packet, read_ui, send, start_ui, stop_ui
@@ -298,7 +299,10 @@ def control_step(sys, now):
     sys.behaviour.set_hand_driven(hand is not None)
     sys.saber.set(motor)                             # every loop, or the timeout stops the motors
     sys.last_drive = drive
-    quiz_location = sys.behaviour.location           # None outside QUIZ_INTERSECTION
+    # Zones are shown, spoken and printed in the intersection quiz only; DRIVE
+    # acts on the location (DECIDE) without announcing it.
+    in_quiz = sys.behaviour.mode == RunMode.QUIZ_INTERSECTION
+    quiz_location = sys.behaviour.location if in_quiz else None
     if sys.loop_log is not None:
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
                            side.surface if side is not None else None)

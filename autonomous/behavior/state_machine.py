@@ -4,7 +4,13 @@ step() runs once per control loop: commands first (START, STOP), then
 safety, then the current state's handler. drive_for_state() turns the
 resulting state into a DriveCmd.
 
-Working now: IDLE, LANE_FOLLOW, SAFE_STOP (straight driving), and for the
+Working now: IDLE, LANE_FOLLOW, SAFE_STOP (straight driving); in DRIVE,
+junctions by the voted sign (turn plan step 1): LANE_FOLLOW -> APPROACH when a
+pass starts -> DECIDE on reaching the PAUSE zone, resolved in the same step
+(decision 020) -> STOP_HOLD for STOP_HOLD_S then DECIDE again with the pause
+served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
+decision 004), or SAFE_STOP "turn not built" (LEFT, RIGHT, until turn step 2);
+and for the
 intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
 behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
     LANE_FOLLOW -> APPROACH in READ_SIGN and PAUSE
@@ -13,10 +19,8 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                 -> LANE_FOLLOW once the lane is found again, on to the next
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
-(drive_for_state stops the robot) so the judge can check the zone. In DRIVE
-mode the robot stays in LANE_FOLLOW as before; QUIZ_SIGNS stays in IDLE.
-DECIDE, STOP_HOLD and TURN raise (out of scope for Quiz 3).
-choose_action is complete, ready for DECIDE.
+(drive_for_state stops the robot) so the judge can check the zone; DRIVE
+has no judging pause. QUIZ_SIGNS stays in IDLE. TURN raises (turn step 2).
 """
 from estimation.road_yaw import off_road_deg
 from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
@@ -58,6 +62,7 @@ class Behaviour:
         self._last_step_t = None
         self._moving_s = 0.0               # time in this state not spent paused
         self._reacquire_run = 0            # loops in a row with lane conf >= REACQUIRE_CONF
+        self._stop_done = False            # this junction's PAUSE served (STOP_HOLD done)
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
         self._enter(State.IDLE, 0.0)
@@ -66,7 +71,7 @@ class Behaviour:
              location=None):
         # commands: list of UiCommand; motor_error: SabertoothDriver.serial_error;
         # location: LocationObs (used in QUIZ_INTERSECTION only), or None.
-        self.location = location if self.mode == RunMode.QUIZ_INTERSECTION else None
+        self.location = location if self.mode != RunMode.QUIZ_SIGNS else None
         self._update_pause(now)
         if self._apply_commands(commands, now):
             return self.state
@@ -92,6 +97,8 @@ class Behaviour:
         next_state = self._handler(self.state)(front, side, lane, road_yaw, sign, imu, now)
         if next_state != self.state:
             self._enter(next_state, now)
+        if self.state == State.DECIDE:
+            self._decide(sign, now)        # in the same step: no stopped loop (decision 020)
         return self.state
 
     def _apply_commands(self, commands, now):
@@ -149,15 +156,15 @@ class Behaviour:
             self._moving_s += max(0.0, now - self._last_step_t)
         self._last_step_t = now
         zone = self.location.zone if self.location is not None else None
-        if (self.state in _MOVING_STATES and zone is not None and self._zone is not None
-                and zone != self._zone):
+        if (self.mode == RunMode.QUIZ_INTERSECTION and self.state in _MOVING_STATES
+                and zone is not None and self._zone is not None and zone != self._zone):
             self._pause_until = now + self.cfg.ZONE_PAUSE_S
         self._zone = zone
         self.paused = self._pause_until is not None and now < self._pause_until
 
-    def _quiz_target(self):
-        # The state the intersection quiz calls for at this location, or
-        # None (not in the quiz, or no junction pass under way).
+    def _pass_target(self):
+        # The state a junction pass calls for at this location (the quiz's
+        # zones; DRIVE uses it too), or None (no location, or no pass under way).
         loc = self.location
         if loc is None or loc.dist_to_centre_m is None:
             return None
@@ -174,6 +181,7 @@ class Behaviour:
             State.IDLE: self._on_idle,
             State.LANE_FOLLOW: self._on_lane_follow,
             State.APPROACH: self._on_approach,
+            State.STOP_HOLD: self._on_stop_hold,
             State.CROSS: self._on_cross,
             State.REACQUIRE: self._on_reacquire,
             State.SAFE_STOP: self._on_safe_stop,
@@ -192,25 +200,53 @@ class Behaviour:
         return State.IDLE
 
     def _on_lane_follow(self, front, side, lane, road_yaw, sign, imu, now):
-        # Intersection quiz: on to APPROACH (or straight to CROSS) as the
-        # location calls for. After REACQUIRE the robot drives on here,
-        # through CONTINUE, to the next junction.
-        target = self._quiz_target()
+        # On to APPROACH as a pass starts (in the intersection quiz straight
+        # to CROSS if it is first seen from ENTERING on; in DRIVE always
+        # APPROACH, so DECIDE still runs). After REACQUIRE the robot drives on
+        # here, through CONTINUE, to the next junction.
+        target = self._pass_target()
         if target in (State.APPROACH, State.CROSS):
-            return target
+            return State.APPROACH if self.mode == RunMode.DRIVE else target
         return State.LANE_FOLLOW
 
     def _on_approach(self, front, side, lane, road_yaw, sign, imu, now):
-        # Lane control at APPROACH_SPEED through READ_SIGN and PAUSE; CROSS
+        # Lane control at APPROACH_SPEED. DRIVE: DECIDE on reaching the PAUSE
+        # zone (decision 009). Quiz: on through READ_SIGN and PAUSE, CROSS
         # from ENTERING. Back to LANE_FOLLOW if the pass is lost.
-        target = self._quiz_target()
-        return State.LANE_FOLLOW if target is None else target
+        target = self._pass_target()
+        if target is None:
+            return State.LANE_FOLLOW
+        if self.mode == RunMode.DRIVE:
+            return State.DECIDE if self.location.pause_point_ready else State.APPROACH
+        return target
+
+    def _decide(self, sign, now):
+        # DECIDE: the voted sign (a SignVote, or None) -> the action, entered
+        # at once. PAUSE -> STOP_HOLD; STRAIGHT (and the UNKNOWN fallback,
+        # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> SAFE_STOP
+        # until the turn is built (turn step 2).
+        action = choose_action(sign.sign if sign is not None else None, self._stop_done, self.cfg)
+        print(f"DECIDE: {action.name}")
+        if action == Action.PAUSE:
+            self._enter(State.STOP_HOLD, now)
+        elif action == Action.STRAIGHT:
+            self._enter(State.CROSS, now)
+        else:
+            self._enter(State.SAFE_STOP, now, "turn not built")
+
+    def _on_stop_hold(self, front, side, lane, road_yaw, sign, imu, now):
+        # Stopped for STOP_HOLD_S (gyro drift is measured), then DECIDE
+        # again with the pause served.
+        if now - self.state_t >= self.cfg.STOP_HOLD_S:
+            self._stop_done = True
+            return State.DECIDE
+        return State.STOP_HOLD
 
     def _on_cross(self, front, side, lane, road_yaw, sign, imu, now):
         # hold_steer on road_yaw from ENTERING to the end of EXITING, then
         # REACQUIRE. After CROSS_TIMEOUT_S of driving (pauses not counted),
         # or if the pass is lost, REACQUIRE: the lane controller takes over.
-        target = self._quiz_target()
+        target = self._pass_target()
         if target == State.REACQUIRE:
             return target
         if target is None or self._moving_s > self.cfg.CROSS_TIMEOUT_S:
@@ -248,6 +284,8 @@ class Behaviour:
         self._moving_s, self._reacquire_run = 0.0, 0
         if state == State.IDLE:
             self._start_requested = False
+        if state in (State.IDLE, State.APPROACH):
+            self._stop_done = False        # a new run or a new junction
         if state not in _MOVING_STATES:
             self._pause_until, self.paused = None, False
         if state in (State.LANE_FOLLOW, State.REACQUIRE):

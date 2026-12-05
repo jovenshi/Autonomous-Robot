@@ -265,6 +265,14 @@ READ_SIGN_LATEST_M = -0.93      # m; READ_SIGN starts here if the sign was never
 ZONE_BOUNDS_M = (READ_SIGN_LATEST_M, -0.65, -0.55, -0.10, 0.05, 0.35)  # EXITING 20 cm sooner than first measured (15 cm on the mat, then 5 cm more, 2026-11-15); 2026-11-16: TURN and EXITING 10 cm later, CONTINUE 5 cm later
 JUNCTION_CORNER_M = 0.28        # m before the centre where the road starts to widen into the rounded corners (course diagram; also the flare)
 ZONE_REF_X_M = 0.0              # m ahead of the rear axle of the point whose position decides the zone; 0 = the rear axle (the bounds above are written for it)
+# DRIVE reads signs from here (rear-axle s) until DECIDE, or from the pass's
+# start if it starts later; the voted sign is held until DECIDE (decision 024).
+# Start value, checked 2026-12-05 on the robot, still, with a LEFT sign:
+# at -1.30 (located -1.27 to -1.29) LEFT on 150 / 150 frames, the box 74 px
+# from the view's edge; at -1.10 (located -1.09) 150 / 150, but the box at
+# the edge (x = 0). Passes start at -1.34 (flare) to -1.05 (211613). Driving
+# at 0.29 from -1.27 (run_20261205_170355): LEFT on all 42 frames in view.
+SIGN_READ_START_M = -1.3
 SIGN_CUT_EDGE_PX = 8            # px (full frame); a sign box this close to the view's edge is being cut off
 SIGN_CUT_READINGS = 2           # sign readings in a row with no box, after one at the edge, that mean the sign is cut off
 FLARE_TO_CENTRE_M = 0.18        # m; MEASURED with tools/replay on junction_1-3 (medians 0.175, 0.195, 0.173): from where the flare test fires to the junction centre (it fires ~0.1 m past where the widening starts at ~0.28 m)

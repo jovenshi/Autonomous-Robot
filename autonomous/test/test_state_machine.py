@@ -166,11 +166,13 @@ def test_drift_requested_only_in_idle_and_stop_hold(bd, drift, state):
 # ---------------------------------------------------------------- junction hook
 
 def test_approach_sets_flags(b, flags):
-    # Entering APPROACH switches sign reading and the exposure hold on; with
-    # no junction pass (DRIVE mode) it goes back to LANE_FOLLOW.
+    # Entering APPROACH switches the exposure hold on. In DRIVE, signs are
+    # read only over a pass's reading window (decision 024,
+    # test_drive_junction.py), so with no pass they stay off, and it goes
+    # back to LANE_FOLLOW.
     start(b, 1.0)
     b._enter(State.APPROACH, 1.1)
-    assert flags[0].is_set() and flags[1].is_set()
+    assert flags[1].is_set() and not flags[0].is_set()
     assert step(b, 1.2) == State.LANE_FOLLOW
 
 

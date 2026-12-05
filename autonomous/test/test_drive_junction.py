@@ -107,12 +107,69 @@ def test_stop_during_stop_hold(drive):
     assert drive_step(drive, 1.5, mid(2), SignType.PAUSE, [UiCommand.STOP]) == State.IDLE
 
 
+# ---------------------------------------------------------------- sign reading (decision 024)
+
+def test_signs_read_from_sign_read_start_until_decide(drive, flags):
+    signs = flags[0]
+    drive_step(drive, 1.0, "none")
+    assert not signs.is_set()                                  # no pass
+    drive_step(drive, 1.1, config.SIGN_READ_START_M - 0.03)
+    assert not signs.is_set()                                  # pass started, before the window
+    assert drive_step(drive, 1.2, config.SIGN_READ_START_M + 0.01) == State.LANE_FOLLOW
+    assert signs.is_set()                                      # read in LANE_FOLLOW, before READ_SIGN
+    drive_step(drive, 1.3, mid(1))
+    assert drive.state == State.APPROACH and signs.is_set()
+    drive_step(drive, 1.4, mid(2))                             # DECIDE -> CROSS
+    assert drive.state == State.CROSS and not signs.is_set()
+
+
+def test_a_late_pass_reads_from_its_start(drive, flags):
+    # 211613's pass started at -1.05: reading starts with it.
+    drive_step(drive, 1.0, -1.05)
+    assert flags[0].is_set()
+
+
+def test_the_sign_is_held_after_the_voter_drops_it(drive):
+    # The voter clears SIGN_CLEAR_FRAMES after the sign leaves the view,
+    # before DECIDE; the pass's sign is held. A NONE vote doesn't replace it.
+    drive_step(drive, 1.0, -1.2, SignType.PAUSE)
+    drive_step(drive, 1.1, -1.0, None)
+    drive_step(drive, 1.2, mid(1), SignType.NONE)
+    assert to_pause_zone(drive, None, 1.3) == State.STOP_HOLD
+    # and through the DECIDE after STOP_HOLD: pause served -> CROSS
+    assert drive_step(drive, 1.33 + config.STOP_HOLD_S, mid(2)) == State.CROSS
+
+
+def test_the_held_sign_is_cleared_after_the_junction(drive):
+    drive_step(drive, 1.0, -1.2, SignType.PAUSE)
+    drive_step(drive, 1.1, "none")                             # pass lost (or ended)
+    assert to_pause_zone(drive, None, 1.2) == State.CROSS      # no sign: DEFAULT_ACTION
+
+
+def test_a_new_run_clears_the_held_sign(drive):
+    drive_step(drive, 1.0, -1.2, SignType.PAUSE)
+    drive_step(drive, 1.1, -1.1, commands=[UiCommand.STOP])
+    drive_step(drive, 1.2, -1.1, commands=[UiCommand.START])
+    drive_step(drive, 1.25, -1.1)
+    assert to_pause_zone(drive, None, 1.3) == State.CROSS
+
+
+def test_quiz_reads_signs_through_the_run():
+    flags = threading.Event(), threading.Event()
+    beh = Behaviour(config, *flags)
+    drive_step(beh, 0.0, commands=[UiCommand.MODE_INTERSECTION, UiCommand.START])
+    drive_step(beh, 0.03, "none")
+    assert beh.state == State.LANE_FOLLOW and flags[0].is_set()
+
+
 # ---------------------------------------------------------------- closed loop
 
 class FixedVoter:
-    # A SignVoter stand-in that has decided on one sign.
-    def __init__(self, sign):
-        self.sign = sign
+    # A SignVoter stand-in that has decided on one sign, for its first
+    # `loops` loops of reading (None: always), then drops it as the real
+    # voter does once the sign has left the view.
+    def __init__(self, sign, loops=None):
+        self.sign, self.loops, self.calls = sign, loops, 0
 
     def add(self, obs):
         pass
@@ -121,7 +178,8 @@ class FixedVoter:
         pass
 
     def decided(self):
-        return vote(self.sign)
+        self.calls += 1
+        return vote(self.sign) if self.loops is None or self.calls <= self.loops else None
 
 
 def test_drive_run_crosses_a_straight_junction(capsys):
@@ -145,3 +203,13 @@ def test_drive_run_pauses_at_the_pause_zone_then_crosses(capsys):
     assert pause_s == pytest.approx(B[1], abs=0.03)           # stops where the PAUSE zone starts
     out = capsys.readouterr().out
     assert "DECIDE: PAUSE" in out and "DECIDE: STRAIGHT" in out    # PAUSE served, then on
+
+
+def test_drive_run_holds_a_sign_seen_only_early(capsys):
+    # The sign is voted for its first 10 loops of reading (about 0.1 m at
+    # -1.3 m), then lost: DECIDE still pauses.
+    voter = FixedVoter(SignType.PAUSE, loops=10)
+    zones, states, s_end, _ = run_quiz(-1.6, 40.0, capsys, mode=UiCommand.MODE_DRIVE, voter=voter)
+    assert State.STOP_HOLD in states and State.SAFE_STOP not in states
+    assert voter.calls > 10                                    # it was read on past the drop
+    assert "DECIDE: PAUSE" in capsys.readouterr().out

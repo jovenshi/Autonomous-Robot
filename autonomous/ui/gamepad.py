@@ -9,7 +9,7 @@ controller, and one can be connected or lost at any time.
 
 PS5_Controller's debounce repeats a held button every 0.5 s. Here a button
 counts again only after a release (JOYBUTTONUP; for the D-pad, the hat back
-at centre), so holding Cross cannot send START and then STOP.
+at centre), so a held button sends its command once.
 
 Each poll also reads the triggers and left stick into `manual_input` (a
 ManualInput, None with no controller) for driving by hand while stopped
@@ -17,15 +17,8 @@ ManualInput, None with no controller) for driving by hand while stopped
 """
 import time
 
-from robot_types import WAITING_STATES, ManualInput, UiCommand
+from robot_types import ManualInput, UiCommand
 from ui.course import course_module
-
-TOGGLE = "START_STOP"                               # PS5_BUTTONS value: START or STOP by state
-
-
-def start_or_stop(state):
-    # START in IDLE and SAFE_STOP, STOP anywhere else.
-    return UiCommand.START if state in WAITING_STATES else UiCommand.STOP
 
 
 class Gamepad:
@@ -41,8 +34,8 @@ class Gamepad:
             if pygame.joystick.get_count() > 0:
                 self._attach(0)
 
-    def poll(self, events, state):
-        # This cycle's pygame events and the robot's State -> list of UiCommand.
+    def poll(self, events):
+        # This cycle's pygame events -> list of UiCommand.
         # Returns at once whether or not a controller is connected.
         self.manual_input = None
         if self.ps5 is None:
@@ -58,13 +51,9 @@ class Gamepad:
         self.manual_input = read_manual(self.ps5.control_request)
         pressed = [k for k in self.buttons if self.ps5.control_request.get(k)]
         self.ps5.reset_controller_state()
-        out = [self._command(k, state) for k in pressed if k not in self.latched]
+        out = [UiCommand[self.buttons[k]] for k in pressed if k not in self.latched]
         self.latched.update(pressed)
         return out
-
-    def _command(self, key, state):
-        name = self.buttons[key]
-        return start_or_stop(state) if name == TOGGLE else UiCommand[name]
 
     def _handle_events(self, events):
         pygame = self.pygame

@@ -213,6 +213,31 @@ def test_pivot_back_suspends_lane_lost_until_timeout(b):
     assert b.stop_reason == "could not turn back to the road"
 
 
+def test_step_decides_the_pivot_back_once(b):
+    # Decision 012: step sets `recovering`; drive_for_state only carries it out.
+    from robot_types import RoadYaw
+    road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)
+    start(b, 1.0)
+    assert not b.recovering
+    for yaw, expect in ((45.0, True), (5.0, False), (-45.0, True)):
+        b.step(None, None, lane(t=1.2), road, None, ImuSample(yaw, 0.0, True, 3, 0.0, 1.2), [],
+               False, 1.2)
+        assert b.recovering is expect
+    stale = ImuSample(45.0, 0.0, True, 3, 0.0, 1.3 - 2 * config.MAX_OBS_AGE_S)
+    b.step(None, None, lane(t=1.3), road, None, stale, [], False, 1.3)
+    assert not b.recovering                                          # no fresh yaw to steer by
+    b.step(None, None, lane(t=1.4), road, None, ImuSample(45.0, 0.0, True, 3, 0.0, 1.4), [],
+           False, 1.4)
+    assert step(b, 1.5, STOP) == State.IDLE and not b.recovering
+
+
+def test_start_while_running_does_nothing(b):
+    # Cross and Space send START only (decision 016): pressed while driving,
+    # the run goes on.
+    start(b, 1.0)
+    assert step(b, 1.5, START) == State.LANE_FOLLOW
+
+
 def test_lane_lost_still_stops_when_facing_the_road(b):
     from robot_types import RoadYaw
     road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)

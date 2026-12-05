@@ -20,9 +20,10 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         lane_ctrl.reset()                  # no stale smoothing when it drives on
         return DriveCmd(speed=0.0, steer=0.0)
     off = off_road_deg(imu, road_yaw)
-    if state in LANE_STATES and off is not None and abs(off) > cfg.RECOVER_DEG:
-        # Knocked more than RECOVER_DEG off the road's direction: pivot back
-        # in place (keeps the robot over the line), then lane control re-centres.
+    if behaviour is not None and behaviour.recovering and off is not None:
+        # Behaviour.step found the robot knocked more than RECOVER_DEG off the
+        # road's direction (decided there only, decision 012): pivot back in
+        # place (keeps the robot over the line), then lane control re-centres.
         lane_ctrl.reset()
         steer = max(cfg.TURN_MIN_STEER, min(cfg.STEER_MAX, cfg.TURN_KP * abs(off)))
         return DriveCmd(speed=0.0, steer=steer if off > 0 else -steer)

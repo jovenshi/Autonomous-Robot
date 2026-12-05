@@ -435,10 +435,12 @@ LOOP_LOG_DIR = "logs"            # relative to autonomous/; one file per run
 OVERRUN_WINDOW_S = 1.0          # s; overruns counted over this window for LOOP_OVERRUN
 
 # ---------------------------------------------------------------- operator: PS5 controller and audio
-# PS5_Controller.control_request key -> name of a UiCommand member, or
-# "START_STOP": START in IDLE and SAFE_STOP, STOP anywhere else (as the space bar).
+# PS5_Controller.control_request key -> name of a UiCommand member (decision 016).
+# START is obeyed in IDLE and SAFE_STOP only; STOP works in every state and locks
+# out hand driving until both triggers are released (decision 012).
 PS5_BUTTONS = {
-    "reqCross": "START_STOP",
+    "reqCross": "START",
+    "reqR1": "STOP",
     "reqSquare": "MODE_SIGNS",
     "reqTriangle": "MODE_INTERSECTION",
     "reqCircle": "MODE_DRIVE",

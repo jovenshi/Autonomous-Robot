@@ -508,9 +508,10 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
    (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
-   `TURN_PIVOT_S_M` (start value 0). s reads 2-6 cm short at the
-   true centre (Location service, Accuracy), so s ≥ 0 pivots 2-6 cm past it;
-   the course trials tune the offset against a tape (decision 018). Capped by
+   `TURN_PIVOT_S_M` (−0.08 m). Driven onto the junction, s reads about 8 cm
+   short at the true centre (two left turns against a tape; 2-6 cm when pushed
+   by hand, Location service, Accuracy), so the pivot starts 8 cm before s
+   reaches 0 (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
    0.235 m/s plus a margin), counted from TURN entry.
 2. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
@@ -799,7 +800,7 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` | 3°, 3 loops (start value) | `turn_done` |
-| `TURN_PIVOT_S_M` | 0.0 m (start value; tune from the course trials) | advance end |
+| `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | advance end |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |

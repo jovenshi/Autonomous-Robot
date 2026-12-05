@@ -349,7 +349,7 @@ RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
-TURN_PIVOT_S_M = 0.0            # m; the advance ends at s >= this (start value; the course trials tune it against a tape, decision 018)
+TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018)
 TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE zone to the centre) at the slower measured 0.235 m/s plus a margin (decision 007)
 TURN_KP = 0.02                  # steer per deg
 TURN_MIN_STEER = 0.053          # steer

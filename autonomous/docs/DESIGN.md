@@ -278,7 +278,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | --- | --- |
 | `row_to_metres(row, cfg)` | Lane-size row → m ahead of the rear axle, between band centres only |
 | `yellow_on_road(yellow, road)` | Yellow with road on both sides in its row (painted lines lie on road) |
-| `crossing_line_row(yellow, road, cfg)` | Nearest row where the cross road's dashed line, gaps closed and a few rows either side searched, covers `CROSS_LINE_MIN_FRAC` of the width, on road `CROSS_ROAD_EXTRA_M` wider than ours |
+| `crossing_line_row(yellow, road, cfg)` | Nearest row where the cross road's dashed line, gaps closed and a few rows either side searched, covers `CROSS_LINE_MIN_FRAC` of the width, on road `CROSS_ROAD_EXTRA_M` wider than ours (its speckle holes closed up to `CROSS_ROAD_CLOSE_PX` first) |
 | `road_widening(road, yellow, cfg)`, `flare_row(widening, cfg)` | Road width per strip against the bottom of the view; the flare needs `FLARE_WIDE_STRIPS` strips `FLARE_MIN_M` wider and a normal base |
 | `dash_positions(dash_mask, line_px, cfg)` | Our own dashes along the fitted line, as m ahead |
 | `process_location(masks, cfg, t, seq, line_px)` | → `LocationEvidence` with annotations |
@@ -743,7 +743,7 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `CROSS_LINE_MIN_FRAC`, `CROSS_ROAD_EXTRA_M`, `CROSS_ROAD_CHECK_PX`, `CROSS_LINE_CLOSE_PX`, `CROSS_LINE_TILT_PX`, `CROSS_LINE_ROAD_PX` | 0.3, 0.15 m, 10, 61, 4, 7 | `crossing_line_row` |
+| `CROSS_LINE_MIN_FRAC`, `CROSS_ROAD_EXTRA_M`, `CROSS_ROAD_CHECK_PX`, `CROSS_ROAD_CLOSE_PX`, `CROSS_LINE_CLOSE_PX`, `CROSS_LINE_TILT_PX`, `CROSS_LINE_ROAD_PX` | 0.3, 0.15 m, 10, 11 (TUNED), 61, 4, 7 | `crossing_line_row` |
 | `FLARE_STRIP_PX`, `FLARE_CLOSE_PX`, `FLARE_MIN_M`, `FLARE_WIDE_STRIPS`, `FLARE_NORMAL_STRIPS`, `FLARE_BASE_MAX_M`, `FLARE_BASE_MIN_M` | 4, 7, 0.10 m, 3, 3, 0.09 m, −0.09 m | `road_widening`, `flare_row` |
 | `DASH_WINDOW_M`, `DASH_GAP_ROWS`, `DASH_LEN_MIN_M`/`MAX_M`, `DASH_MAX_STEP_M`, `DASH_MAX_BACK_M`, `DASH_MATCH_TOL_M`, `DASH_MIN_MATCHES` | 0.02, 1, 0.015/0.08, 0.05, 0.01, 0.012, 2 | dash odometry (dash spacing 0.115 m, MEASURED) |
 | `FLARE_TO_CENTRE_M` | 0.18 m (MEASURED on junction_1-3) | `camera_fix` |

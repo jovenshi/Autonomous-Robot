@@ -175,6 +175,7 @@ RED_S_MIN = 121
 CROSS_LINE_MIN_FRAC = 0.3       # fraction of width the crossing line's dashes cover once their gaps are closed; TUNED on the signs_* frames (0.32 at 1.6 m, 0.36-0.65 nearer)
 CROSS_ROAD_EXTRA_M = 0.15       # m; the road under the crossing line must be this much wider than ROAD_WIDTH_M (the cross road: +0.28 off-centre; our road with a seam: +0.06)
 CROSS_ROAD_CHECK_PX = 10        # px (lane size); rows either side of the crossing line that must be that road (a mat seam is 2-3)
+CROSS_ROAD_CLOSE_PX = 11        # px (lane size); speckle holes this size closed in that road before its width is measured. TUNED on run_20261201_211550 / 211613 (holes 7-10 px; 7 found 211613's cross road only from 0.88 m, 11 from 1.09 m, 15 no earlier); no crossing cue on test/data/seam/ at 7-15
 CROSS_LINE_CLOSE_PX = 61        # px (lane size, odd); dash gaps this wide are closed along a row
 CROSS_LINE_TILT_PX = 4          # px; rows searched either side, so a line tilted by the robot's yaw still counts
 CROSS_LINE_ROAD_PX = 7          # px (lane size); yellow counts for the crossing line only this close to road

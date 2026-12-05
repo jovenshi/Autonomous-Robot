@@ -124,8 +124,9 @@ turn uses the IMU for a few seconds only.
 windows, which changes during a run (decision 021). Exposure is off auto on the
 front camera ('locked' or 'managed', compared under changing daylight in plan
 step P2b); hue, saturation and ratio tests; the road threshold recomputed every
-frame between limits set from an Otsu survey of recordings made in both room
-light and daylight (`tools/tune_colors.py --survey`); the white threshold
+frame between limits set from an Otsu survey of recordings
+(`tools/tune_colors.py --survey`, `tools/compare_cuts.py`): room light so far,
+rechecked in daylight in plan step P2c (decision 023); the white threshold
 relative to the frame; colours tuned from taps (`tools/tune_colors.py`).
 
 | Sensor | What goes wrong | How the design handles it | Warning |
@@ -597,8 +598,9 @@ step.
 | | Step | Files | Done when |
 | --- | --- | --- | --- |
 | P1 | Cleanup: dead code and duplicates (decisions 013, 015) | approved list | Tests pass; old loop logs and recordings still load (replay, `steer_report` latency) |
-| P2 | Adaptive road cut back (decisions 014, 021) | `config.py`, `tools/tune_colors.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light and daylight recordings, and `test/data/seam/`; 146 removed |
+| P2 | Adaptive road cut back (decisions 014, 021, 022, 023) | `config.py`, `tools/tune_colors.py`, `tools/compare_cuts.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light recordings and `test/data/seam/`; 146 removed |
 | P2b | Exposure mode under changing daylight (decision 021) | `config.EXPOSURE_MODE`, `hal/exposure.py` (no change expected) | 'locked' and 'managed' compared on back-to-back runs as the daylight changes (frame brightness, exposure and gain from the run recordings, lane conf from the loop log); the winner set in `config.py` |
+| P2c | Road clamp rechecked in daylight (decisions 022, 023) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`) | `tools.compare_cuts` and `tools.tune_colors --survey` run on daylight recordings; if the front's Otsu goes above 170 and the lane is lost, the clamp widened or split per camera in P4; the numbers in `config.py` and decision 022 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
 | P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off; old-mount `truth_2` test frames replaced with new-mount ones; whether the side camera uses an adaptive road cut at all (on a straight it usually sees no road, so Otsu may call grass road and fake an ENTRY edge), and a clamp of its own if the front's Otsu goes above 170 in daylight (decision 022) |
 
@@ -852,6 +854,7 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 | `tools/record.py` (`--side`) | Record the front camera (and the side camera on the same clock) |
 | `tools/replay.py` (`--save`, `--screen`) | Front perception → fusion → lane drive → mix, signs and location on a recording; `--screen` runs `tools/replay_screen.py` on the 7" display with loop-log telemetry |
 | `tools/tune_colors.py` (`--survey`) | Guided colour tuning on the display (yellow, road, PAUSE red); APPLY writes `config.py`. Taps don't set the road's dark cut limits; `--survey` prints the raw Otsu cut over recordings, how often `ROAD_V_T_MIN`/`MAX` clip it, and the lane found |
+| `tools/compare_cuts.py` | Fixed 146, raw Otsu and the `ROAD_V_T_MIN`-`MAX` clamp compared per recording (lane found, lane conf p10 / p50, crossing and flare cue frames) and the false cues on `test/data/seam/`; prints only |
 | `tools/calibrate.py`, `tools/calib_ui.py` | Front camera calibration (below) |
 | `tools/config_writer.py` | Writes named values into `config.py` (backup `config.py.bak`) |
 | `tools/steer_test.py`, `tools/steer_report.py` | Steering response test (below) |

@@ -10,7 +10,8 @@
   The top is held at 170 by the side camera's test frames, which are
   synthetic (grass V 175). Rechecked on the room-light and daylight
   recordings before P2 merges; if daylight takes the front's Otsu above 170,
-  the clamp splits per camera in P4.
+  the clamp splits per camera in P4. Changed by 023: P2 merges before the
+  daylight recordings; their check is a follow-up, P2c.
 - P4 decides whether the side camera uses an adaptive cut at all: on a
   straight it usually has no road in view, so Otsu may call grass road and
   fake an ENTRY edge.

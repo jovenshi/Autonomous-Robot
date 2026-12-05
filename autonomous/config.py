@@ -148,9 +148,11 @@ ROAD_S_MAX = 90
 # view with no road in it reads its grass as road. 170 costs the washed-out
 # run 2 points of lane found (96% against 98%). Room light on 2026-12-01
 # (run_20261201_210216 / 210251, new side mount): raw Otsu 125-171, the top
-# clips 2% of frames, lane found 100%, lane and junction cues as with 146.
-# Recheck on the daylight recordings: if the front's Otsu goes above 170, the
-# clamp splits per camera (plan step P4).
+# clips 2% of frames, lane found 100%, lane and junction cues as with 146;
+# python -m tools.compare_cuts on all four room-light runs (210216, 210251,
+# 211550, 211613): lane found, crossing and flare frames within 1 of 146.
+# Recheck on the daylight recordings (plan step P2c, decision 023): if the
+# front's Otsu goes above 170, widen the clamp or split it per camera (P4).
 ROAD_V_T_MIN = 60
 ROAD_V_T_MAX = 170
 

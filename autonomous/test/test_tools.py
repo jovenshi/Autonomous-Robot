@@ -431,3 +431,18 @@ def test_survey_reports_raw_otsu_clipping_and_lane(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "rec" in out and "raw Otsu" in out
 
+
+def test_compare_cuts_reports_lane_and_cues_per_cut(tmp_path, capsys):
+    from tools import compare_cuts
+    make_recording(tmp_path / "rec", [0, 10, 20])
+    assert set(compare_cuts.cuts(config).values()) == {
+        (146, 146), (0, 255), (config.ROAD_V_T_MIN, config.ROAD_V_T_MAX)}
+    s = compare_cuts.recording_stats(str(tmp_path / "rec"), config)
+    # scene() draws the road a constant width in pixels, so on the ground it
+    # widens with distance: a flare on every frame, whatever the cut.
+    assert s["frames"] == 3 and s["found"] == 1.0 and s["cross"] == 0 and s["flare"] == 3
+    assert compare_cuts.seam_false_cues(config) == []
+    compare_cuts.main([str(tmp_path / "rec")])
+    out = capsys.readouterr().out
+    assert "rec" in out and "seam" in out
+

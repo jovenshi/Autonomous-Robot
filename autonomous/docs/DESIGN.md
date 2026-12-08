@@ -336,8 +336,8 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
-| `turn_steer(yaw, target, cfg)` | P on yaw error, clamped to ±1, at least `TURN_MIN_STEER` |
-| `turn_done(yaw, target, settled, cfg)` | Baseline: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled). Assist (a) adds the front-camera handoff |
+| `turn_steer(yaw, target, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, inside it 0 (decision 026) |
+| `turn_done(yaw, target, yaw_rate, settled, cfg)` | Baseline: within `TURN_TOL_DEG` and turning slower than `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled). Assist (a) adds the front-camera handoff |
 | `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line. Kept but not used: an IMU lost mid-turn is a SAFE_STOP (decision 019) until this is tested like an assist |
 | `hold_steer(yaw, target, cfg)` | Gentle P (`HOLD_KP`) to hold `road_yaw` |
 | `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
@@ -529,9 +529,11 @@ centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
    speed) or `TURN_SPEED_FALLBACK_MPS_PER_UNIT` without a fresh one. The
    settled heading, the time and the speed's source are printed for each turn.
 3. **Pivot:** `turn_steer(yaw, yaw_target_deg)` at `TURN_SPEED` (0) until
-   `turn_done`: within `TURN_TOL_DEG` for `TURN_SETTLE_FRAMES` (3, start value)
-   loops in a row. `TURN_TIMEOUT_S` counts from the start of each pivot only
-   (decision 017).
+   `turn_done`: within `TURN_TOL_DEG` and turning slower than
+   `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` (3, start value) loops in a
+   row (decisions 017, 026). Steer is capped at `TURN_MAX_STEER` and is 0
+   inside the band, so the pivot slows to a stop there. `TURN_TIMEOUT_S`
+   counts from the start of each pivot only (decision 017).
 4. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
 
 ### Motor authority
@@ -805,7 +807,7 @@ or the course; start values are marked; `None` means not measured.
 | `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |
 | `REACQUIRE_TIMEOUT_S` **(planned)** | 5.0 s of driving (start value) | REACQUIRE |
 | `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health |
-| `RECOVER_DEG`, `RECOVER_TIMEOUT_S` | 20°, 3.0 s | recovery pivot |
+| `RECOVER_DEG`, `RECOVER_TIMEOUT_S`, `RECOVER_KP` | 20°, 3.0 s, 0.02 per deg | recovery pivot |
 
 ### Turns and junction crossing
 
@@ -813,8 +815,8 @@ or the course; start values are marked; `None` means not measured.
 | --- | --- | --- |
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
-| `TURN_KP`, `TURN_MIN_STEER` | 0.02 per deg, 0.053 (MEASURED) | `turn_steer` |
-| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES` | 3°, 3 loops (start value) | `turn_done` |
+| `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED) | `turn_steer` |
+| `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
 | `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.26 m (true −0.18 assuming the 8 cm short estimate), 75°, 0.70 m (start values, decision 025) | left turn's two stages |
 | `TURN_DIAGONAL_MAX_S`, `TURN_SPEED_FALLBACK_MPS_PER_UNIT` | 5.0 s, 0.78 m/s per unit (MEASURED 2026-11-15) | left turn's diagonal |
@@ -843,7 +845,7 @@ or the course; start values are marked; `None` means not measured.
 | `LEFT_CHANNEL`, `RIGHT_CHANNEL`, `LEFT_INVERT`, `RIGHT_INVERT` | 2, 1, True, True (confirmed on the bench) | `set` |
 | `STEER_GAIN`, `MOTOR_DEADBAND` | 1.0, 0.15 | `mix`, `set` |
 | `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND`, `STEER_DEADBAND_RAMP`, `STEER_TRIM` | MEASURED per speed; 0.063; 0.02; MEASURED | `mix`, sim |
-| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S` | 0.054, 0.07 (MEASURED), None | sim |
+| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S`, `PIVOT_LAG_S`, `PIVOT_MAX_DPS` | 0.054, 0.07 (MEASURED), None, 0.18 s, 210°/s (FITTED to four mat pivots, decision 026) | sim |
 | `SPEED_MPS_PER_UNIT` | 0.926 (MEASURED, steering test) | sim, steering tools, start values |
 | `STEER_TEST_*` | test plan | `tools/steer_test.py` |
 

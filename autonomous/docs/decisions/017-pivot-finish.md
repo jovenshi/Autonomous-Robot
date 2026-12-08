@@ -1,7 +1,7 @@
 # 017: How the pivot finishes, and what its timeout counts
 
 - **Date:** 2026-11-30
-- **Status:** decided
+- **Status:** decided; the settle rule also needs a low yaw rate since 026
 
 ## Decision
 

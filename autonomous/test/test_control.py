@@ -105,9 +105,11 @@ def test_lost_lane_holds_last_steer(no_smoothing):
 # ---------------------------------------------------------------- turn controller
 
 def test_turn_steer_direction_and_floor():
-    assert turn_steer(0.0, 90.0, config) == 1.0                    # big error, clamped
-    assert turn_steer(0.0, 1.0, config) == config.TURN_MIN_STEER   # small error, floored
-    assert turn_steer(0.0, -1.0, config) == -config.TURN_MIN_STEER
+    assert turn_steer(0.0, 90.0, config) == config.TURN_MAX_STEER  # big error, capped
+    small = config.TURN_TOL_DEG + 0.5                              # just outside the band
+    assert turn_steer(0.0, small, config) == config.TURN_MIN_STEER # floored
+    assert turn_steer(0.0, -small, config) == -config.TURN_MIN_STEER
+    assert turn_steer(0.0, config.TURN_TOL_DEG - 0.5, config) == 0.0   # inside: let it stop
     assert turn_steer(10.0, 10.0, config) == 0.0
 
 
@@ -115,10 +117,12 @@ def test_turn_done_settles_for_turn_settle_frames():
     # Decision 017: within TURN_TOL_DEG for TURN_SETTLE_FRAMES loops in a row.
     settled = 0
     for i in range(config.TURN_SETTLE_FRAMES - 1):
-        done, settled = turn_done(88.5, 90.0, settled, config)
+        done, settled = turn_done(88.5, 90.0, 0.0, settled, config)
         assert not done and settled == i + 1
-    assert turn_done(88.5, 90.0, settled, config) == (True, config.TURN_SETTLE_FRAMES)
-    assert turn_done(80.0, 90.0, settled, config) == (False, 0)      # swung out: starts again
+    assert turn_done(88.5, 90.0, 0.0, settled, config) == (True, config.TURN_SETTLE_FRAMES)
+    assert turn_done(80.0, 90.0, 0.0, settled, config) == (False, 0)      # swung out: starts again
+    # Decision 026: inside the band but still swinging through it is not settled.
+    assert turn_done(89.0, 90.0, config.TURN_SETTLE_MAX_DPS + 1, 2, config) == (False, 0)
 
 
 def front_result(conf, heading):

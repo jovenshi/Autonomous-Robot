@@ -8,6 +8,7 @@ import math
 import os
 import sys
 import threading
+import types
 
 import pytest
 
@@ -186,23 +187,33 @@ def test_a_pivot_that_never_settles_times_out(drive, sign, s, reason):
 
 def test_last_pivot_settles_near_the_deadband_without_hunting():
     # The left turn's last pivot is only 90 - TURN_LEFT_PIVOT1_DEG (15 deg):
-    # turn_steer starts at 0.3 and falls to TURN_MIN_STEER, close to the
-    # robot's pivot deadband. On the measured robot model (tools/lane_sim
-    # Plant: STEER_DEADBAND, dead time, lag, pivot gain) it must settle
-    # within TURN_TIMEOUT_S, with the steer changing sign at most once.
+    # turn_steer starts at TURN_KP x 15 and falls to TURN_MIN_STEER near the
+    # target. Every command it can give reaches the wheels above
+    # MOTOR_DEADBAND (mix's STEER_DEADBAND lift, then the Sabertooth's own
+    # lift), and on the robot model (tools/lane_sim Plant: STEER_DEADBAND,
+    # dead time, the pivot's fitted lag and rate limit) it settles within
+    # TURN_TIMEOUT_S, the steer changing sign at most once.
     from control.mixer import mix
     from control.turn_controller import turn_done, turn_steer
     from robot_types import DriveCmd
     from tools.lane_sim import Plant
+    from hal.sabertooth import SabertoothDriver
+    lift = SabertoothDriver._with_deadband
+    driver = types.SimpleNamespace(cfg=config)
+    for error in (15.0, 5.0, config.TURN_TOL_DEG + 0.5):   # through to the floor, outside the band
+        wheel = mix(DriveCmd(config.TURN_SPEED, turn_steer(0.0, error, config)), config).right
+        assert lift(driver, wheel) > config.MOTOR_DEADBAND and wheel > 0
     dt = 1.0 / config.CONTROL_HZ
-    plant, yaw, target, settled, signs = Plant(config, dt), 0.0, 90.0 - config.TURN_LEFT_PIVOT1_DEG, 0, []
+    plant, yaw, rate, target, settled, signs = Plant(config, dt), 0.0, 0.0, 90.0 - config.TURN_LEFT_PIVOT1_DEG, 0, []
     for i in range(int(config.TURN_TIMEOUT_S * config.CONTROL_HZ)):
         steer = turn_steer(yaw, target, config)
-        done, settled = turn_done(yaw, target, settled, config)
+        done, settled = turn_done(yaw, target, rate, settled, config)
         if done:
             break
-        signs.append(steer > 0)
-        yaw += plant.step(mix(DriveCmd(config.TURN_SPEED, steer), config), config.TURN_SPEED) * dt
+        if steer:
+            signs.append(steer > 0)
+        rate = plant.step(mix(DriveCmd(config.TURN_SPEED, steer), config), config.TURN_SPEED)
+        yaw += rate * dt
     assert done, f"not settled in {config.TURN_TIMEOUT_S} s (yaw {yaw:.1f})"
     assert sum(a != b for a, b in zip(signs, signs[1:])) <= 1
 
@@ -373,12 +384,12 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     sys_.commands.put(UiCommand.MODE_DRIVE)
     sys_.commands.put(UiCommand.START)
     dt = 1.0 / config.CONTROL_HZ
-    plant, x, y, yaw, states, phases, poses = Plant(config, dt), start_x, 0.0, 0.0, [], [], []
+    plant, x, y, yaw, rate, states, phases, poses = Plant(config, dt), start_x, 0.0, 0.0, 0.0, [], [], []
     for i in range(int(seconds * config.CONTROL_HZ)):
         t = 1.0 + i * dt
         phase = sys_.behaviour.turn_phase
         bias = (pivot1_err_deg if phase == "pivot1" else 0.0) + (turn_err_deg if phase else 0.0)
-        sys_.imu_slot.set(Imu(yaw + bias, 0.0, True, 3, 0.0, t))
+        sys_.imu_slot.set(Imu(yaw + bias, rate, True, 3, 0.0, t))
         frame = Frame(junction_scene(x - short_m, lateral=-y, yaw_deg=-yaw), t, i + 1, "front")
         sys_.front_slot.set(process_front_frame(frame, False, config))
         main.control_step(sys_, t)
@@ -388,7 +399,8 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
         if phase and (not phases or phases[-1] != phase):
             phases.append(phase)
         speed = sys_.last_drive.speed
-        yaw += plant.step(sys_.saber.sent[-1], speed) * dt
+        rate = plant.step(sys_.saber.sent[-1], speed)
+        yaw += rate * dt
         v = speed * MPS_PER_UNIT * (diagonal_factor if phase == "diagonal" else 1.0)
         x += v * math.cos(math.radians(yaw)) * dt
         y += v * math.sin(math.radians(yaw)) * dt
@@ -396,6 +408,11 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
         if state in (State.REACQUIRE, State.SAFE_STOP, State.IDLE) and len(states) > 2:
             break
     return states, phases, poses, sys_
+
+
+def rate_at_end(poses):
+    # deg/s over the last two poses
+    return (poses[-1][2] - poses[-2][2]) * config.CONTROL_HZ
 
 
 @pytest.mark.parametrize("sign,direction", [(SignType.LEFT, 1), (SignType.RIGHT, -1)])
@@ -406,6 +423,7 @@ def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
     x, y, yaw = poses[-1]
     road = sys_.road_yaw.get()
     assert yaw - direction * config.TURN_ANGLE_DEG == pytest.approx(road.yaw_deg - direction * config.TURN_ANGLE_DEG, abs=config.TURN_TOL_DEG)
+    assert abs(rate_at_end(poses)) < config.TURN_SETTLE_MAX_DPS * 2      # slowed, not swinging through
     # On the new road's centre line, within the 5 cm offset lane following is checked
     # against (the left turn ends about 3.6 cm long here: pivot 1 on the frame after
     # s passes its point, the learned speed 2% low from the dashes' undercount).

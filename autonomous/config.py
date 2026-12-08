@@ -345,6 +345,7 @@ SPEED_HEADING_SLOW_RAD = 0.35   # rad (~20 deg); heading error at which speed re
 LANE_CONF_WARN = 0.4            # fused lane conf below this -> LANE_CONF_LOW
 RECOVER_DEG = 20                # deg off the road's direction (IMU) at which the robot pivots back
 RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
+RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's value until decision 026 gave turns their own)
 
 # ---------------------------------------------------------------- turns and junction crossing
 
@@ -361,10 +362,12 @@ TURN_LEFT_PIVOT1_DEG = 75       # deg from road_yaw
 TURN_LEFT_DIAGONAL_M = 0.70     # m along the first pivot's heading, to the new road's centre line
 TURN_DIAGONAL_MAX_S = 5.0       # s; a diagonal timed longer than this (implausible speed) -> SAFE_STOP. Nominal 2.5 s at 0.93 m/s per unit, 3.0 s on the fallback
 TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.235 m/s at 0.3); the diagonal's speed when no fresh learned one. 2026-12-05 the mat gave 0.92-0.96
-TURN_KP = 0.02                  # steer per deg
+TURN_KP = 0.008                 # steer per deg; 0.02 (full steer beyond 50 deg) overshot 3-16 deg on the mat, 2026-12-05 (decision 026)
 TURN_MIN_STEER = 0.053          # steer
+TURN_MAX_STEER = 0.3            # steer; the pivot's cap (was 1.0). With TURN_KP 0.008: about 4 deg overshoot, no swing back, on the fitted pivot model (decision 026)
 TURN_TOL_DEG = 3                # deg
 TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the pivot is done (start value, decision 017)
+TURN_SETTLE_MAX_DPS = 15        # deg/s; and turning slower than this, so a pivot swinging through the band isn't 'settled' (decision 026)
 TURN_HANDOFF_DEG = 15           # deg
 TURN_HANDOFF_CONF = 0.6         # conf
 VISION_TURN_STEER = 0.3         # steer
@@ -419,6 +422,12 @@ STEER_DEADBAND_RAMP = 0.02      # steer over which the deadband lift is blended 
 STEER_TRIM = {0.3: -0.0031, 0.5: 0.0083, 0.7: 0.0305} # MEASURED: {speed: steer that drives straight}; mix()
 MOTOR_DEAD_TIME_S = 0.054       # MEASURED: s from command to first movement; sim
 MOTOR_LAG_S = 0.07              # MEASURED: s, first-order time constant of the yaw response; sim
+PIVOT_LAG_S = 0.18              # FITTED: s, yaw response lag in a pivot (speed 0; more inertia than driving); sim
+PIVOT_MAX_DPS = 210             # FITTED: deg/s, the pivot's yaw rate where the wheels saturate; sim
+# The two above: fitted with the measured gain and dead time to four mat pivots on
+# 2026-12-05 at TURN_KP 0.02 (logs/run_20261205_172233, 172352, 173114, 182123:
+# 1.67-2.13 s, peaks 173-197 deg/s, overshoots 3-16 deg). The model then overstates
+# the overshoot (19 deg), the cautious side for judging the pivot's smoothness.
 CAMERA_LATENCY_S = None         # MEASURED: s from motion to the lane estimate in the loop; sim
 SPEED_MPS_PER_UNIT = 0.926      # MEASURED: forward m/s per unit of speed command; sim, lane filter
 STEER_TEST_SPEEDS = (0.3, 0.5, 0.7)        # driving speeds tested (speed 0 = pivot is always tested)

@@ -26,7 +26,7 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         # road's direction (decided there only, decision 012): pivot back in
         # place (keeps the robot over the line), then lane control re-centres.
         lane_ctrl.reset()
-        steer = max(cfg.TURN_MIN_STEER, min(cfg.STEER_MAX, cfg.TURN_KP * abs(off)))
+        steer = max(cfg.TURN_MIN_STEER, min(cfg.STEER_MAX, cfg.RECOVER_KP * abs(off)))
         return DriveCmd(speed=0.0, steer=steer if off > 0 else -steer)
     if state in LANE_STATES:
         speed = target_speed(state, est, cfg)

@@ -37,7 +37,8 @@ from robot_types import ImuSample, LaneEstimate, State  # noqa: E402
 
 # Used for anything the steering test hasn't measured yet (guesses).
 SIM_DEFAULTS = {"STEER_YAW_DPS_PER_UNIT": {0.0: 150.0}, "MOTOR_DEAD_TIME_S": 0.03,
-                "MOTOR_LAG_S": 0.10, "CAMERA_LATENCY_S": 0.06, "SPEED_MPS_PER_UNIT": 1.0}
+                "MOTOR_LAG_S": 0.10, "CAMERA_LATENCY_S": 0.06, "SPEED_MPS_PER_UNIT": 1.0,
+                "PIVOT_LAG_S": 0.10, "PIVOT_MAX_DPS": 1e9}
 SETTLE_M = 0.01                          # m; settled once |lateral| stays below this
 
 
@@ -80,13 +81,17 @@ class Plant:
         past = max(0.0, abs(steer) - cfg.STEER_DEADBAND)
         gain = interp_speed(self.values["STEER_YAW_DPS_PER_UNIT"], speed)
         drift = -steer_trim(speed, cfg) * gain
-        return math.copysign(past, steer) * gain + drift
+        rate = math.copysign(past, steer) * gain + drift
+        if speed == 0:                   # a pivot: the wheels saturate (PIVOT_MAX_DPS)
+            limit = self.values["PIVOT_MAX_DPS"]
+            rate = max(-limit, min(limit, rate))
+        return rate
 
     def step(self, motor, speed):
         # Advances one dt; returns the yaw rate the gyro would read.
         self._queue.append(self.target_rate(motor, speed))
         target = self._queue.popleft()
-        lag = max(self.values["MOTOR_LAG_S"], 1e-6)
+        lag = max(self.values["PIVOT_LAG_S" if speed == 0 else "MOTOR_LAG_S"], 1e-6)
         self.rate += (target - self.rate) * min(1.0, self.dt / lag)
         self.heading -= math.radians(self.rate) * self.dt
         mps = speed * self.values["SPEED_MPS_PER_UNIT"]

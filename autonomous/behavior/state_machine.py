@@ -328,7 +328,8 @@ class Behaviour:
             return State.SAFE_STOP
         if imu is None:
             return State.TURN
-        done, self._settled = turn_done(imu.yaw_deg, self.turn_heading_deg, self._settled, cfg)
+        done, self._settled = turn_done(imu.yaw_deg, self.turn_heading_deg, imu.yaw_rate_dps,
+                                        self._settled, cfg)
         if not done:
             return State.TURN
         if self.turn_phase == "pivot":

@@ -462,8 +462,8 @@ new run starts (decision 024).
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
-error; IMU missing, invalid or stale in IMU-steered states (planned: today only
-stale); lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
+error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
+IMU-steered states, TURN and CROSS; lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
 knocked more than `RECOVER_DEG` off `road_yaw` in a lane state, the robot pivots
 back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. Decided once, in
 `Behaviour.step` (`Behaviour.recovering`), and carried out by `drive_for_state`
@@ -563,7 +563,7 @@ REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with
 
 | Situation | Handling | SAFE_STOP reason |
 | --- | --- | --- |
-| Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data. `vision_turn_steer` is not used (decision 019) | "IMU data stale" (exists); "IMU invalid" for missing or `valid = False` |
+| Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data. `vision_turn_steer` is not used (decision 019) | "IMU data stale"; "IMU invalid" for missing or `valid = False` |
 | Heading data unusable in REACQUIRE | Handoff refused while it lasts; the REACQUIRE timeout ends it | "lane not reacquired" |
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |

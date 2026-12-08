@@ -1,8 +1,8 @@
 """Junctions in DRIVE (turn plan step 1; decisions 004, 005, 008, 009, 020):
 APPROACH as a pass starts, DECIDE on reaching the PAUSE zone and resolved in
 the same step, STOP_HOLD for a PAUSE sign, CROSS for STRAIGHT and for no
-sign. LEFT and RIGHT stop safely until the turn is built (turn step 2).
-Scripted locations, then closed loop through main's control_step on
+sign; TURN for LEFT and RIGHT (turn step 2, decisions 025, 026) and its
+faults (turn step 3, decision 019). Scripted locations, then closed loop through main's control_step on
 synthetic junction frames. No robot needed."""
 import math
 import os
@@ -27,7 +27,8 @@ def vote(sign):
 def drive_step(beh, now, s=None, sign=None, commands=()):
     # One loop in DRIVE with the location for s and the voted sign.
     from test_intersection_quiz import lane
-    return beh.step(None, None, lane(0.9, now), None, vote(sign), None, list(commands), False,
+    from test_state_machine import imu
+    return beh.step(None, None, lane(0.9, now), None, vote(sign), imu(t=now), list(commands), False,
                     now, loc(s) if s != "none" else None)
 
 
@@ -91,12 +92,13 @@ def test_the_next_junction_pauses_again(drive):
 ROAD = RoadYaw(yaw_deg=12.0, t_anchor=0.0, valid=True)
 
 
-def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9):
+def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9, heading="ok"):
     # One DRIVE loop in a turn: location at s (with a learned speed, m/s per
-    # unit, or None), IMU at yaw.
+    # unit, or None), IMU at yaw; heading "invalid" (valid = False) or
+    # "missing" (no sample) for the IMU faults.
     from dataclasses import replace
     from test_intersection_quiz import lane
-    imu = ImuSample(yaw, 0.0, True, 3, 0.0, now)
+    imu = ImuSample(yaw, 0.0, heading != "invalid", 3, 0.0, now) if heading != "missing" else None
     location = replace(loc(s), speed_mps_per_unit=speed) if s != "none" else None
     return beh.step(None, None, lane(0.9, now), road, vote(sign), imu, [], False, now, location)
 
@@ -232,6 +234,50 @@ def test_advance_is_capped(drive):
     assert turn_step(drive, t_entry + config.TURN_ADVANCE_MAX_S + 0.05, -0.3, ROAD.yaw_deg) \
         == State.SAFE_STOP
     assert drive.stop_reason == "advance did not reach the junction centre"
+
+
+@pytest.mark.parametrize("lost", ["none", None])            # no LocationObs; the pass ended
+def test_losing_the_junction_position_in_the_advance_stops(drive, lost):
+    t = start_turn(drive, SignType.RIGHT)
+    assert turn_step(drive, t + 0.03, lost, ROAD.yaw_deg) == State.SAFE_STOP
+    assert drive.stop_reason == "junction position lost"
+
+
+def left_turn_to(drive, phase):
+    # A left turn up to the start of phase, its yaw on that phase's heading.
+    # Returns the time of the last loop.
+    t = start_turn(drive, SignType.LEFT)
+    if phase == "advance":
+        return t
+    t = 2.0
+    turn_step(drive, t, config.TURN_LEFT_PIVOT1_S_M + 0.005, ROAD.yaw_deg)
+    if phase == "pivot1":
+        return t
+    t = settle(drive, t, -0.2, drive.turn_heading_deg)
+    if phase == "diagonal":
+        return t
+    t += config.TURN_LEFT_DIAGONAL_M / (0.9 * config.APPROACH_SPEED) + 0.01
+    turn_step(drive, t, -0.1, drive.turn_heading_deg)
+    return t
+
+
+@pytest.mark.parametrize("phase", ["advance", "pivot1", "diagonal", "pivot"])
+@pytest.mark.parametrize("heading", ["invalid", "missing"])
+def test_unusable_heading_stops_every_turn_phase_and_never_finishes(drive, phase, heading):
+    # Decision 019: SAFE_STOP "IMU invalid", even with the yaw on the
+    # phase's heading, where a usable IMU would settle the pivot.
+    t = left_turn_to(drive, phase)
+    assert drive.turn_phase == phase
+    assert turn_step(drive, t + 0.03, -0.1, drive.turn_heading_deg, heading=heading) \
+        == State.SAFE_STOP
+    assert drive.stop_reason == "IMU invalid" and drive.turn_finished is None
+
+
+def test_stop_cancels_a_turn(drive):
+    t = left_turn_to(drive, "pivot1")
+    assert drive_step(drive, t + 0.03, -0.1, commands=[UiCommand.STOP]) == State.IDLE
+    assert drive.turn_phase is None and drive.turn_direction is None
+    assert drive.stop_reason is None
 
 
 def test_a_pass_first_seen_past_pause_still_decides(drive):

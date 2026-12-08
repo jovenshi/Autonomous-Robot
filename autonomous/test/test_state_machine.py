@@ -108,6 +108,21 @@ def test_stale_imu_stops_imu_steered_states(b, state):
     assert b.stop_reason == "IMU data stale"
 
 
+@pytest.mark.parametrize("state", [State.TURN, State.CROSS])
+@pytest.mark.parametrize("sample", [None, ImuSample(0.0, 0.0, False, 3, 0.0, 2.0)])
+def test_missing_or_invalid_imu_stops_imu_steered_states(b, state, sample):
+    # Decision 019; BUILD_STATUS row 4.
+    b._enter(state, 1.0)
+    assert step(b, 2.0, imu_s=sample) == State.SAFE_STOP
+    assert b.stop_reason == "IMU invalid"
+
+
+@pytest.mark.parametrize("sample", [None, ImuSample(0.0, 0.0, False, 3, 0.0, 2.0)])
+def test_missing_or_invalid_imu_does_not_stop_lane_following(b, sample):
+    start(b, 1.0)
+    assert step(b, 2.0, imu_s=sample) == State.LANE_FOLLOW
+
+
 def test_no_safety_checks_while_idle(b):
     assert step(b, 5.0, lane_e=lane(ok=False), motor_error=True) == State.IDLE
 

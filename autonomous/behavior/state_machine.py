@@ -10,7 +10,8 @@ pass starts -> DECIDE on reaching the PAUSE zone, resolved in the same step
 (decision 020) -> STOP_HOLD for STOP_HOLD_S then DECIDE again with the pause
 served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
 decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, pivot to
-road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2); and for the
+road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2; faults in
+docs/DESIGN.md's Failure outcomes, turn step 3); and for the
 intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
 behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
     LANE_FOLLOW -> APPROACH in READ_SIGN and PAUSE
@@ -158,9 +159,12 @@ class Behaviour:
         # Reason to stop, or None.
         if motor_error:
             return "motor serial error"
-        if (self.state in _IMU_STEER_STATES and imu is not None
-                and now - imu.t > self.cfg.MAX_OBS_AGE_S):
-            return "IMU data stale"
+        if self.state in _IMU_STEER_STATES:
+            # Never steer, or finish a turn, on missing heading data (019).
+            if imu is None or not imu.valid:
+                return "IMU invalid"
+            if now - imu.t > self.cfg.MAX_OBS_AGE_S:
+                return "IMU data stale"
         if self.state in LANE_STATES and now - self._lane_seen_t > self.cfg.LANE_LOST_TIMEOUT_S:
             return "lane lost"
         return None
@@ -310,7 +314,10 @@ class Behaviour:
         left = self.turn_direction > 0
         loc = self.location
         s = -loc.dist_to_centre_m if loc is not None and loc.dist_to_centre_m is not None else None
-        if s is not None and s >= (cfg.TURN_LEFT_PIVOT1_S_M if left else cfg.TURN_PIVOT_S_M):
+        if s is None:                      # the pass ended or was lost (decision 019)
+            self._fault = "junction position lost"
+            return State.SAFE_STOP
+        if s >= (cfg.TURN_LEFT_PIVOT1_S_M if left else cfg.TURN_PIVOT_S_M):
             if left:
                 self._set_phase("pivot1", self._road_deg + cfg.TURN_LEFT_PIVOT1_DEG, now)
             else:
@@ -326,8 +333,6 @@ class Behaviour:
         if now - self._phase_t > cfg.TURN_TIMEOUT_S:
             self._fault = "first pivot timeout" if self.turn_phase == "pivot1" else "turn timeout"
             return State.SAFE_STOP
-        if imu is None:
-            return State.TURN
         done, self._settled = turn_done(imu.yaw_deg, self.turn_heading_deg, imu.yaw_rate_dps,
                                         self._settled, cfg)
         if not done:

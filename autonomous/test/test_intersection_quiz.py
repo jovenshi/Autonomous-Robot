@@ -22,6 +22,7 @@ from robot_types import (Frame, LaneEstimate, LatestValue, LocationObs, RunMode,
                          State, UiCommand, Zone)
 from test_location import junction_scene  # noqa: E402
 from test_main import FakeCam, FakeSaber  # noqa: E402
+from test_state_machine import imu  # noqa: E402
 
 ORDER = (Zone.CONTINUE, Zone.READ_SIGN, Zone.PAUSE, Zone.ENTERING, Zone.TURN, Zone.EXITING,
          Zone.CONTINUE)
@@ -41,7 +42,8 @@ def lane(conf=0.9, t=0.0):
 
 
 def step(beh, now, s=None, commands=(), conf=0.9):
-    return beh.step(None, None, lane(conf, now), None, None, None, list(commands), False, now,
+    # A fresh, valid IMU: CROSS stops without one (decision 019).
+    return beh.step(None, None, lane(conf, now), None, None, imu(t=now), list(commands), False, now,
                     loc(s) if s != "none" else None)
 
 
@@ -172,6 +174,7 @@ def run_quiz(start_s, seconds, capsys, end_s=None, mode=UiCommand.MODE_INTERSECT
     # seen, true s at the end, loops paused).
     end_s = config.LOCATION_PASS_END_M + 0.1 if end_s is None else end_s
     sys_ = make_quiz_system(voter)
+    sys_.imu = object()                                       # an IMU is fitted; CROSS needs it (019)
     sys_.commands.put(mode)
     sys_.commands.put(UiCommand.START)
     s_true, dt, zones, states, paused = start_s, 1.0 / config.CONTROL_HZ, [], [], 0
@@ -179,6 +182,7 @@ def run_quiz(start_s, seconds, capsys, end_s=None, mode=UiCommand.MODE_INTERSECT
         t = 1.0 + i * dt
         frame = Frame(junction_scene(s_true), t, i + 1, "front")
         sys_.front_slot.set(process_front_frame(frame, False, config))
+        sys_.imu_slot.set(imu(t=t))                           # on the line, heading straight
         main.control_step(sys_, t)
         s_true += sys_.last_drive.speed * MPS_PER_UNIT * dt
         loc_ = sys_.behaviour.location

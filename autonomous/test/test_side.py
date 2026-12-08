@@ -233,7 +233,7 @@ def test_control_loop_uses_the_side_camera(tmp_path):
     assert main._fps(sys_) == {"front": 30.0, "side": 19.0}
     sys_.loop_log.close()
     with open(sys_.loop_log.path) as f:
-        assert f.read().splitlines()[-1].endswith(",ROAD,,,")   # no edge yet, no stop reason
+        assert f.read().splitlines()[-1].endswith(",ROAD,,,,")  # no edge yet, no stop reason, not in REACQUIRE
     main.shutdown(sys_)
     assert sys_.side_cam.stopped
 

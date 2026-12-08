@@ -356,7 +356,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
-| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`) |
+| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`) and REACQUIRE's driving time (`reacquire_s`) |
 
 ## Location service
 
@@ -557,7 +557,15 @@ REACQUIRE hands back to LANE_FOLLOW after `REACQUIRE_FRAMES` loops in a row with
 - fresh front lane conf ≥ `REACQUIRE_CONF`;
 - |front heading error| < `TURN_HANDOFF_DEG`;
 - IMU yaw within `TURN_HANDOFF_DEG` of the target: the turn's `yaw_target_deg`,
-  or `road_yaw` after CROSS.
+  or `road_yaw` after CROSS. Both are `road_yaw` as REACQUIRE sees it: it is
+  not anchored in REACQUIRE, and after a turn `after_turn` has moved it to the
+  turn's target.
+
+The same loops with the lane checks met but the IMU check failed end in
+"wrong branch". With the heading unusable (IMU missing, invalid or stale, or
+`road_yaw` never anchored) neither count runs. The loop log's `reacquire_s`
+holds REACQUIRE's driving time each loop, and its final value on the loop
+that leaves it.
 
 ### Failure outcomes
 
@@ -665,8 +673,7 @@ step.
 4. **REACQUIRE handoff rule.**
    - Files: `behavior/state_machine._on_reacquire`, `loop_log.py`.
    - Config: `REACQUIRE_TIMEOUT_S` = 5.0 (start value); `TURN_HANDOFF_DEG`
-     reused. Loop-log column for REACQUIRE duration **(proposed name
-     `reacquire_s`)**.
+     reused. Loop-log column for REACQUIRE duration, `reacquire_s`.
    - Tests: handoff after turn and after CROSS; wrong branch after
      `REACQUIRE_FRAMES`; timeout in DRIVE and in the quiz; pauses not counted.
    - Done when: tests pass; the course trials' loop logs show REACQUIRE times.
@@ -805,7 +812,7 @@ or the course; start values are marked; `None` means not measured.
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
 | `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |
-| `REACQUIRE_TIMEOUT_S` **(planned)** | 5.0 s of driving (start value) | REACQUIRE |
+| `REACQUIRE_TIMEOUT_S` | 5.0 s of driving, judging pauses not counted (start value; measure from the loop log's `reacquire_s`) | REACQUIRE → SAFE_STOP "lane not reacquired" |
 | `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health |
 | `RECOVER_DEG`, `RECOVER_TIMEOUT_S`, `RECOVER_KP` | 20°, 3.0 s, 0.02 per deg | recovery pivot |
 

@@ -23,7 +23,10 @@ At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
 has no judging pause. QUIZ_SIGNS stays in IDLE.
 """
+import math
+
 from control.turn_controller import turn_done
+from estimation.lane_fusion import is_fresh
 from estimation.road_yaw import off_road_deg
 from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
 
@@ -63,7 +66,9 @@ class Behaviour:
         self._pause_until = None
         self._last_step_t = None
         self._moving_s = 0.0               # time in this state not spent paused
-        self._reacquire_run = 0            # loops in a row with lane conf >= REACQUIRE_CONF
+        self._reacquire_run = 0            # REACQUIRE loops in a row meeting the handoff rule
+        self._wrong_run = 0                # REACQUIRE loops in a row: lane right, IMU off (wrong branch)
+        self.reacquire_s = None            # driving time in REACQUIRE, set each REACQUIRE step (loop log)
         self._stop_done = False            # this junction's PAUSE served (STOP_HOLD done)
         self._pass_sign = None             # DRIVE: the sign voted this pass, held through DECIDE
         self._pass_decided = False         # DRIVE: DECIDE has run this pass (sign reading ends)
@@ -88,7 +93,7 @@ class Behaviour:
         # sign: the SignVote (or None); location: LocationObs (DRIVE and the
         # intersection quiz), or None.
         self.location = location if self.mode != RunMode.QUIZ_SIGNS else None
-        self.turn_finished, self._fault = None, None
+        self.turn_finished, self._fault, self.reacquire_s = None, None, None
         self._update_pause(now)
         if self._apply_commands(commands, now):
             return self.state
@@ -377,12 +382,31 @@ class Behaviour:
         return State.CROSS
 
     def _on_reacquire(self, front, side, lane, road_yaw, sign, imu, now):
-        # Lane control at REACQUIRE_SPEED; LANE_FOLLOW after
-        # REACQUIRE_FRAMES loops in a row with lane conf >= REACQUIRE_CONF.
-        confident = lane is not None and lane.conf >= self.cfg.REACQUIRE_CONF
-        self._reacquire_run = self._reacquire_run + 1 if confident else 0
-        if self._reacquire_run >= self.cfg.REACQUIRE_FRAMES:
+        # Lane control at REACQUIRE_SPEED. Handoff (decision 006):
+        # LANE_FOLLOW after REACQUIRE_FRAMES loops in a row with a confident
+        # lane, its heading error and the IMU's error to road_yaw both under
+        # TURN_HANDOFF_DEG. road_yaw isn't anchored in REACQUIRE, so after a
+        # turn it is the turn's target (main: after_turn) and after CROSS the
+        # road. The lane right but the IMU off for as many loops: "wrong
+        # branch". Heading data unusable: no handoff. REACQUIRE_TIMEOUT_S of
+        # driving (pauses not counted): "lane not reacquired".
+        cfg = self.cfg
+        self.reacquire_s = self._moving_s
+        lane_ok = (lane is not None and lane.conf >= cfg.REACQUIRE_CONF
+                   and lane.heading_err_rad is not None
+                   and abs(math.degrees(lane.heading_err_rad)) < cfg.TURN_HANDOFF_DEG)
+        off = off_road_deg(imu, road_yaw) if is_fresh(imu, now, cfg) else None
+        heading_ok = off is not None and abs(off) < cfg.TURN_HANDOFF_DEG
+        self._reacquire_run = self._reacquire_run + 1 if lane_ok and heading_ok else 0
+        self._wrong_run = self._wrong_run + 1 if lane_ok and off is not None and not heading_ok else 0
+        if self._reacquire_run >= cfg.REACQUIRE_FRAMES:
             return State.LANE_FOLLOW
+        if self._wrong_run >= cfg.REACQUIRE_FRAMES:
+            self._fault = "wrong branch"
+            return State.SAFE_STOP
+        if self._moving_s > cfg.REACQUIRE_TIMEOUT_S:
+            self._fault = "lane not reacquired"
+            return State.SAFE_STOP
         return State.REACQUIRE
 
     def _on_safe_stop(self, front, side, lane, road_yaw, sign, imu, now):
@@ -408,7 +432,7 @@ class Behaviour:
             self._settled = 0
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
-        self._moving_s, self._reacquire_run = 0.0, 0
+        self._moving_s, self._reacquire_run, self._wrong_run = 0.0, 0, 0
         if state == State.IDLE:
             self._start_requested = False
         if state in (State.IDLE, State.APPROACH):

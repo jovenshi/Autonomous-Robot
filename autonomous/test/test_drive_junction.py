@@ -4,9 +4,11 @@ the same step, STOP_HOLD for a PAUSE sign, CROSS for STRAIGHT and for no
 sign. LEFT and RIGHT stop safely until the turn is built (turn step 2).
 Scripted locations, then closed loop through main's control_step on
 synthetic junction frames. No robot needed."""
+import math
 import os
 import sys
 import threading
+import types
 
 import pytest
 
@@ -14,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from behavior.state_machine import Behaviour  # noqa: E402
-from robot_types import SignType, SignVote, State, UiCommand  # noqa: E402
+from robot_types import ImuSample, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
 from test_intersection_quiz import B, loc, mid, run_quiz  # noqa: E402
 
 
@@ -84,10 +86,152 @@ def test_the_next_junction_pauses_again(drive):
     assert to_pause_zone(drive, SignType.PAUSE, t + 1.0) == State.STOP_HOLD
 
 
-@pytest.mark.parametrize("sign", [SignType.LEFT, SignType.RIGHT])
-def test_turns_stop_safely_until_built(drive, sign):
-    assert to_pause_zone(drive, sign) == State.SAFE_STOP
-    assert drive.stop_reason == "turn not built"
+# ---------------------------------------------------------------- turns (turn step 2, decision 025)
+
+ROAD = RoadYaw(yaw_deg=12.0, t_anchor=0.0, valid=True)
+
+
+def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9):
+    # One DRIVE loop in a turn: location at s (with a learned speed, m/s per
+    # unit, or None), IMU at yaw.
+    from dataclasses import replace
+    from test_intersection_quiz import lane
+    imu = ImuSample(yaw, 0.0, True, 3, 0.0, now)
+    location = replace(loc(s), speed_mps_per_unit=speed) if s != "none" else None
+    return beh.step(None, None, lane(0.9, now), road, vote(sign), imu, [], False, now, location)
+
+
+def settle(beh, t, s, yaw, loops=None):
+    # Loops at a steady yaw; returns the time after them.
+    for _ in range(loops or config.TURN_SETTLE_FRAMES):
+        t += 0.03
+        turn_step(beh, t, s, yaw)
+    return t
+
+
+def start_turn(drive, sign):
+    turn_step(drive, 1.0, mid(1), ROAD.yaw_deg, sign)
+    assert turn_step(drive, 1.03, mid(2), ROAD.yaw_deg, sign) == State.TURN   # DECIDE, same step
+    assert drive.turn_phase == "advance" and drive.turn_heading_deg == ROAD.yaw_deg
+    return 1.03
+
+
+def test_right_turn_pivots_once_at_the_centre(drive):
+    start_turn(drive, SignType.RIGHT)
+    target = ROAD.yaw_deg - config.TURN_ANGLE_DEG
+    assert drive.yaw_target_deg == target
+    turn_step(drive, 1.5, config.TURN_PIVOT_S_M - 0.02, ROAD.yaw_deg)
+    assert drive.turn_phase == "advance"
+    turn_step(drive, 2.0, config.TURN_PIVOT_S_M + 0.005, ROAD.yaw_deg)
+    assert (drive.turn_phase, drive.turn_heading_deg) == ("pivot", target)
+    t = settle(drive, 2.0, 0.0, target + 2.0, config.TURN_SETTLE_FRAMES - 1)   # inside, not yet settled
+    t = settle(drive, t, 0.0, target - 4.0, 1)                                 # swung out: starts again
+    assert drive.state == State.TURN
+    t = settle(drive, t, 0.0, target - 1.0, config.TURN_SETTLE_FRAMES - 1)
+    assert drive.state == State.TURN and drive.turn_finished is None
+    assert turn_step(drive, t + 0.03, 0.0, target - 1.0) == State.REACQUIRE
+    assert drive.turn_finished == -1                          # main turns road_yaw with it
+    assert drive.turn_phase is None and drive.yaw_target_deg is None
+
+
+@pytest.mark.parametrize("speed,source", [(0.9, "learned"), (None, "fallback")])
+def test_left_turn_two_stages(drive, capsys, speed, source):
+    # Decision 025: pivot to TURN_LEFT_PIVOT1_DEG at TURN_LEFT_PIVOT1_S_M,
+    # the timed diagonal along it, then the last pivot to the target.
+    start_turn(drive, SignType.LEFT)
+    first = ROAD.yaw_deg + config.TURN_LEFT_PIVOT1_DEG
+    target = ROAD.yaw_deg + config.TURN_ANGLE_DEG
+    turn_step(drive, 1.5, config.TURN_LEFT_PIVOT1_S_M - 0.02, ROAD.yaw_deg)
+    assert drive.turn_phase == "advance"
+    turn_step(drive, 2.0, config.TURN_LEFT_PIVOT1_S_M + 0.005, ROAD.yaw_deg)
+    assert (drive.turn_phase, drive.turn_heading_deg) == ("pivot1", first)
+    t = 2.0
+    for _ in range(config.TURN_SETTLE_FRAMES):
+        t += 0.03
+        turn_step(drive, t, -0.2, first + 1.0, speed=speed)
+    assert (drive.turn_phase, drive.turn_heading_deg) == ("diagonal", first)
+    mps = speed or config.TURN_SPEED_FALLBACK_MPS_PER_UNIT
+    duration = config.TURN_LEFT_DIAGONAL_M / (mps * config.APPROACH_SPEED)
+    out = capsys.readouterr().out
+    assert f"({source})" in out and f"in {duration:.2f} s" in out
+    turn_step(drive, t + duration - 0.05, "none", first)      # s lost in the diagonal: no matter
+    assert drive.turn_phase == "diagonal"
+    turn_step(drive, t + duration + 0.01, "none", first)
+    assert (drive.turn_phase, drive.turn_heading_deg) == ("pivot", target)
+    t = settle(drive, t + duration + 0.01, "none", target - 1.0, config.TURN_SETTLE_FRAMES - 1)
+    assert turn_step(drive, t + 0.03, "none", target - 1.0) == State.REACQUIRE
+    assert drive.turn_finished == 1
+
+
+def test_diagonal_over_its_time_limit_stops(drive):
+    start_turn(drive, SignType.LEFT)
+    turn_step(drive, 2.0, config.TURN_LEFT_PIVOT1_S_M + 0.01, ROAD.yaw_deg)
+    first = ROAD.yaw_deg + config.TURN_LEFT_PIVOT1_DEG
+    slow = config.TURN_LEFT_DIAGONAL_M / (config.TURN_DIAGONAL_MAX_S + 1.0) / config.APPROACH_SPEED
+    t = 2.0
+    for _ in range(config.TURN_SETTLE_FRAMES):
+        t += 0.03
+        state = turn_step(drive, t, -0.2, first, speed=slow)
+    assert state == State.SAFE_STOP and drive.stop_reason == "diagonal over its time limit"
+
+
+@pytest.mark.parametrize("sign,s,reason", [(SignType.LEFT, config.TURN_LEFT_PIVOT1_S_M, "first pivot timeout"),
+                                           (SignType.RIGHT, config.TURN_PIVOT_S_M, "turn timeout")])
+def test_a_pivot_that_never_settles_times_out(drive, sign, s, reason):
+    start_turn(drive, sign)
+    turn_step(drive, 2.0, s + 0.01, ROAD.yaw_deg)
+    assert turn_step(drive, 2.0 + config.TURN_TIMEOUT_S - 0.05, s + 0.01, ROAD.yaw_deg) == State.TURN
+    assert turn_step(drive, 2.0 + config.TURN_TIMEOUT_S + 0.05, s + 0.01, ROAD.yaw_deg) == State.SAFE_STOP
+    assert drive.stop_reason == reason
+
+
+def test_last_pivot_settles_near_the_deadband_without_hunting():
+    # The left turn's last pivot is only 90 - TURN_LEFT_PIVOT1_DEG (15 deg):
+    # turn_steer starts at TURN_KP x 15 and falls to TURN_MIN_STEER near the
+    # target. Every command it can give reaches the wheels above
+    # MOTOR_DEADBAND (mix's STEER_DEADBAND lift, then the Sabertooth's own
+    # lift), and on the robot model (tools/lane_sim Plant: STEER_DEADBAND,
+    # dead time, the pivot's fitted lag and rate limit) it settles within
+    # TURN_TIMEOUT_S, the steer changing sign at most once.
+    from control.mixer import mix
+    from control.turn_controller import turn_done, turn_steer
+    from robot_types import DriveCmd
+    from tools.lane_sim import Plant
+    from hal.sabertooth import SabertoothDriver
+    lift = SabertoothDriver._with_deadband
+    driver = types.SimpleNamespace(cfg=config)
+    for error in (15.0, 5.0, config.TURN_TOL_DEG + 0.5):   # through to the floor, outside the band
+        wheel = mix(DriveCmd(config.TURN_SPEED, turn_steer(0.0, error, config)), config).right
+        assert lift(driver, wheel) > config.MOTOR_DEADBAND and wheel > 0
+    dt = 1.0 / config.CONTROL_HZ
+    plant, yaw, rate, target, settled, signs = Plant(config, dt), 0.0, 0.0, 90.0 - config.TURN_LEFT_PIVOT1_DEG, 0, []
+    for i in range(int(config.TURN_TIMEOUT_S * config.CONTROL_HZ)):
+        steer = turn_steer(yaw, target, config)
+        done, settled = turn_done(yaw, target, rate, settled, config)
+        if done:
+            break
+        if steer:
+            signs.append(steer > 0)
+        rate = plant.step(mix(DriveCmd(config.TURN_SPEED, steer), config), config.TURN_SPEED)
+        yaw += rate * dt
+    assert done, f"not settled in {config.TURN_TIMEOUT_S} s (yaw {yaw:.1f})"
+    assert sum(a != b for a, b in zip(signs, signs[1:])) <= 1
+
+
+def test_no_road_direction_stops_the_turn(drive):
+    unanchored = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=False)
+    turn_step(drive, 1.0, mid(1), 0.0, SignType.LEFT, unanchored)
+    assert turn_step(drive, 1.03, mid(2), 0.0, SignType.LEFT, unanchored) == State.SAFE_STOP
+    assert drive.stop_reason == "no road direction"
+
+
+def test_advance_is_capped(drive):
+    t_entry = start_turn(drive, SignType.RIGHT)
+    assert turn_step(drive, t_entry + config.TURN_ADVANCE_MAX_S - 0.05, -0.3, ROAD.yaw_deg) \
+        == State.TURN
+    assert turn_step(drive, t_entry + config.TURN_ADVANCE_MAX_S + 0.05, -0.3, ROAD.yaw_deg) \
+        == State.SAFE_STOP
+    assert drive.stop_reason == "advance did not reach the junction centre"
 
 
 def test_a_pass_first_seen_past_pause_still_decides(drive):
@@ -213,3 +357,78 @@ def test_drive_run_holds_a_sign_seen_only_early(capsys):
     assert State.STOP_HOLD in states and State.SAFE_STOP not in states
     assert voter.calls > 10                                    # it was read on past the drop
     assert "DECIDE: PAUSE" in capsys.readouterr().out
+
+
+ESTIMATE_SHORT_M = 0.08    # the location estimate reads this much short near the centre (TURN_PIVOT_S_M)
+
+
+def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, diagonal_factor=1.0,
+             turn_err_deg=0.0, start_x=-1.6):
+    # Closed loop through main.control_step on the measured robot model: the
+    # camera sees the junction from the robot's true position and heading,
+    # with the estimate short_m short; the IMU reads the true yaw (plus
+    # pivot1_err_deg until pivot 1 settles: a settle error, and turn_err_deg through
+    # the whole turn: a road_yaw error); yaw follows
+    # tools/lane_sim's Plant; it moves along its heading at the commanded
+    # speed (times diagonal_factor in the diagonal). Runs until REACQUIRE
+    # starts. Returns (states, phases seen, poses [(x, y, yaw)], system):
+    # x along the old road from the centre, y to its left, yaw + = left.
+    import main
+    from perception.pipeline import process_front_frame
+    from robot_types import Frame, ImuSample as Imu
+    from test_intersection_quiz import MPS_PER_UNIT, make_quiz_system
+    from test_location import junction_scene
+    from tools.lane_sim import Plant
+    sys_ = make_quiz_system(FixedVoter(sign))
+    sys_.imu = object()                                       # an IMU is fitted
+    sys_.commands.put(UiCommand.MODE_DRIVE)
+    sys_.commands.put(UiCommand.START)
+    dt = 1.0 / config.CONTROL_HZ
+    plant, x, y, yaw, rate, states, phases, poses = Plant(config, dt), start_x, 0.0, 0.0, 0.0, [], [], []
+    for i in range(int(seconds * config.CONTROL_HZ)):
+        t = 1.0 + i * dt
+        phase = sys_.behaviour.turn_phase
+        bias = (pivot1_err_deg if phase == "pivot1" else 0.0) + (turn_err_deg if phase else 0.0)
+        sys_.imu_slot.set(Imu(yaw + bias, rate, True, 3, 0.0, t))
+        frame = Frame(junction_scene(x - short_m, lateral=-y, yaw_deg=-yaw), t, i + 1, "front")
+        sys_.front_slot.set(process_front_frame(frame, False, config))
+        main.control_step(sys_, t)
+        state, phase = sys_.behaviour.state, sys_.behaviour.turn_phase
+        if not states or states[-1] != state:
+            states.append(state)
+        if phase and (not phases or phases[-1] != phase):
+            phases.append(phase)
+        speed = sys_.last_drive.speed
+        rate = plant.step(sys_.saber.sent[-1], speed)
+        yaw += rate * dt
+        v = speed * MPS_PER_UNIT * (diagonal_factor if phase == "diagonal" else 1.0)
+        x += v * math.cos(math.radians(yaw)) * dt
+        y += v * math.sin(math.radians(yaw)) * dt
+        poses.append((x, y, yaw))
+        if state in (State.REACQUIRE, State.SAFE_STOP, State.IDLE) and len(states) > 2:
+            break
+    return states, phases, poses, sys_
+
+
+def rate_at_end(poses):
+    # deg/s over the last two poses
+    return (poses[-1][2] - poses[-2][2]) * config.CONTROL_HZ
+
+
+@pytest.mark.parametrize("sign,direction", [(SignType.LEFT, 1), (SignType.RIGHT, -1)])
+def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
+    states, phases, poses, sys_ = run_turn(sign)
+    assert states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE]
+    assert phases == (["advance", "pivot1", "diagonal", "pivot"] if direction > 0 else ["advance", "pivot"])
+    x, y, yaw = poses[-1]
+    road = sys_.road_yaw.get()
+    assert yaw - direction * config.TURN_ANGLE_DEG == pytest.approx(road.yaw_deg - direction * config.TURN_ANGLE_DEG, abs=config.TURN_TOL_DEG)
+    assert abs(rate_at_end(poses)) < config.TURN_SETTLE_MAX_DPS * 2      # slowed, not swinging through
+    # On the new road's centre line, within the 5 cm offset lane following is checked
+    # against (the left turn ends about 3.6 cm long here: pivot 1 on the frame after
+    # s passes its point, the learned speed 2% low from the dashes' undercount).
+    assert abs(x) < 0.05
+    out = capsys.readouterr().out
+    assert f"DECIDE: {sign.name}" in out
+    if direction > 0:
+        assert "(learned)" in out                             # the advance taught the speed

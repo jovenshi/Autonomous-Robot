@@ -43,4 +43,3 @@ before DECIDE at -0.65 m, so the vote must be held.
   15), NONE once it left. The vote held LEFT from s = -1.24 to -0.85, the
   voter dropped it, and DECIDE at the PAUSE zone (-0.64) still acted on LEFT
   (SAFE_STOP "turn not built", as designed until turn step 2).
-- Still to measure: a right-hand sign at -1.3 m.

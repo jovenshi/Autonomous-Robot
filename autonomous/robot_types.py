@@ -255,6 +255,7 @@ class LocationObs:
     t: float
     side_edge: str = ""                # the side camera's latest edge this pass ('ENTRY'/'EXIT'), or ''
     side_error_m: Optional[float] = None   # at that edge, its s minus the estimate's (+ = estimate was behind)
+    speed_mps_per_unit: Optional[float] = None  # learned from dash travel, None if never or stale (TURN diagonal)
 
 
 # ---------------------------------------------------------------- behaviour

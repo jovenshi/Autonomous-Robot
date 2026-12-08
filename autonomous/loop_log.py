@@ -15,6 +15,8 @@ voted sign; side_surface is the side camera's class of SIDE_BOX (ROAD,
 GRASS, empty when mixed or no side camera); side_edge and side_err_m are
 the side camera's latest edge this pass (ENTRY, EXIT) and, there, its s
 minus the estimate's (+ = the estimate was behind), empty until one.
+stop_reason is why the robot is in SAFE_STOP (Behaviour.stop_reason), empty
+in every other state.
 
 read_loop_log reads them back; tools/weave_report.py reads them too.
 """
@@ -24,7 +26,8 @@ import os
 
 COLUMNS = ("t", "state", "lateral_err_m", "heading_err_rad", "lane_conf",
            "yaw_deg", "yaw_rate_dps", "imu_valid", "steer", "speed",
-           "mode", "zone", "s", "loc_source", "sign", "side_surface", "side_edge", "side_err_m")
+           "mode", "zone", "s", "loc_source", "sign", "side_surface", "side_edge", "side_err_m",
+           "stop_reason")
 GAINS = ("KD_YAW", "KP_LAT", "KH", "CRUISE_SPEED")
 
 
@@ -66,10 +69,10 @@ class LoopLog:
         self._writer.writerow(COLUMNS)
 
     def write(self, now, state, lane, imu, drive, mode=None, location=None, vote=None,
-              side_surface=None):
+              side_surface=None, stop_reason=None):
         # lane: LaneEstimate; imu: fresh ImuSample or None; drive: DriveCmd;
         # mode: RunMode; location: LocationObs or None; vote: SignVote or None;
-        # side_surface: Surface or None.
+        # side_surface: Surface or None; stop_reason: SAFE_STOP's reason or None.
         self._writer.writerow((
             f"{now:.4f}", state.name,
             _cell(lane.lateral_err_m), _cell(lane.heading_err_rad), _cell(lane.conf),
@@ -80,6 +83,7 @@ class LoopLog:
             *_quiz_cells(mode, location, vote),
             side_surface.name if side_surface is not None else "",
             *_side_cells(location),
+            stop_reason or "",
         ))
 
     def close(self):

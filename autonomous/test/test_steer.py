@@ -96,7 +96,8 @@ class SimRobot:
     def __init__(self, cfg, clock, gains=TRUE_GAIN):
         truth = ns(STEER_GAIN=cfg.STEER_GAIN, STEER_DEADBAND=TRUE_DEADBAND, STEER_TRIM=TRUE_TRIM,
                    STEER_YAW_DPS_PER_UNIT=gains, MOTOR_DEAD_TIME_S=TRUE_DEAD,
-                   MOTOR_LAG_S=TRUE_LAG, SPEED_MPS_PER_UNIT=TRUE_MPS, CAMERA_LATENCY_S=0.0)
+                   MOTOR_LAG_S=TRUE_LAG, SPEED_MPS_PER_UNIT=TRUE_MPS, CAMERA_LATENCY_S=0.0,
+                   PIVOT_LAG_S=TRUE_LAG, PIVOT_MAX_DPS=1e9)   # not config's fitted pivot
         self.plant = lane_sim.Plant(truth, 1.0 / cfg.CONTROL_HZ)
         self.clock, self.slot, self.motor = clock, LatestValue(), None
         self.valid, self.stop_after, self.ticks, self.runner = True, None, 0, None

@@ -118,6 +118,7 @@ class LocationTracker:
     def __init__(self, cfg):
         self.cfg = cfg
         self._learn = deque(maxlen=cfg.LOCATION_SPEED_FRAMES)   # (metres, speed command x s)
+        self._learn_t = None             # frame time the speed was last taught
         self._prev = None                # last frame's LocationEvidence
         self._cmd_s = 0.0                # speed command x s since that frame
         self._last_t = None
@@ -222,6 +223,13 @@ class LocationTracker:
             if self._sign_gone >= self.cfg.SIGN_CUT_READINGS:
                 self.sign_cut, self._sign_at_edge = True, False
 
+    def fresh_speed(self, now):
+        # learned_speed if it was taught within LOCATION_SPEED_STALE_S, else
+        # None (LocationObs.speed_mps_per_unit; a timed TURN diagonal uses it).
+        if self._learn_t is None or now - self._learn_t > self.cfg.LOCATION_SPEED_STALE_S:
+            return None
+        return self.learned_speed()
+
     def learned_speed(self):
         # m/s per unit of speed command from recent dash travel, or None.
         cmd_s = sum(c for _, c in self._learn)
@@ -272,6 +280,7 @@ class LocationTracker:
             dt = evidence.t - self._prev.t
             if dt > 0 and self._cmd_s / dt >= self.cfg.LOCATION_SPEED_MIN_CMD:
                 self._learn.append((moved, self._cmd_s))
+                self._learn_t = evidence.t
             return moved, "dashes"
         speed = self.learned_speed()
         if speed is None:
@@ -280,7 +289,8 @@ class LocationTracker:
 
     def _observation(self, now):
         if self.s is None:
-            return LocationObs(Zone.CONTINUE, False, False, None, 0.0, "none", now)
+            return LocationObs(Zone.CONTINUE, False, False, None, 0.0, "none", now,
+                               speed_mps_per_unit=self.fresh_speed(now))
         self.position = max(self.position, zone_position(self.s, self.cfg),
                             1 if self.sign_cut else 0)
         pos = self.position
@@ -288,4 +298,5 @@ class LocationTracker:
         return LocationObs(zone=_ZONE_ORDER[pos],
                            pause_point_ready=pos >= 2, turn_point_ready=pos >= 4,
                            dist_to_centre_m=-self.s, conf=conf, source=self.source, t=now,
-                           side_edge=self.side_edge, side_error_m=self.side_error_m)
+                           side_edge=self.side_edge, side_error_m=self.side_error_m,
+                           speed_mps_per_unit=self.fresh_speed(now))

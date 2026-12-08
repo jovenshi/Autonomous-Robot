@@ -105,17 +105,24 @@ def test_lost_lane_holds_last_steer(no_smoothing):
 # ---------------------------------------------------------------- turn controller
 
 def test_turn_steer_direction_and_floor():
-    assert turn_steer(0.0, 90.0, config) == 1.0                    # big error, clamped
-    assert turn_steer(0.0, 1.0, config) == config.TURN_MIN_STEER   # small error, floored
-    assert turn_steer(0.0, -1.0, config) == -config.TURN_MIN_STEER
+    assert turn_steer(0.0, 90.0, config) == config.TURN_MAX_STEER  # big error, capped
+    small = config.TURN_TOL_DEG + 0.5                              # just outside the band
+    assert turn_steer(0.0, small, config) == config.TURN_MIN_STEER # floored
+    assert turn_steer(0.0, -small, config) == -config.TURN_MIN_STEER
+    assert turn_steer(0.0, config.TURN_TOL_DEG - 0.5, config) == 0.0   # inside: let it stop
     assert turn_steer(10.0, 10.0, config) == 0.0
 
 
-def test_turn_done_tolerance_and_handoff():
-    assert turn_done(88.0, 90.0, 0.0, config)          # within TURN_TOL_DEG
-    assert not turn_done(80.0, 90.0, 0.0, config)      # camera hasn't found the line
-    assert turn_done(80.0, 90.0, 0.8, config)          # handoff to vision
-    assert not turn_done(60.0, 90.0, 0.8, config)      # too far for handoff
+def test_turn_done_settles_for_turn_settle_frames():
+    # Decision 017: within TURN_TOL_DEG for TURN_SETTLE_FRAMES loops in a row.
+    settled = 0
+    for i in range(config.TURN_SETTLE_FRAMES - 1):
+        done, settled = turn_done(88.5, 90.0, 0.0, settled, config)
+        assert not done and settled == i + 1
+    assert turn_done(88.5, 90.0, 0.0, settled, config) == (True, config.TURN_SETTLE_FRAMES)
+    assert turn_done(80.0, 90.0, 0.0, settled, config) == (False, 0)      # swung out: starts again
+    # Decision 026: inside the band but still swinging through it is not settled.
+    assert turn_done(89.0, 90.0, config.TURN_SETTLE_MAX_DPS + 1, 2, config) == (False, 0)
 
 
 def front_result(conf, heading):
@@ -197,9 +204,20 @@ def test_deadband_never_reverses_the_inner_wheel(monkeypatch):
     assert pivot.right - pivot.left == pytest.approx(2 * (0.1 + 0.063))
 
 
-def test_turn_is_out_of_scope():
-    with pytest.raises(NotImplementedError):
-        drive_for_state(State.TURN, est(), None, None, LaneController(config), None, config)
+def test_turn_drives_by_its_phase():
+    # Advance and diagonal: hold_steer on the phase's heading at APPROACH_SPEED;
+    # pivots: turn_steer to it at TURN_SPEED; no fresh IMU: stopped pivoting.
+    imu = ImuSample(5.0, 0.0, True, 3, 0.0, 0.0)
+    turn = types.SimpleNamespace(paused=False, recovering=False, turn_phase="advance",
+                                 turn_heading_deg=10.0)
+    drive = lambda i=imu: drive_for_state(State.TURN, est(), i, turn, LaneController(config), None, config)
+    assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 10.0, config))
+    turn.turn_phase, turn.turn_heading_deg = "diagonal", 80.0
+    assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 80.0, config))
+    for phase in ("pivot1", "pivot"):
+        turn.turn_phase = phase
+        assert drive() == DriveCmd(config.TURN_SPEED, turn_steer(5.0, 80.0, config))
+        assert drive(None) == DriveCmd(0.0, 0.0)
 
 
 def test_cross_holds_the_road_direction():

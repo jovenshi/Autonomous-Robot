@@ -284,6 +284,11 @@ def control_step(sys, now):
             sys.locator.reset()
         sys.road_yaw.reset()
         road_yaw = sys.road_yaw.get() if sys.imu is not None else None
+    if sys.behaviour.turn_finished is not None:
+        # The turn's last pivot loop: the road turns with the robot until the
+        # camera re-anchors it on the new road (Turn service, Finish).
+        sys.road_yaw.after_turn(sys.behaviour.turn_finished)
+        road_yaw = sys.road_yaw.get() if sys.imu is not None else None
     _update_recording(sys, state, commands)
 
     drive = drive_for_state(state, lane, imu, sys.behaviour, sys.lane_ctrl, front, cfg, road_yaw)
@@ -305,7 +310,7 @@ def control_step(sys, now):
     quiz_location = sys.behaviour.location if in_quiz else None
     if sys.loop_log is not None:
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
-                           side.surface if side is not None else None)
+                           side.surface if side is not None else None, sys.behaviour.stop_reason)
     if sys.ui_packet_q is not None:
         include_views = sys.ui_loops % cfg.UI_IMAGE_EVERY == 0
         sys.ui_loops += 1

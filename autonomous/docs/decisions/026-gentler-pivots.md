@@ -14,8 +14,13 @@
   than `TURN_SETTLE_MAX_DPS` (15°/s) for `TURN_SETTLE_FRAMES` loops in a row.
 - The knock-recovery pivot keeps its old gain as `RECOVER_KP` (0.02); it used
   to share `TURN_KP`.
-- The pivot model (`tools/lane_sim.Plant`, speed 0) gets a lag and a rate
-  limit fitted to the mat: `PIVOT_LAG_S` 0.18 s, `PIVOT_MAX_DPS` 210°/s.
+- The pivot model (`tools/lane_sim.Plant`, speed 0) gets its own gain, lag
+  and rate limit, fitted to eight mat pivots (2026-12-08, below):
+  `PIVOT_DPS_PER_UNIT` 400°/s per unit, `PIVOT_LAG_S` 0.12 s, `PIVOT_MAX_DPS`
+  195°/s. `STEER_YAW_DPS_PER_UNIT` stays the steering test's measurement
+  (297 at speed 0, from rest); `PIVOT_DPS_PER_UNIT` None falls back to it.
+  First fit (2026-12-05, four old-gain pivots, the measured gain kept): lag
+  0.18 s, cap 210°/s.
 
 ## Why
 
@@ -68,14 +73,14 @@ cap to all eight pivots (dead time 0.054 s kept) gives gain 400-420, lag
 the cautious side. Neither fit reproduces the old pivots' long swing-backs
 (model 1.2-1.5 s against 1.6-2.1 s). A higher gain than the steering test's
 297 is plausible: every mat pivot starts from the advance with the wheels
-rolling; the steering test pivots from rest. `config.py` keeps the 026
-values until that is decided.
+rolling; the steering test pivots from rest. The refit is applied, as its own
+config value so a steering-test APPLY doesn't overwrite it.
 
 ## Affects
 
 - `control/turn_controller.py` (`turn_steer`, `turn_done`), `control/command.py`
   (recovery uses `RECOVER_KP`), `behavior/state_machine.py`, `tools/lane_sim.py`,
-  `config.py`; DESIGN.md turn phases, functions and configuration.
+  `config.py` (`PIVOT_DPS_PER_UNIT`, `PIVOT_LAG_S`, `PIVOT_MAX_DPS`); DESIGN.md turn phases, functions and configuration.
 - To measure on the mat: pivot time, overshoot and settled heading with the
   new gains, against the fitted model. Speed ramps at the diagonal's start and
   end are left for later.

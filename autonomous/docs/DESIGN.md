@@ -845,7 +845,7 @@ or the course; start values are marked; `None` means not measured.
 | `LEFT_CHANNEL`, `RIGHT_CHANNEL`, `LEFT_INVERT`, `RIGHT_INVERT` | 2, 1, True, True (confirmed on the bench) | `set` |
 | `STEER_GAIN`, `MOTOR_DEADBAND` | 1.0, 0.15 | `mix`, `set` |
 | `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND`, `STEER_DEADBAND_RAMP`, `STEER_TRIM` | MEASURED per speed; 0.063; 0.02; MEASURED | `mix`, sim |
-| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S`, `PIVOT_LAG_S`, `PIVOT_MAX_DPS` | 0.054, 0.07 (MEASURED), None, 0.18 s, 210°/s (FITTED to four mat pivots, decision 026) | sim |
+| `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S`, `PIVOT_DPS_PER_UNIT`, `PIVOT_LAG_S`, `PIVOT_MAX_DPS` | 0.054, 0.07 (MEASURED), None, 400°/s per unit, 0.12 s, 195°/s (FITTED to eight mat pivots, decision 026) | sim |
 | `SPEED_MPS_PER_UNIT` | 0.926 (MEASURED, steering test) | sim, steering tools, start values |
 | `STEER_TEST_*` | test plan | `tools/steer_test.py` |
 

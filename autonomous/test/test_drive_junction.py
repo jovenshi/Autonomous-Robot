@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from behavior.state_machine import Behaviour  # noqa: E402
-from robot_types import ImuSample, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
-from test_intersection_quiz import B, loc, mid, run_quiz  # noqa: E402
+from robot_types import ImuSample, LaneEstimate, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
+from test_intersection_quiz import B, ROAD_AHEAD, loc, mid, run_quiz  # noqa: E402
 
 
 def vote(sign):
@@ -28,7 +28,7 @@ def drive_step(beh, now, s=None, sign=None, commands=()):
     # One loop in DRIVE with the location for s and the voted sign.
     from test_intersection_quiz import lane
     from test_state_machine import imu
-    return beh.step(None, None, lane(0.9, now), None, vote(sign), imu(t=now), list(commands), False,
+    return beh.step(None, None, lane(0.9, now), ROAD_AHEAD, vote(sign), imu(t=now), list(commands), False,
                     now, loc(s) if s != "none" else None)
 
 
@@ -278,6 +278,94 @@ def test_stop_cancels_a_turn(drive):
     assert drive_step(drive, t + 0.03, -0.1, commands=[UiCommand.STOP]) == State.IDLE
     assert drive.turn_phase is None and drive.turn_direction is None
     assert drive.stop_reason is None
+
+
+# ---------------------------------------------------------------- REACQUIRE (turn step 4, decision 006)
+
+NEW_ROAD = RoadYaw(yaw_deg=ROAD.yaw_deg - config.TURN_ANGLE_DEG, t_anchor=0.0, valid=True)
+
+
+def reacquire_step(beh, now, yaw, road=NEW_ROAD, heading_deg=0.0, conf=0.9, imu=None):
+    # One REACQUIRE loop after the pass: IMU at yaw (or the sample given),
+    # the lane at conf with its heading error, road_yaw as main passes it
+    # (after a right turn: turned with after_turn).
+    imu = imu if imu is not None else ImuSample(yaw, 0.0, True, 3, 0.0, now)
+    lane_e = LaneEstimate(0.0, math.radians(heading_deg), conf, now)
+    return beh.step(None, None, lane_e, road, None, imu, [], False, now, None)
+
+
+def right_turn_to_reacquire(drive):
+    # A right turn through to REACQUIRE; returns the time of its last loop.
+    start_turn(drive, SignType.RIGHT)
+    turn_step(drive, 2.0, config.TURN_PIVOT_S_M + 0.005, ROAD.yaw_deg)
+    t = settle(drive, 2.0, 0.0, NEW_ROAD.yaw_deg)
+    assert drive.state == State.REACQUIRE
+    return t
+
+
+def reacquire_loops(beh, t, loops, *args, **kwargs):
+    # loops REACQUIRE steps 0.03 s apart; returns (last state, time).
+    for _ in range(loops):
+        t += 0.03
+        state = reacquire_step(beh, t, *args, **kwargs)
+    return state, t
+
+
+def test_handoff_after_a_turn_needs_the_new_road_heading(drive):
+    t = right_turn_to_reacquire(drive)
+    state, t = reacquire_loops(drive, t, config.REACQUIRE_FRAMES - 1, NEW_ROAD.yaw_deg + 5.0)
+    assert state == State.REACQUIRE and drive.reacquire_s == pytest.approx(0.12)
+    state, t = reacquire_loops(drive, t, 1, NEW_ROAD.yaw_deg + 5.0)
+    assert state == State.LANE_FOLLOW and drive.reacquire_s == pytest.approx(0.15)
+
+
+def test_handoff_after_cross_needs_the_road_heading(drive):
+    assert to_pause_zone(drive, SignType.STRAIGHT) == State.CROSS
+    assert drive_step(drive, 2.0, B[5] + 0.02) == State.REACQUIRE
+    state, _ = reacquire_loops(drive, 2.0, config.REACQUIRE_FRAMES, -4.0, ROAD_AHEAD)
+    assert state == State.LANE_FOLLOW
+
+
+@pytest.mark.parametrize("off", [config.TURN_HANDOFF_DEG + 2.0, config.TURN_ANGLE_DEG])
+def test_a_confident_lane_facing_the_wrong_way_is_the_wrong_branch(drive, off):
+    t = right_turn_to_reacquire(drive)
+    state, t = reacquire_loops(drive, t, config.REACQUIRE_FRAMES - 1, NEW_ROAD.yaw_deg + off)
+    assert state == State.REACQUIRE
+    state, t = reacquire_loops(drive, t, 1, NEW_ROAD.yaw_deg + off)
+    assert state == State.SAFE_STOP and drive.stop_reason == "wrong branch"
+
+
+def test_a_lane_at_too_steep_an_angle_is_no_handoff(drive):
+    t = right_turn_to_reacquire(drive)
+    steep = config.TURN_HANDOFF_DEG + 2.0
+    state, _ = reacquire_loops(drive, t, 2 * config.REACQUIRE_FRAMES, NEW_ROAD.yaw_deg, heading_deg=steep)
+    assert state == State.REACQUIRE                           # nor a wrong branch: the lane isn't right
+
+
+@pytest.mark.parametrize("unusable", ["invalid", "stale", "no road"])
+def test_unusable_heading_refuses_the_handoff_until_the_timeout(drive, unusable):
+    t0 = right_turn_to_reacquire(drive)
+    def loop(t):
+        imu = {"invalid": ImuSample(NEW_ROAD.yaw_deg, 0.0, False, 3, 0.0, t),
+               "stale": ImuSample(NEW_ROAD.yaw_deg, 0.0, True, 3, 0.0, t - 1.0)}.get(unusable)
+        road = RoadYaw(0.0, 0.0, False) if unusable == "no road" else NEW_ROAD
+        return reacquire_step(drive, t, NEW_ROAD.yaw_deg, road, imu=imu)
+    t = t0
+    while t < t0 + config.REACQUIRE_TIMEOUT_S - 0.05:
+        t += 0.03
+        assert loop(t) == State.REACQUIRE
+    assert loop(t0 + config.REACQUIRE_TIMEOUT_S + 0.05) == State.SAFE_STOP
+    assert drive.stop_reason == "lane not reacquired"
+
+
+def test_reacquire_times_out_in_drive_on_a_weak_lane(drive):
+    t0 = right_turn_to_reacquire(drive)
+    weak = config.REACQUIRE_CONF - 0.1
+    assert reacquire_step(drive, t0 + config.REACQUIRE_TIMEOUT_S - 0.05, NEW_ROAD.yaw_deg, conf=weak) \
+        == State.REACQUIRE
+    assert reacquire_step(drive, t0 + config.REACQUIRE_TIMEOUT_S + 0.05, NEW_ROAD.yaw_deg, conf=weak) \
+        == State.SAFE_STOP
+    assert drive.stop_reason == "lane not reacquired"
 
 
 def test_a_pass_first_seen_past_pause_still_decides(drive):

@@ -340,6 +340,7 @@ LANE_GAIN_SPEED_SCALING = False # scale lateral/heading gains by CRUISE_SPEED / 
 LANE_GAIN_MIN_SPEED = 0.2       # 0-1; speed floor for that scaling
 REACQUIRE_CONF = 0.6
 REACQUIRE_FRAMES = 5
+REACQUIRE_TIMEOUT_S = 5.0       # s of driving in REACQUIRE (judging pauses not counted) -> SAFE_STOP 'lane not reacquired'. Start value (decision 006); measure from the loop log's reacquire_s
 SPEED_MIN_SCALE = 0.4           # lowest fraction of base speed from low conf or large heading error
 SPEED_HEADING_SLOW_RAD = 0.35   # rad (~20 deg); heading error at which speed reaches SPEED_MIN_SCALE
 LANE_CONF_WARN = 0.4            # fused lane conf below this -> LANE_CONF_LOW

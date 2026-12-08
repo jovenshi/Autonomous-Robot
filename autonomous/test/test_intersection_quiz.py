@@ -18,7 +18,7 @@ from control.lane_controller import LaneController  # noqa: E402
 from estimation.location import LocationTracker  # noqa: E402
 from estimation.road_yaw import RoadYawTracker  # noqa: E402
 from perception.pipeline import process_front_frame  # noqa: E402
-from robot_types import (Frame, LaneEstimate, LatestValue, LocationObs, RunMode,  # noqa: E402
+from robot_types import (Frame, LaneEstimate, LatestValue, LocationObs, RoadYaw, RunMode,  # noqa: E402
                          State, UiCommand, Zone)
 from test_location import junction_scene  # noqa: E402
 from test_main import FakeCam, FakeSaber  # noqa: E402
@@ -37,13 +37,17 @@ def loc(s):
     return LocationObs(ORDER[pos], pos >= 2, pos >= 4, -s, 1.0, "dashes", 0.0)
 
 
+ROAD_AHEAD = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)   # the road, as the IMU's yaw 0 faces
+
+
 def lane(conf=0.9, t=0.0):
     return LaneEstimate(0.0, 0.0, conf, t)
 
 
 def step(beh, now, s=None, commands=(), conf=0.9):
-    # A fresh, valid IMU: CROSS stops without one (decision 019).
-    return beh.step(None, None, lane(conf, now), None, None, imu(t=now), list(commands), False, now,
+    # A fresh, valid IMU (CROSS stops without one, decision 019) facing along
+    # an anchored road (REACQUIRE's handoff checks the IMU against it, 006).
+    return beh.step(None, None, lane(conf, now), ROAD_AHEAD, None, imu(t=now), list(commands), False, now,
                     loc(s) if s != "none" else None)
 
 
@@ -136,6 +140,19 @@ def test_reacquire_hands_back_to_lane_follow_and_the_run_goes_on(quiz):
     assert step(quiz, t + 0.03, 0.39) == State.LANE_FOLLOW
     assert step(quiz, t + 0.06, 0.6) == State.LANE_FOLLOW          # Continue travel: drives on
     assert step(quiz, t + 0.09, None) == State.LANE_FOLLOW         # pass over: to the next junction
+
+
+def test_reacquire_timeout_counts_driving_time_only(quiz):
+    # Decision 006: REACQUIRE_TIMEOUT_S applies in the quiz too, judging
+    # pauses not counted (as CROSS_TIMEOUT_S).
+    weak = config.REACQUIRE_CONF - 0.1
+    step(quiz, 1.0, mid(4))
+    assert step(quiz, 4.0, B[5] + 0.02, conf=weak) == State.REACQUIRE and quiz.paused
+    t = 4.0 + PAUSE                                        # pause over; now drive
+    step(quiz, t, B[5] + 0.03, conf=weak)
+    assert step(quiz, t + config.REACQUIRE_TIMEOUT_S - 0.1, B[5] + 0.03, conf=weak) == State.REACQUIRE
+    assert step(quiz, t + config.REACQUIRE_TIMEOUT_S + 0.1, B[5] + 0.03, conf=weak) == State.SAFE_STOP
+    assert quiz.stop_reason == "lane not reacquired"
 
 
 def test_stop_ends_the_pause_and_mode_needs_idle(quiz):

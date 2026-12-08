@@ -422,12 +422,16 @@ STEER_DEADBAND_RAMP = 0.02      # steer over which the deadband lift is blended 
 STEER_TRIM = {0.3: -0.0031, 0.5: 0.0083, 0.7: 0.0305} # MEASURED: {speed: steer that drives straight}; mix()
 MOTOR_DEAD_TIME_S = 0.054       # MEASURED: s from command to first movement; sim
 MOTOR_LAG_S = 0.07              # MEASURED: s, first-order time constant of the yaw response; sim
-PIVOT_LAG_S = 0.18              # FITTED: s, yaw response lag in a pivot (speed 0; more inertia than driving); sim
-PIVOT_MAX_DPS = 210             # FITTED: deg/s, the pivot's yaw rate where the wheels saturate; sim
-# The two above: fitted with the measured gain and dead time to four mat pivots on
-# 2026-12-05 at TURN_KP 0.02 (logs/run_20261205_172233, 172352, 173114, 182123:
-# 1.67-2.13 s, peaks 173-197 deg/s, overshoots 3-16 deg). The model then overstates
-# the overshoot (19 deg), the cautious side for judging the pivot's smoothness.
+PIVOT_DPS_PER_UNIT = 400        # FITTED: deg/s per unit steer in a pivot (speed 0); sim. None = STEER_YAW_DPS_PER_UNIT's 0.0 entry
+PIVOT_LAG_S = 0.12              # FITTED: s, yaw response lag in a pivot (speed 0); sim
+PIVOT_MAX_DPS = 195             # FITTED: deg/s, the pivot's yaw rate where the wheels saturate; sim
+# The three above: fitted with the measured dead time (MOTOR_DEAD_TIME_S) to eight
+# mat pivots (decision 026): four at TURN_KP 0.02 on 2026-12-05 (logs/run_20261205_172233,
+# 172352, 173114, 182123) and four at the 026 gains on 2026-12-08 (run_20261208_155134,
+# 155520, 155658, 160226). The gain is above the steering test's 297 (pivots from rest);
+# mat pivots start from the advance with the wheels rolling. The model overstates the
+# 026 pivots' overshoot (3.5 against 1.7-2.6 deg) and doesn't reproduce the old ones'
+# long swing-backs.
 CAMERA_LATENCY_S = None         # MEASURED: s from motion to the lane estimate in the loop; sim
 SPEED_MPS_PER_UNIT = 0.926      # MEASURED: forward m/s per unit of speed command; sim, lane filter
 STEER_TEST_SPEEDS = (0.3, 0.5, 0.7)        # driving speeds tested (speed 0 = pivot is always tested)

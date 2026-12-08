@@ -68,8 +68,8 @@ Turned down:
   | `run_20261208_155520` | 026 | +1.9° | 2.47 s, learned 0.945 | clear | 3 cm short (start side) |
 
   All inside the 5 cm lane-following check. Right turns (`155658`,
-  `160226`): REACQUIRE read -1.1 and -0.6 cm (left of the line), tape 2 cm
-  left on the first.
+  `160226`): REACQUIRE read -1.1 and -0.6 cm (left of the line), tape about
+  2 cm left on both.
 - Optional, later: a Monte Carlo through the closed-loop sim (start ±3 cm,
   heading ±3° and ±1.5°, diagonal ±10%, independent draws) for the share of
   turns that break the 3 cm sign margin and the 5 cm end offset.

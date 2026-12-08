@@ -97,7 +97,8 @@ class SimRobot:
         truth = ns(STEER_GAIN=cfg.STEER_GAIN, STEER_DEADBAND=TRUE_DEADBAND, STEER_TRIM=TRUE_TRIM,
                    STEER_YAW_DPS_PER_UNIT=gains, MOTOR_DEAD_TIME_S=TRUE_DEAD,
                    MOTOR_LAG_S=TRUE_LAG, SPEED_MPS_PER_UNIT=TRUE_MPS, CAMERA_LATENCY_S=0.0,
-                   PIVOT_LAG_S=TRUE_LAG, PIVOT_MAX_DPS=1e9)   # not config's fitted pivot
+                   PIVOT_LAG_S=TRUE_LAG, PIVOT_MAX_DPS=1e9,   # not config's fitted pivot
+                   PIVOT_DPS_PER_UNIT=None)
         self.plant = lane_sim.Plant(truth, 1.0 / cfg.CONTROL_HZ)
         self.clock, self.slot, self.motor = clock, LatestValue(), None
         self.valid, self.stop_after, self.ticks, self.runner = True, None, 0, None
@@ -300,6 +301,27 @@ def test_sim_with_measured_drift_and_trim_ends_on_the_line():
              SPEED_MPS_PER_UNIT=TRUE_MPS)
     t, lat, _, plant = lane_sim.simulate(cfg, 0.05, 0.5, 10.0)
     assert plant.guessed == [] and abs(lat[-1]) < 0.003
+
+
+def test_pivots_use_the_fitted_pivot_gain_lag_and_cap():
+    # Speed 0 only (decision 026): PIVOT_DPS_PER_UNIT (None: the table's 0.0
+    # entry), PIVOT_MAX_DPS and PIVOT_LAG_S; driving keeps the table and MOTOR_LAG_S.
+    def plant(**kw):
+        values = dict(STEER_YAW_DPS_PER_UNIT=TRUE_GAIN, STEER_DEADBAND=0.0, STEER_TRIM=None,
+                      MOTOR_DEAD_TIME_S=0.0, MOTOR_LAG_S=0.1, PIVOT_LAG_S=0.2,
+                      PIVOT_DPS_PER_UNIT=400.0, PIVOT_MAX_DPS=1e9)
+        values.update(kw)
+        cfg = ns(**values)
+        return lane_sim.Plant(cfg, 0.01), cfg
+    p, cfg = plant()
+    motor = mix(DriveCmd(0.0, 0.2), cfg)
+    assert p.target_rate(motor, 0.0) == pytest.approx(80.0)
+    assert plant(PIVOT_DPS_PER_UNIT=None)[0].target_rate(motor, 0.0) == pytest.approx(24.0)
+    assert plant(PIVOT_MAX_DPS=50)[0].target_rate(motor, 0.0) == pytest.approx(50.0)
+    assert p.target_rate(mix(DriveCmd(0.3, 0.2), cfg), 0.3) == pytest.approx(28.0)
+    assert p.step(motor, 0.0) == pytest.approx(80.0 * 0.01 / 0.2)
+    driving = plant()[0]
+    assert driving.step(mix(DriveCmd(0.3, 0.2), cfg), 0.3) == pytest.approx(28.0 * 0.01 / 0.1)
 
 
 def test_score_and_compare_with_a_log(tmp_path):

@@ -80,6 +80,9 @@ class Plant:
         steer = (motor.right - motor.left) / (2 * cfg.STEER_GAIN)
         past = max(0.0, abs(steer) - cfg.STEER_DEADBAND)
         gain = interp_speed(self.values["STEER_YAW_DPS_PER_UNIT"], speed)
+        pivot_gain = getattr(cfg, "PIVOT_DPS_PER_UNIT", None)
+        if speed == 0 and pivot_gain is not None:    # fitted to mat pivots (decision 026)
+            gain = pivot_gain
         drift = -steer_trim(speed, cfg) * gain
         rate = math.copysign(past, steer) * gain + drift
         if speed == 0:                   # a pivot: the wheels saturate (PIVOT_MAX_DPS)

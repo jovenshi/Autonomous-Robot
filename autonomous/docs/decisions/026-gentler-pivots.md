@@ -1,7 +1,7 @@
 # 026: Gentler pivots, and settled means slowed down
 
 - **Date:** 2026-12-05
-- **Status:** decided (amends 017's settle rule); revisit after the mat runs
+- **Status:** decided (amends 017's settle rule); confirmed on the mat 2026-12-08
 
 ## Decision
 
@@ -40,6 +40,36 @@ Without a rate check, three loops inside ±3° can pass while the robot swings
 through the band; it then coasts on (+10.8° on a 75° pivot at KP 0.012).
 Turned down: yaw-rate damping in `turn_steer` (it hunted on this robot's lag,
 1-8 reversals), KP 0.012 / cap 0.4 (still 8-11° over on the fitted model).
+
+## Mat results (2026-12-08)
+
+Four turns with these gains (two left, two right; `logs/run_20261208_155134`,
+`155520`, `155658`, `160226`), against the four pivots above at the old
+gains. Errors against the target: for left turns the logged target, for
+right turns the approach heading (road_yaw isn't logged), so about ±1°.
+
+| | Old gains (4 pivots) | New gains (4 pivots) |
+| --- | --- | --- |
+| Main pivot time | 1.63-2.10 s | 1.10-1.20 s |
+| Peak rate | 173-197°/s | 111-113°/s |
+| Overshoot | 5.4-13.8° | 1.7-2.6° |
+| Swing-backs | 1-2 | 0 |
+| Settled, past the target | -2.1 to +2.2° | +1.2 to +2.6° (always past) |
+| After settling | coasted up to 4° on | held |
+
+The left turn's last 15° pivot: 0.63 s, settled 1.7° and 2.5° short (zero
+steer inside the band stops it at the band's near edge). Pivot time fell
+because nothing swings back.
+
+The fitted model (gain 297°/s per unit, lag 0.18 s, cap 210°/s) is too slow
+for the new pivots: 1.40-1.57 s, 88°/s and 4.0° overshoot. Fitting gain, lag and
+cap to all eight pivots (dead time 0.054 s kept) gives gain 400-420, lag
+0.10-0.12 s, cap 195: 119°/s and 3.5° overshoot with the new gains, still on
+the cautious side. Neither fit reproduces the old pivots' long swing-backs
+(model 1.2-1.5 s against 1.6-2.1 s). A higher gain than the steering test's
+297 is plausible: every mat pivot starts from the advance with the wheels
+rolling; the steering test pivots from rest. `config.py` keeps the 026
+values until that is decided.
 
 ## Affects
 

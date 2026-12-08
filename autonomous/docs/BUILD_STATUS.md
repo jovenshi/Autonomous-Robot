@@ -11,14 +11,14 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 638.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 643.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
-- **Counts:** 5 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
-  (row 41 added in P1, row 42 in turn step 1).
-  **Open now:** 2 bugs, 0 not built, 4 rule breaches, 8 naming, 4 dead code.
+- **Counts:** 6 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
+  (row 41 added in P1, row 42 in turn step 1, row 43 in turn step 2).
+  **Open now:** 3 bugs, 0 not built, 4 rule breaches, 8 naming, 4 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
   kept on purpose (decision 012). Closed with the cruise speed change: row 40.
@@ -85,3 +85,4 @@ nothing reaches it, or it only served a dropped design item.
 | 40 | `config.py:309-310` | Every value's reason recorded in `config.py` | `CRUISE_SPEED` = 0.2 is below `APPROACH_SPEED` = 0.3 (and `CROSS_SPEED`, `REACQUIRE_SPEED` = 0.3), so the robot speeds up approaching a junction. Set from 0.6 to 0.2 in 4ba6dde (2026-10-26, "Latest work from the pi") with no reason; the approach speed has been 0.3 from the start | naming, **fixed** | `CRUISE_SPEED` set to 0.3, matching `APPROACH_SPEED`; the reason is in `config.py` and DESIGN.md |
 | 41 | `tools/weave_report.py:25`, `tools/lane_sim.py:142` | No duplicate helpers | Two more loop-log readers beside `loop_log.read_loop_log`: `weave_report.read_log` (also returns the gains line) and an inline reader in `lane_sim`. Found in P1, left out to keep that PR to the approved list | rule breach | Read the rows with `loop_log.read_loop_log`; `weave_report` keeps reading its gains line |
 | 42 | `perception/location.py:90` (`_on_wide_road`) | Location service: crossing-line cue | On `run_20261201_211550` (seq 2411-2490) and `run_20261201_211613` (seq 3070-3131) the robot approaches a real junction (flare cue correct, 0.7-1.1 m) but no frame gives a crossing cue: the cross line's dashes cover 78-84% of the width, above `CROSS_LINE_MIN_FRAC`, but the road mask is speckled (raw Otsu 110-148), so the road's span at those rows never reaches the cross road's width and `_on_wide_road` is False. Same with the fixed cut of 146, so not from P2. Without it, s comes from the flare and dashes only | bug, **fixed** | `_on_wide_road` closes the road mask's holes up to `CROSS_ROAD_CLOSE_PX` = 11 (TUNED) before the width test. 211550: crossing cue on 80 frames from 1.26 m; 211613: 46 from 1.09 m (7 px: only from 0.88 m). 210216 / 210251: same range (1.29-0.66 m), more frames (101 / 86 against 68 / 68). No crossing or flare cue on `test/data/seam/`; six of these frames are in `test/data/crossing/` |
+| 43 | `hal/exposure.py:34` (`lock_after_warmup`), `hal/camera.py:147` | Perception works across the course's lighting | Exposure and colour gains (`ColourGains`) are locked once, `CAM_WARMUP_S` after start-up, on whatever the camera sees then; nothing logs the locked values. On 2026-12-08 daylight faded between runs: first-frame mean B/G/R went from 111/131/115 (`run_20261208_155145`, 15:51) to 97/103/78 (`155850`, `155916`, 15:58-15:59), each run with its own fresh lock. On the last two the sign reader saw no sign at all (the robot drove straight past a right-turn sign twice) and idle lane conf fell from 0.96 to 0.42. With the blinds closed and a new lock (`160253`) it read RIGHT again. A lock taken while the robot is being moved also lowers lane conf (`155707`, conf 0.47) | bug | P2b: locked against managed exposure and colour; log the locked exposure, gain and colour gains (loop-log header or `meta.json`) so runs can be compared; check why a fresh lock in dimmer light gives darker frames (exposure cap `EXPOSURE_MAX_US` with gain at `EXPOSURE_GAIN_MAX`?) |

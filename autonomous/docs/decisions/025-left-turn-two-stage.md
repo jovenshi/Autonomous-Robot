@@ -1,7 +1,7 @@
 # 025: Left turns in two stages, clear of the sign
 
 - **Date:** 2026-12-05
-- **Status:** decided (amends 007: where the turn pivots); robustness to revisit after the mat runs
+- **Status:** decided (amends 007: where the turn pivots); mat-checked 2026-12-05 and 2026-12-08
 
 ## Decision
 
@@ -40,7 +40,7 @@ Turned down:
   road) except long back-and-forth shuffles that need centimetre position
   control, which the robot doesn't have (no wheel encoders).
 
-### Robustness (revisit after the mat runs)
+### Robustness
 
 - Worst case of the model: with the pivot start ±3 cm, the heading held over
   the diagonal ±3° (`TURN_TOL_DEG`) and the diagonal ±10% long, the left turn
@@ -53,10 +53,23 @@ Turned down:
   of `tools/lane_sim.Plant`), no errors, pivot 1 at the design point: 4.0 cm
   from the sign, ends 1.6 cm past the new line. Pivot 1 starting 2 cm late
   (true −0.16) cuts the gap to 2.3 cm, so its start matters most for the sign.
-- A tighter pivot-1 settle (±1.5°) isn't reachable with today's pivot tuning:
-  on the three mat pivots the yaw was still moving 1-2.5° per loop when it
-  settled, after overshoots of 4-12°. It would need a slower or damped finish
-  (lower `TURN_KP`, or yaw-rate damping).
+- Pivot 1's settle: at the old gains the yaw was still moving 1-2.5° per
+  loop when it settled, after overshoots of 4-12°. With decision 026's gains
+  it settles still, 1.2° and 1.9° past 75° on the mat, so the heading error
+  over the diagonal is now about 2°, inside the ±3° worst case above. A ±1.5°
+  settle is in reach but wasn't needed on these runs.
+- On the mat (left arm 137 cm; tape, since REACQUIRE can't see the line
+  after a left turn there):
+
+  | Run | Gains | Pivot 1 settled | Diagonal | Sign | End offset |
+  | --- | --- | --- | --- | --- | --- |
+  | `run_20261205_182123` | old | -2.1° | 2.39 s, learned 0.977 | clear | +4 cm |
+  | `run_20261208_155134` | 026 | +1.2° | 2.53 s, learned 0.924 | clear | 2 cm short (start side) |
+  | `run_20261208_155520` | 026 | +1.9° | 2.47 s, learned 0.945 | clear | 3 cm short (start side) |
+
+  All inside the 5 cm lane-following check. Right turns (`155658`,
+  `160226`): REACQUIRE read -1.1 and -0.6 cm (left of the line), tape 2 cm
+  left on the first.
 - Optional, later: a Monte Carlo through the closed-loop sim (start ±3 cm,
   heading ±3° and ±1.5°, diagonal ±10%, independent draws) for the share of
   turns that break the 3 cm sign margin and the 5 cm end offset.

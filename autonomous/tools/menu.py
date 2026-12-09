@@ -56,6 +56,8 @@ def tools_list(cfg):
         Tool("check", "CAMERA CHECK", "2 min, before driving",
              ["-m", "tools.calib_ui", "--check"], True),
         Tool("calibrate", "CALIBRATE", "board session, 15 min", ["-m", "tools.calib_ui"], True),
+        Tool("side_calib", "SIDE CALIB", "side board session, 10 min",
+             ["-m", "tools.side_calib_ui"], True),
         Tool("steer", "STEERING TEST", "wheels move, 10 min", ["-m", "tools.steer_test"], True),
         Tool("imu", "IMU CHECK", "sign check, terminal", ["-m", "tools.imu_drift_test"], False),
         Tool("record", "RECORD", "20 s of camera, terminal",
@@ -74,6 +76,10 @@ def status_lines(cfg):
     ok, text = check_status(cfg)
     lines = [("ok" if ok else "warn", text, None if ok else
               ("calibrate" if cfg.FRONT_GROUND_H is None else "check"))]
+    if cfg.SIDE_GROUND_H is None:
+        lines.append(("warn", "side camera: ground fit not done yet", "side_calib"))
+    else:
+        lines.append(("ok", "side camera: ground fit done", None))
     if cfg.STEER_YAW_DPS_PER_UNIT is None:
         lines.append(("warn", "steering response: not measured yet", "steer"))
     else:

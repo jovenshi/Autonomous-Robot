@@ -118,7 +118,20 @@ class LiveBoard:
 
 class CalibApp:
     """All screens and their logic. draw() -> image, tap()/key() -> actions,
-    tick() runs slow work (the fit) after its screen has been shown once."""
+    tick() runs slow work (the fit) after its screen has been shown once.
+    The front camera's; tools/side_calib_ui.py overrides the hooks below
+    (spots, wording, the fit and what APPLY writes) for the side camera."""
+
+    MODULE = "tools.calib_ui"
+    TIPS = TIPS
+    CONFIRM_TEXT = ("Read the tape at the nearest row of inner corners, and how far the board's "
+                    "centre is left or right of the tape.",
+                    "CHECK photo: left out of the fit, used to verify it. Tape its two near "
+                    "corners on the mat before moving it.")
+    ENTRY_LABELS = ("Nearest corner row (tape reading)", "Board centre, right (+) of the tape")
+    NEAR_FORMAT, LAT_FORMAT = ".1f", "+.1f"
+    PREVIEW_BUTTON = ("BANDS", "show on image")
+    PREVIEW_BANNER = "Board corners (red) and the bands (green) on the first photo"
 
     def __init__(self, cfg, camera, mode="session", folder=None):
         self.cfg, self.camera, self.mode = cfg, camera, mode
@@ -132,8 +145,37 @@ class CalibApp:
         self.check_result, self.last_corners, self.applied_backup = None, None, None
         self.zones, self.work, self.page_frames, self.done = [], None, 0, False
         self.flash, self.flash_t, self.tips_shown = "", 0.0, set()
+        self.live_fit = (1.0, (0, 0))
         self.page = None
         self._open_first_page(folder)
+
+    # ---------------------------------------------------------------- hooks (front camera)
+
+    def positions(self):
+        return self.cfg.CALIB_POSITIONS
+
+    def _spot_text(self, near, lat):
+        return f"nearest corner row at {near * 100:.1f} cm on the tape, centre {_side(lat)}"
+
+    def _fit(self):
+        return calibrate.fit_session(self.folder, self.cfg)
+
+    def _report_lines(self):
+        return calibrate.report_lines(self.result, self.cfg)
+
+    def _extra_lines(self):
+        return calibrate.band_lines(self.result)
+
+    def _board_note(self, board):
+        return calibrate.board_note(board, self.cfg)
+
+    def _apply_result(self):
+        # APPLY on RESULTS: writes config.py; returns the backup's path.
+        backup = self._apply(calibrate.fit_config_values(self.result))
+        check = self.result.get("check")
+        calib_status.record_check(self.cfg, bool(check and check["passed"]),
+                                  check["rms_m"] if check else None, "session")
+        return backup
 
     # ---------------------------------------------------------------- framework
 
@@ -154,12 +196,12 @@ class CalibApp:
     def go(self, page, message=""):
         self.page, self.page_frames, self.message, self.flash = page, 0, message, ""
         tip_name = "check_photo" if page == "confirm" and self._spot_role() == "check" else page
-        tip = TIPS.get(tip_name) if tip_name not in self.tips_shown else None
+        tip = self.TIPS.get(tip_name) if tip_name not in self.tips_shown else None
         self.tips_shown.add(tip_name)
         if page == "place":
-            near, lat, role = self.cfg.CALIB_POSITIONS[self.spot]
-            say(TAG, f"Spot {self.spot + 1} of {len(self.cfg.CALIB_POSITIONS)} ({role}): nearest "
-                     f"corner row at {near * 100:.1f} cm on the tape, centre {_side(lat)}.")
+            near, lat, role = self.positions()[self.spot]
+            say(TAG, f"Spot {self.spot + 1} of {len(self.positions())} ({role}): "
+                     f"{self._spot_text(near, lat)}.")
         if tip:
             say(TAG, tip)
         if message:
@@ -218,7 +260,7 @@ class CalibApp:
     def quit(self):
         if self.folder and self.rows and self.page != "applied":
             say(TAG, f"Photos kept in {self.folder}; carry on with: "
-                     f"python -m tools.calib_ui --resume {self.folder}")
+                     f"python -m {self.MODULE} --resume {self.folder}")
         self.done = True
 
     # ---------------------------------------------------------------- WELCOME
@@ -229,7 +271,7 @@ class CalibApp:
             "Robot on the course mat, camera in its driving mount. Keep both still until APPLY.",
             "Mark the rear-axle midpoint on the mat. Tape a tape measure forward from it along "
             "the robot's centreline.",
-            f"You will place the board at {len(self.cfg.CALIB_POSITIONS)} spots. Each time: its "
+            f"You will place the board at {len(self.positions())} spots. Each time: its "
             "nearest row of inner corners on the tape reading shown, square to the tape.",
             "Measure one printed square with a ruler and set it below, and the road width.",
         ], (20, 84), MAIN_W - 40, 17)
@@ -263,7 +305,7 @@ class CalibApp:
     # ---------------------------------------------------------------- PLACE
 
     def _draw_place(self, img):
-        near, lat, role = self.cfg.CALIB_POSITIONS[self.spot]
+        near, lat, role = self.positions()[self.spot]
         view = self.camera.latest()
         found = self._draw_live(img, view)
         expected = calibrate.expected_corners(self.cfg, near, lat, view.image.shape) \
@@ -272,7 +314,7 @@ class CalibApp:
             _draw_outline(img, expected, self.cfg.CALIB_PATTERN, img.shape[1] / view.image.shape[1],
                           PURPLE)
         kept = sum(r["role"] == "fit" for r in self.rows)
-        draw_banner(img, f"Spot {self.spot + 1}/{len(self.cfg.CALIB_POSITIONS)}  {role.upper()}:  "
+        draw_banner(img, f"Spot {self.spot + 1}/{len(self.positions())}  {role.upper()}:  "
                          f"near row {near * 100:.1f} cm,  centre {_side(lat)}", size=17)
         draw_banner(img, self._live_status(view, found, f"{kept} fit photos kept"),
                     GREEN if found else AMBER, top=False, size=16)
@@ -307,7 +349,7 @@ class CalibApp:
         if corners is None:
             self._flash("Lost the board: hold still and try again")
             return
-        near, lat, _ = self.cfg.CALIB_POSITIONS[self.spot]
+        near, lat, _ = self.positions()[self.spot]
         existing = self._row_for_spot(self.spot)
         if existing is not None:
             near, lat = existing["near_m"], existing["lateral_m"]
@@ -322,19 +364,15 @@ class CalibApp:
         _draw_corners(canvas, self.capture.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, GREEN)
         img[12:312, 12:412] = canvas
         role = self._spot_role()
-        text = ("CHECK photo: left out of the fit, used to verify it. Tape its two near "
-                "corners on the mat before moving it." if role == "check" else
-                "Read the tape at the nearest row of inner corners, and how far the board's "
-                "centre is left or right of the tape.")
+        text = self.CONFIRM_TEXT[role == "check"]
         draw_text(img, "Where is it?", (424, 40), 22, TEXT, bold=True)
         draw_paragraph(img, text, (424, 70), MAIN_W - 436, 16, AMBER if role == "check" else TEXT)
         near, lat = self.entry
-        self.zones += draw_adjuster(img, (12, 318, MAIN_W - 24, 76),
-                                    "Nearest corner row (tape reading)",
-                                    f"{near * 100:.1f} cm", "near", NEAR_STEPS)
-        self.zones += draw_adjuster(img, (12, 400, MAIN_W - 24, 76),
-                                    "Board centre, right (+) of the tape",
-                                    f"{lat * 100:+.1f} cm", "lat", NEAR_STEPS)
+        near_label, lat_label = self.ENTRY_LABELS
+        self.zones += draw_adjuster(img, (12, 318, MAIN_W - 24, 76), near_label,
+                                    f"{near * 100:{self.NEAR_FORMAT}} cm", "near", NEAR_STEPS)
+        self.zones += draw_adjuster(img, (12, 400, MAIN_W - 24, 76), lat_label,
+                                    f"{lat * 100:{self.LAT_FORMAT}} cm", "lat", NEAR_STEPS)
 
     def _buttons_confirm(self):
         return [Button("keep", "KEEP", "save photo", primary=True),
@@ -361,8 +399,7 @@ class CalibApp:
                           "lateral_m": self.entry[1], "role": role})
         self.rows.sort(key=lambda r: r["image"])
         calibrate.write_positions(self.folder, self.rows)
-        say(TAG, f"Kept {image_name}: {self.entry[0] * 100:.1f} cm, "
-                 f"{_side(self.entry[1])} ({role}).")
+        say(TAG, f"Kept {image_name}: {self._spot_text(*self.entry)} ({role}).")
         self._next_spot()
 
     def _next_spot(self, skip=False):
@@ -373,7 +410,7 @@ class CalibApp:
             self.go("fitting")
             self.work = self._run_fit
             return
-        n = len(self.cfg.CALIB_POSITIONS)
+        n = len(self.positions())
         todo = [i for i in list(range(self.spot + 1, n)) + list(range(0, self.spot + 1))
                 if self._row_for_spot(i) is None and not (skip and i == self.spot)]
         if todo:
@@ -401,15 +438,14 @@ class CalibApp:
 
     def _run_fit(self):
         try:
-            self.result = calibrate.fit_session(self.folder, self.cfg)
+            self.result = self._fit()
         except (ValueError, FileNotFoundError) as e:
             self.go("message", f"The fit stopped: {e}")
             return
-        lines = calibrate.report_lines(self.result, self.cfg)
-        for level, text in lines + [("info", t) for t in calibrate.band_lines(self.result)]:
+        lines = self._report_lines()
+        for level, text in lines + [("info", t) for t in self._extra_lines()]:
             say(TAG, ("" if level == "info" else level.upper() + ": ") + text)
-        flagged = [b["name"] for b in self.result["boards"]
-                   if calibrate.board_note(b, self.cfg)[0] != "ok"]
+        flagged = [b["name"] for b in self.result["boards"] if self._board_note(b)[0] != "ok"]
         self.selected = flagged[0] if flagged else None
         self.go("results")
 
@@ -420,7 +456,7 @@ class CalibApp:
                   align="right")
         y = 64
         for b in r["boards"]:
-            level, note = calibrate.board_note(b, self.cfg)
+            level, note = self._board_note(b)
             if b["name"] == self.selected:
                 cv2.rectangle(img, (8, y - 17), (MAIN_W - 8, y + 6), LINE, -1)
             err = f"{b['rms_m'] * 1000:.1f} mm" if b["found"] else "--"
@@ -434,9 +470,9 @@ class CalibApp:
             self.zones.append(Zone((8, y - 17, MAIN_W - 16, 23), f"row:{b['name']}"))
             y += 23
         y += 6
-        for level, text in calibrate.report_lines(r, self.cfg)[len(r["boards"]) + 1:]:
+        for level, text in self._report_lines()[len(r["boards"]) + 1:]:
             y = draw_level_line(img, level, text, (12, y), MAIN_W - 24, 15) + 2
-        for text in calibrate.band_lines(r):
+        for text in self._extra_lines():
             if y > img.shape[0] - 8:
                 break
             draw_text(img, text, (36, y), 14, MUTED)
@@ -448,16 +484,13 @@ class CalibApp:
                        primary=passed),
                 Button("retake", "RETAKE", self.selected[6:8] if self.selected else "tap a row",
                        enabled=self.selected is not None),
-                Button("preview", "BANDS", "show on image"), Button("quit", "QUIT")]
+                Button("preview", *self.PREVIEW_BUTTON), Button("quit", "QUIT")]
 
     def _on_results(self, name):
         if name.startswith("row:"):
             self.selected = name[4:]
         elif name == "apply":
-            self.applied_backup = self._apply(calibrate.fit_config_values(self.result))
-            check = self.result.get("check")
-            calib_status.record_check(self.cfg, bool(check and check["passed"]),
-                                      check["rms_m"] if check else None, "session")
+            self.applied_backup = self._apply_result()
             self.go("applied")
         elif name == "retake" and self.selected:
             self.spot = int(self.selected[6:8]) - 1
@@ -472,8 +505,7 @@ class CalibApp:
         preview = cv2.imread(os.path.join(self.folder, calibrate.PREVIEW_PNG), cv2.IMREAD_COLOR)
         if preview is not None:
             img[:] = fit_image(preview, (img.shape[1], img.shape[0]))[0]
-        draw_banner(img, "Board corners (red) and the bands (green) on the first photo",
-                    size=16)
+        draw_banner(img, self.PREVIEW_BANNER, size=16)
 
     def _buttons_preview(self):
         return [Button("back", "BACK", primary=True), None, None, None]
@@ -705,7 +737,7 @@ class CalibApp:
         self.folder = folder
         meta, self.rows = calibrate.read_session(folder)
         self.square_m, self.road_m = meta["square_m"], meta["road_width_m"]
-        todo = [i for i in range(len(self.cfg.CALIB_POSITIONS)) if self._row_for_spot(i) is None]
+        todo = [i for i in range(len(self.positions())) if self._row_for_spot(i) is None]
         say(TAG, f"Session {folder}: {len(self.rows)} photos kept.")
         if todo:
             self.spot = todo[0]
@@ -730,6 +762,7 @@ class CalibApp:
             return False
         canvas, scale, (ox, oy) = fit_image(view.image, (img.shape[1], img.shape[0]))
         img[:] = canvas
+        self.live_fit = (scale, (ox, oy))  # for drawing more frame px on the view
         if view.corners is not None:
             _draw_outline(img, view.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, 1.0, GREEN)
             _draw_corners(img, view.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, GREEN)
@@ -770,7 +803,7 @@ class CalibApp:
         return calibrate.is_new_view(view.corners, self.lens_sets, self.cfg.CALIB_LENS_NEW_PX)
 
     def _spot_role(self):
-        return self.cfg.CALIB_POSITIONS[self.spot][2]
+        return self.positions()[self.spot][2]
 
     def _row_for_spot(self, i):
         return next((r for r in self.rows if r["image"] == _spot_image(i)), None)

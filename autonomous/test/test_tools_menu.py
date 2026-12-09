@@ -27,7 +27,8 @@ NOW = 1_800_000_000.0
 def ns(tmp_path, **overrides):
     values = {name: getattr(config, name) for name in dir(config) if name.isupper()}
     values.update(CALIB_DIR=str(tmp_path / "calibration"), FRONT_GROUND_H=np.eye(3).tolist(),
-                  STEER_YAW_DPS_PER_UNIT={0.5: 150.0}, DISPLAY_SIZE=(800, 480))
+                  SIDE_GROUND_H=np.eye(3).tolist(), STEER_YAW_DPS_PER_UNIT={0.5: 150.0},
+                  DISPLAY_SIZE=(800, 480))
     values.update(overrides)
     return types.SimpleNamespace(**values)
 
@@ -88,6 +89,10 @@ def test_tiles_and_highlighted_fixes(tmp_path):
     assert wanted == {"check", "steer"}
     assert app.draw().shape == (480, 800, 3)
     assert {z.name for z in app.zones} >= {"tool:drive", "tool:steer", "quit"}
+    side = menu.MenuApp(ns(tmp_path, SIDE_GROUND_H=None))
+    assert {key for _, _, key in side.status if key} == {"check", "side_calib"}
+    side.press("tool:side_calib")
+    assert side.pending.args == ["-m", "tools.side_calib_ui"]
 
 
 def test_terminal_tool_runs_with_stop_then_returns(tmp_path):

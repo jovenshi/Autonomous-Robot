@@ -1,0 +1,282 @@
+"""Guided side camera ground calibration on the robot's 7" touch display.
+
+The same screens as the front's board session (tools/calib_ui.py), for the
+side camera (turn step 6; docs/DESIGN.md, Side camera calibration): the
+board photographed at each CALIB_SIDE_POSITIONS spot beside the robot, one
+homography fitted, APPLY writes SIDE_GROUND_H. The maths is in
+tools/calibrate.py (fit_side_session); this file guides.
+
+Stop main.py first (it owns the side camera), then from the autonomous/ folder:
+
+    python -m tools.side_calib_ui                # side board session, about 10 minutes
+    python -m tools.side_calib_ui --resume calibration/side_20261209_140000
+
+What you need: the robot on a straight on the course mat, square to the road;
+the rear-axle line marked on the mat out to the right with a tape laid along
+it (0 under the centreline); a ruler; the printed chessboard.
+
+    WELCOME   setup checklist; set the measured square size
+    PLACE     live side view (upright) beside a top-down map of the spot;
+              CAPTURE when the board is found
+    CONFIRM   enter where the board really is; KEEP or RETAKE
+    RESULTS   per-board error with hints, the check photo verdict; APPLY
+
+Photos and positions are saved as you go (calibration/side_<time>/), so a
+quit or crash loses nothing: --resume carries on, or refits a finished session.
+"""
+import argparse
+import os
+import sys
+
+import cv2
+
+# Let `python tools/<file>.py` find modules in autonomous/.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+import config  # noqa: E402
+from robot_types import LatestValue  # noqa: E402
+from tools import calibrate  # noqa: E402
+from tools.calib_ui import (MAIN_W, SQUARE_STEPS, TAG, BoardView, CalibApp,  # noqa: E402
+                            LiveBoard, _draw_outline, run)
+from tools.guide_draw import (Button, draw_adjuster, draw_banner, draw_paragraph,  # noqa: E402
+                              draw_steps, say)
+from ui.overlay import AMBER, GREEN, LINE, MUTED, PANEL, PURPLE, TEXT, YELLOW  # noqa: E402
+from ui.text import draw_text  # noqa: E402
+
+LIVE_W = 360                             # px; the upright 240 x 320 view, scaled 1.5
+PLAN_MARGIN_M = 0.04                     # m of mat shown around the spots on the map
+ROBOT_OUT_M = 0.10                       # m; the map's robot block (a sketch, not a measurement)
+
+SIDE_TIPS = {
+    "welcome": "Side board session. Keep the robot and side camera still from now until APPLY: "
+               "if either moves, the photos no longer agree. Measure one printed square with a "
+               "ruler (printers rescale) and set it on the screen.",
+    "place": "Board long side out from the robot, square to the axle mark. Put its REARMOST row "
+             "of inner corners (where four squares meet) the distance shown ahead (+) or behind "
+             "(-) the mark, its centre on the tape reading shown. Flat, no glare, the whole board "
+             "in view and clear of the robot's block at the bottom of the view: slide it if "
+             "needed and enter where it really is.",
+    "confirm": "Ruler from the axle mark to the rearmost row of inner corners (+ ahead, - behind), "
+               "and the tape reading at the board's centre. A few mm matter: these numbers ARE "
+               "the calibration.",
+    "check_photo": "This is the CHECK photo: it is left out of the fit and used to verify it.",
+    "results": "Each board is scored against a fit made without it, so a mis-measured spot "
+               "stands out with the direction it seems off. Tap a row, then RETAKE to redo it.",
+    "applied": "Saved SIDE_GROUND_H: the side camera's pixels to metres from the rear axle. If "
+               "the side camera is moved or re-aimed, run this session again.",
+}
+
+
+class SideLiveBoard(LiveBoard):
+    """The side webcam in its own thread, each frame turned upright (as side
+    perception sees it) and searched for the board."""
+
+    def __init__(self, cfg, source=None):
+        from hal.camera import CameraStream, UsbSource
+        self.cfg = cfg
+        self.slot = LatestValue()
+        source = source or UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
+                                     cfg.SIDE_CAPTURE_SIZE)
+        self.stream = CameraStream(source, self._detect, self.slot, "side", cfg)
+
+    def _detect(self, frame):
+        from perception.side_surface import upright
+        image = upright(frame.image, self.cfg)
+        corners = calibrate.find_board_corners(image, self.cfg.CALIB_PATTERN, fast=True)
+        return BoardView(image, corners, frame.t)
+
+
+class SideCalibApp(CalibApp):
+    """CalibApp's board session for the side camera."""
+
+    MODULE = "tools.side_calib_ui"
+    TIPS = SIDE_TIPS
+    CONFIRM_TEXT = ("Ruler from the axle mark to the rearmost row of inner corners (+ ahead, "
+                    "- behind), and the tape reading at the board's centre.",
+                    "CHECK photo: left out of the fit, used to verify it.")
+    ENTRY_LABELS = ("Rearmost corner row, ahead (+) of the axle mark",
+                    "Board centre, out from the centreline (tape)")
+    NEAR_FORMAT, LAT_FORMAT = "+.1f", ".1f"
+    PREVIEW_BUTTON = ("VIEW", "forward lines")
+    PREVIEW_BANNER = "Corners (red); forward every 5 cm, the rear axle in yellow"
+
+    # ---------------------------------------------------------------- hooks
+
+    def positions(self):
+        return self.cfg.CALIB_SIDE_POSITIONS
+
+    def _spot_text(self, near, lat):
+        return (f"rearmost corner row {near * 100:+.1f} cm from the axle mark, "
+                f"centre {lat * 100:.1f} cm out")
+
+    def _fit(self):
+        return calibrate.fit_side_session(self.folder, self.cfg)
+
+    def _report_lines(self):
+        return calibrate.side_report_lines(self.result, self.cfg)
+
+    def _extra_lines(self):
+        return []
+
+    def _board_note(self, board):
+        return calibrate.board_note(board, self.cfg, calibrate.SIDE_WORDS)
+
+    def _apply_result(self):
+        return self._apply(calibrate.side_config_values(self.result))
+
+    # ---------------------------------------------------------------- WELCOME
+
+    def _draw_welcome(self, img):
+        draw_text(img, "Side camera calibration", (20, 44), 30, TEXT, bold=True)
+        y = draw_steps(img, [
+            "Robot on a straight on the mat, square to the road. Keep it and the side camera "
+            "still until APPLY.",
+            "Mark the rear-axle line on the mat out to the right. Lay a tape along it, 0 under "
+            "the robot's centreline.",
+            f"You will place the board at {len(self.positions())} spots beside the robot, long "
+            "side out: its rearmost row of inner corners ahead (+) or behind (-) the axle mark, "
+            "its centre on the tape reading shown. The map shows each spot.",
+            "Measure one printed square with a ruler and set it below.",
+        ], (20, 84), MAIN_W - 40, 17)
+        self.zones += draw_adjuster(img, (20, max(y, 330), MAIN_W - 40, 76),
+                                    "Printed square size", f"{self.square_m * 1000:.1f} mm",
+                                    "square", SQUARE_STEPS)
+
+    def _buttons_welcome(self):
+        return [Button("start", "START", "board session", primary=True), None, None,
+                Button("quit", "QUIT")]
+
+    def _on_welcome(self, name):
+        if name.startswith("square:"):
+            self.square_m = max(0.005, round(self.square_m + float(name[7:]), 4))
+        elif name == "start":
+            view = self.camera.latest()
+            if view is None:
+                self._flash("Waiting for the side camera")
+                return
+            self.folder = calibrate.new_session_dir(self.cfg, "side")
+            calibrate.write_session_meta(self.folder, self.cfg, self.square_m,
+                                         frame_size=(view.image.shape[1], view.image.shape[0]))
+            say(TAG, f"Session folder: {self.folder}")
+            self.spot = 0
+            self.go("place")
+        elif name == "quit":
+            self.quit()
+
+    # ---------------------------------------------------------------- PLACE
+
+    def _draw_place(self, img):
+        near, lat, role = self.positions()[self.spot]
+        view = self.camera.latest()
+        live = img[:, :LIVE_W]
+        found = self._draw_live(live, view)
+        expected = calibrate.side_expected_corners(self.cfg, near, lat)
+        if expected is not None and view is not None:
+            scale, offset = self.live_fit
+            _draw_outline(live, expected * scale + offset, self.cfg.CALIB_PATTERN, 1.0, PURPLE)
+        done = {i for i in range(len(self.positions())) if self._row_for_spot(i) is not None}
+        draw_plan(img, (LIVE_W + 8, 44, MAIN_W - LIVE_W - 16, img.shape[0] - 92),
+                  self.positions(), self.spot, done, self.square_m)
+        kept = sum(r["role"] == "fit" for r in self.rows)
+        draw_banner(img, f"Spot {self.spot + 1}/{len(self.positions())}  {role.upper()}:  rear row "
+                         f"{near * 100:+.1f} cm,  centre {lat * 100:.1f} cm out", size=17)
+        draw_banner(img, self._live_status(view, found, f"{kept} fit photos kept"),
+                    GREEN if found else AMBER, top=False, size=16)
+
+    # ---------------------------------------------------------------- APPLIED
+
+    def _draw_applied(self, img):
+        draw_text(img, "Saved to config.py", (20, 50), 30, GREEN, bold=True)
+        check = self.result.get("check")
+        lines = [f"SIDE_GROUND_H written; the old file is kept as "
+                 f"{os.path.basename(self.applied_backup)}."]
+        if check is None:
+            lines.append("No check photo: the fit is not verified.")
+        else:
+            lines.append(f"Check photo: {check['rms_m'] * 1000:.1f} mm average "
+                         f"({'PASS' if check['passed'] else 'FAIL'}, limit "
+                         f"{check['tol_m'] * 1000:.0f} mm).")
+        lines.append("If the side camera is moved or re-aimed, run this session again.")
+        y = 96
+        for line in lines:
+            y = draw_paragraph(img, line, (20, y), MAIN_W - 40, 18) + 10
+
+
+# ---------------------------------------------------------------- the map
+
+def draw_plan(img, rect, spots, current, done, square_m):
+    # Top-down map of the robot's right side (ahead up, out to the right),
+    # zoomed to the spots: the axle mark with tape readings, and every spot's
+    # board (current amber, done green, others grey), its rearmost inner row
+    # drawn thick. The robot block (a sketch) shows if it is in range.
+    x0, y0, w, h = rect
+    cv2.rectangle(img, (x0, y0), (x0 + w, y0 + h), PANEL, -1)
+    fwd_lo = min(s[0] for s in spots) - square_m - PLAN_MARGIN_M
+    fwd_hi = max(s[0] for s in spots) + 4 * square_m + PLAN_MARGIN_M
+    lat_lo = max(-PLAN_MARGIN_M, min(s[1] for s in spots) - 3 * square_m - PLAN_MARGIN_M)
+    lat_hi = max(s[1] for s in spots) + 3 * square_m + PLAN_MARGIN_M
+    scale = min(w / (lat_hi - lat_lo), h / (fwd_hi - fwd_lo))
+    top = y0 + (h - (fwd_hi - fwd_lo) * scale) / 2
+
+    def px(forward, lateral):
+        return (int(round(x0 + (lateral - lat_lo) * scale)),
+                int(round(top + (fwd_hi - forward) * scale)))
+
+    if lat_lo < ROBOT_OUT_M:
+        cv2.rectangle(img, px(fwd_hi, lat_lo), px(fwd_lo, ROBOT_OUT_M), LINE, -1)
+    draw_text(img, "< robot", (x0 + 4, px(fwd_hi, 0)[1] + 16), 13, MUTED)
+    cv2.line(img, px(0.0, max(lat_lo, 0.0)), px(0.0, lat_hi), YELLOW, 2)
+    for cm in range(10, int(lat_hi * 100) + 1, 10):
+        if cm / 100.0 > lat_lo:
+            x, y = px(0.0, cm / 100.0)
+            cv2.line(img, (x, y - 4), (x, y + 4), YELLOW, 1)
+            draw_text(img, str(cm), (x, y + 16), 12, YELLOW, align="centre")
+    draw_text(img, "yellow: axle mark, tape in cm", (x0 + 4, y0 + h - 8), 12, YELLOW)
+    draw_text(img, "ahead ^", (x0 + w - 4, y0 + 16), 13, MUTED, align="right")
+    order = [i for i in range(len(spots)) if i != current] + [current]
+    for i in order:
+        _draw_spot(img, px, spots[i], square_m, i, i == current, i in done)
+
+
+def _draw_spot(img, px, spot, square_m, i, current, done):
+    # One board on the map: printed edge, rearmost inner row, its number.
+    near, lat, role = spot
+    colour = AMBER if current else GREEN if done else LINE
+    top_left = px(near + 4 * square_m, lat - 3 * square_m)
+    bottom_right = px(near - square_m, lat + 3 * square_m)
+    cv2.rectangle(img, top_left, bottom_right, colour, 2 if current else 1, cv2.LINE_AA)
+    cv2.line(img, px(near, lat - 2 * square_m), px(near, lat + 2 * square_m), colour, 2)
+    centre = px(near + 1.5 * square_m, lat)
+    label = f"{i + 1}" + (" chk" if role == "check" else "")
+    draw_text(img, label, (centre[0], centre[1] + 5), 14 if current else 12,
+              colour if current or done else MUTED, bold=current, align="centre")
+
+
+# ---------------------------------------------------------------- command line
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Guided side camera calibration on the display.")
+    p.add_argument("--resume", metavar="FOLDER", help="carry on (or refit) a side board session")
+    return p.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    say(TAG, "Starting the side camera (stop main.py first: only one program can use it).")
+    camera = SideLiveBoard(config)
+    try:
+        camera.start()
+    except Exception as e:
+        raise SystemExit(f"[{TAG}] The side camera did not open ({e}). Is main.py or another "
+                         "camera program still running?")
+    try:
+        app = SideCalibApp(config, camera, folder=args.resume)
+        if not run(app, config):
+            say(TAG, "No display. Without a screen: python -m tools.calibrate side capture N, "
+                     "then python -m tools.calibrate side fit <folder>")
+    finally:
+        camera.stop()
+
+
+if __name__ == "__main__":
+    main()

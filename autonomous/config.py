@@ -48,8 +48,6 @@ FRONT_BANDS = [
     (217, 233, 0.6608, 140, 0.001087),
 ]
 
-SIDE_CAM_X_M = None             # MEASURED: m; + = ahead of the rear axle. For assist (b) and
-                                # side-camera calibration; not used yet
 MIN_LINE_PX = 30                # pixels per band
 LINE_WINDOW_PX = 10             # px (lane size); yellow is only counted this close to its densest column
 ROAD_COL_FRAC = 0.5             # a band column counts as road if this fraction of its rows is road
@@ -103,6 +101,18 @@ CALIB_POSITIONS = (
 CALIB_BOARD_RMS_WARN_M = 0.003  # m; a board fitting worse than this is flagged
 CALIB_BOARD_OFFSET_WARN_M = 0.004   # m; a board's mean miss this large suggests a mis-measured spot
 CALIB_HOLDOUT_TOL_M = 0.005     # m; mean error on the held-back photo for a PASS
+# Side camera spots (tools/calibrate.py side capture): (near_m: the board's
+# rearmost inner-corner row, m ahead (+) or behind (-) the rear axle;
+# lateral_m: board centre, m right of the centreline; role). The board lies
+# as for the front, long side out from the robot. A near row just clear of
+# the robot and a far row, around the rear axle where the crossing road's
+# yellow line is read for the pivot; the check is held back from the fit.
+CALIB_SIDE_POSITIONS = (
+    (-0.10, 0.34, "fit"), (0.00, 0.34, "fit"), (0.10, 0.34, "fit"),
+    (-0.05, 0.48, "fit"), (0.10, 0.48, "fit"),
+    (-0.03, 0.40, "check"),
+)
+CALIB_SIDE_HOLDOUT_TOL_M = 0.01 # m; mean error on the side check photo for a PASS (the pivot lands 0-1.4 cm from the centre)
 CALIB_CHECK_TOL_M = 0.005       # m; mean error for the pre-session check to PASS
 CALIB_CHECK_MAX_AGE_H = 12      # h; an older PASS shows as "not checked" in the start-up checks
 CALIB_LENS_EDGE_RATIO = 2.0     # edge boards fitting this much worse than centre ones -> lens hint
@@ -314,6 +324,10 @@ SIDE_CAM_ENABLED = True         # start the side camera if it opens (main.py car
 SIDE_ROTATE = "ccw"             # "cw", "ccw" or None: how each side frame is turned upright
 SIDE_SKIRT = (0, 210, 240, 110) # (x, y, w, h) in rotated px: the robot's own parts (blue block, cable)
 SIDE_BOX = (0, 150, 240, 40)    # (x, y, w, h) in rotated px: the band, above the skirt
+# MEASURED by tools/calibrate.py side fit --apply (turn step 6; docs/DESIGN.md,
+# Side camera calibration): upright side px -> (forward_m, lateral_m) from the
+# rear axle, lateral + = right. None until the boards are photographed.
+SIDE_GROUND_H = None
 # The band's road cut (perception/color.side_v_cut). The webcam keeps its
 # own auto exposure, so road V runs 60-133 and grass 155-215 between runs,
 # and a whole-view Otsu splits the white floor beyond the mat from the grass

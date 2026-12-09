@@ -21,7 +21,7 @@ work off the control process.
 | Part | Detail | Role |
 | --- | --- | --- |
 | Front camera | Raspberry Pi Camera Module 3 (CSI), high on the centreline, facing forward; Picamera2, manual focus | Lane offset and heading, junction cues, dash odometry, signs. Sees the ground 0.66-1.29 m ahead of the rear axle |
-| Side camera | USB webcam (Sonix), on the back-right of the battery: lens about 15.6 cm above the mat, 8 cm right of the centreline, 4 cm ahead of the rear axle, facing straight out to the right, tilted about 40° down, **mounted on its side** (decision 001). MJPG, captured at 1024 × 768 and shrunk to 320 × 240 | Junction opening (road/grass), the far side of the cross road (grass returns), later the pivot point. No lateral steering |
+| Side camera | USB webcam (Sonix), on the back-right of the battery: lens about 15.6 cm above the mat, 8 cm right of the centreline, 4 cm ahead of the rear axle, facing straight out to the right, tilted about 40° down, **mounted on its side** (decision 001). MJPG, captured at 1024 × 768 and shrunk to 320 × 240 | Junction opening (road/grass), the far side of the cross road (grass returns), the pivot point (`axle_line_x`). No lateral steering |
 | IMU | BNO055 on I²C (0x28), IMUPLUS mode (magnetometer off) | Yaw for holding headings and turning; yaw rate for steering damping |
 | Drive | Two rear drive wheels on a Sabertooth 2x12 (packetized serial, address 128, SLA battery); omni wheel in front | Differential drive; turns pivot about the rear-axle midpoint |
 | Display | Official 7" touch display, 800 × 480 | Status, camera views with annotations, controls |
@@ -183,7 +183,7 @@ junction centre.
 | `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
 | `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
 | `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq` | front thread → front slot |
-| `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame); **(planned)** `axle_line_x_m` (crossing line ahead of the rear axle, m) | `process_side_frame` → location tracker, display, log |
+| `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame), `axle_line_x_m` (the cross road's line ahead of the rear axle, m; None: not seen) | `process_side_frame` → location tracker, display, log |
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
 | `RoadYaw` | `yaw_deg`, `t_anchor`, `valid` | `RoadYawTracker` → behaviour, controllers, display |
@@ -258,6 +258,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | `road_v_cut(hsv, roi, cfg)` | Otsu on the region's V, clamped to `ROAD_V_T_MIN`-`ROAD_V_T_MAX` |
 | `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None)` | Dark and unsaturated (saturation up to `s_max`, default `ROAD_S_MAX`; the side camera passes `SIDE_ROAD_S_MAX`); with `drop_green`, hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` are never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
 | `mask_dash(img, cfg)` | Lab b* ≥ `DASH_LAB_B_MIN`: our dashes, even washed out |
+| `mask_side_yellow(hsv, cfg)` | Side camera: yellow hue, S ≥ `SIDE_YELLOW_S_MIN` and a white top-hat ≥ `SIDE_YELLOW_CONTRAST_V`: the cross road's pale dashes, not pale grass |
 | `mask_white(hsv, cfg)`, `mask_red(hsv, cfg)` | White relative to the frame's bright percentile; red's two hue ranges |
 | `mask_dark_lines(img, cfg)` | Thin dark lines (black-hat): sign outlines |
 | `roi_brightness(hsv, roi)` | Mean V |
@@ -326,7 +327,8 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | --- | --- |
 | `classify_surface(road_mask, cfg)` | Road fraction of `SIDE_BOX`; ROAD at ≥ `SIDE_ROAD_MIN_FRAC`, GRASS at ≤ `SIDE_GRASS_MAX_FRAC`, mixed between |
 | `process_side_frame(frame, cfg, grass_v=None)` | Side thread entry: turns the frame upright (`upright`, `SIDE_ROTATE`) → `SideResult` with the skirt greyed and the box drawn in its class colour; the caller passes the last result's `grass_v` (`main`, the replay screen, `tools/side_fixes.py`) |
-| **(planned, turn step 7)** `axle_line_x` | The crossing road's yellow line in the side view, through the side ground calibration, as m ahead of the rear axle |
+| `axle_line_x(image, cfg)` | The cross road's yellow line, as m ahead of the rear axle, and its annotations (the dashes used in `SIDE_LINE_COLOUR`, "line +4.8 cm"); None without `SIDE_GROUND_H`, with too few dashes in line or with the line tilted (see Side camera) |
+| `side_dashes(mask, cfg)`, `fit_axle_line(ground, cfg)` | Its steps: dash blobs → ground centres; the line with the most distinct dashes → their mean forward |
 
 ### estimation/
 
@@ -455,8 +457,31 @@ ENTRY and one EXIT and nothing on the straights (decision 031).
 | --- | --- | --- |
 | Junction opening | The box's road fraction rising (ENTRY edge) | −0.258 m (P4b) |
 | Far side of the cross road | Road fraction falling (EXIT edge) | +0.086 m (P4b) |
-| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle, through `SIDE_GROUND_H` | Ground fit: turn step 6; the line and the assist planned (steps 7-8) |
+| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle, through `SIDE_GROUND_H` | Built (turn step 7): within 0.6 cm at tape spots; the assist planned (step 8) |
 | Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
+
+**The pivot point (`axle_line_x`, turn step 7, decision 034):** the cross
+road's centre line shows as a column of dashes running up the view.
+`color.mask_side_yellow` finds them: the yellow hue with saturation at least
+`SIDE_YELLOW_S_MIN` (60; the near dashes are pale, S 75-100, under the front
+camera's 110), and at least `SIDE_YELLOW_CONTRAST_V` brighter than the
+darkest ground within `SIDE_YELLOW_HAT_PX` (a white top-hat), which drops
+pale grass of the same hue whatever the exposure. Blobs whose ground centre
+is `SIDE_AXLE_BAND_M` (0.20-0.70 m) out and whose length is a dash's
+(`DASH_LEN_MIN_M`-`DASH_LEN_MAX_M`) are dashes. Other roads' lines are in
+view further out, so every pair of dashes proposes a line and the one with
+the most distinct dashes within `SIDE_LINE_FIT_TOL_M` wins (at least
+`SIDE_LINE_MIN_DASHES`; blobs closer than a dash is long count once, so a
+grass edge's specks don't make a line). The reading is the mean forward of
+its dashes, not the line carried in to lateral 0: the ground fit bends
+towards the right edge of the view, and carrying that tilt in missed the
+tape by 1.2 cm. That takes the robot as square to the cross road (1° off is
+about 8 mm); a line tilted more than `SIDE_LINE_MAX_TILT_DEG` (6°; approaches
+are within 4°) is not read, which blanks it while the robot pivots. Checked
+at tape spots (the robot placed by hand, square): +10, +5, 0, −5 cm read
++10.6, +4.8, −0.2, −5.2; the line is read from about +30 cm down to −6 cm
+(behind that it leaves the view). On the six side recordings it reads only
+at the junctions, 4-5 ms a frame.
 
 **Measuring the edges:** place the robot by hand with its rear axle on tape
 marks every 2.5 cm either side of each edge, read the band's road fraction
@@ -735,9 +760,15 @@ step.
      error), see Side camera calibration.
 7. **`axle_line_x`.**
    - Files: `perception/side_surface.py`, `robot_types.SideResult`.
-   - Types: `SideResult.axle_line_x_m` **(proposed)**.
-   - Tests: side frames at tape positions.
-   - Done when: within a stated tolerance of the tape across the turn zone.
+   - Files: `perception/color.py` (`mask_side_yellow`), `config.py`.
+   - Types: `SideResult.axle_line_x_m`.
+   - Config: `SIDE_YELLOW_S_MIN`, `SIDE_YELLOW_HAT_PX`,
+     `SIDE_YELLOW_CONTRAST_V`, `SIDE_AXLE_BAND_M`, `SIDE_LINE_FIT_TOL_M`,
+     `SIDE_LINE_MIN_DASHES`, `SIDE_LINE_MAX_TILT_DEG` (decision 034).
+   - Tests: side frames at tape spots (+10, +5, 0, −5 cm; −10 is out of
+     view), real junction frames, synthetic lines.
+   - Done when: within 1 cm of the tape at every spot the line is in view
+     (done: 0.6 cm worst, see Side camera).
 8. **Assist (b).**
    - Files: `behavior/state_machine._on_turn`.
    - Config: `TURN_SIDE_ASSIST_ENABLED` = False, `SIDE_AXLE_LINE_TOL_M`
@@ -791,7 +822,7 @@ or the course; start values are marked; `None` means not measured.
 | `SIDE_CAM_DEVICE`, `SIDE_CAM_FOURCC` | by-id path, "MJPG" (YUYV gives 3 fps) | `UsbSource` |
 | `SIDE_SIZE`, `SIDE_CAPTURE_SIZE` | (320, 240) as the webcam gives it (240 × 320 upright), (1024, 768) (whole sensor, 18.5 fps) | `UsbSource` |
 | `SIDE_ROTATE`, `SIDE_SKIRT` | "ccw"; (0, 210, 240, 110) in upright px | `upright`, `make_side_masks` |
-| `SIDE_GROUND_H` | MEASURED (`calibrate side fit`): upright side px → (forward_m, lateral_m) from the rear axle; None until fitted | `axle_line_x` (turn step 7) |
+| `SIDE_GROUND_H` | MEASURED (`calibrate side fit`): upright side px → (forward_m, lateral_m) from the rear axle; None until fitted | `axle_line_x` |
 | `SIDE_CAM_ENABLED`, `SIDE_CAM_FPS_MIN` | True, 15 fps | `main`, health |
 | `MIN_LINE_PX`, `LINE_WINDOW_PX`, `ROAD_COL_FRAC`, `ROAD_GAP_MAX_PX`, `ROAD_LINE_GAP_PX`, `FRONT_FIT_RMS_MAX_M` | 30, 10, 0.5, 8, 25, 0.03 | front lane |
 | `LANE_SEARCH_M`, `LANE_SEARCH_MAX_AGE_S`, `LANE_SEARCH_MIN_CONF` | 0.06 m, 0.2 s, 0.5 | `LaneTracker` |
@@ -833,6 +864,8 @@ or the course; start values are marked; `None` means not measured.
 | `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | ENTRY −0.258, EXIT +0.086 (MEASURED, P4b); 0.10 m | side fixes |
 | `SIDE_FIXES_ENABLED`, `SIDE_EDGE_MAX_GAP_S`, `SIDE_CHECK_OK_CM` | True (an edge that is None is still off), 0.1 s, 3.0 cm | side fixes, display |
 | `SIDE_TAPE_STEP_M`, `SIDE_TAPE_STILL_M`, `SIDE_TAPE_HOLD_S` | 0.10, 0.005 m, 1.5 s | `tools/side_fixes.py --tape` |
+| `SIDE_YELLOW_S_MIN`, `SIDE_YELLOW_HAT_PX`, `SIDE_YELLOW_CONTRAST_V` | 60, 31 px, 60 (TUNED on the side recordings) | `mask_side_yellow` |
+| `SIDE_AXLE_BAND_M`, `SIDE_LINE_FIT_TOL_M`, `SIDE_LINE_MIN_DASHES`, `SIDE_LINE_MAX_TILT_DEG`, `SIDE_LINE_COLOUR` | (0.20, 0.70) m, 0.02 m, 3, 6°, yellow | `axle_line_x` (decision 034) |
 
 ### Signs
 
@@ -877,7 +910,7 @@ or the course; start values are marked; `None` means not measured.
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
 | `TURN_FRONT_ASSIST_ENABLED` | False (off until course trials compare it, decision 030) | assist (a) |
-| `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_GROUND_H` **(proposed)** | False, —, None | assist (b) |
+| `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M` **(proposed)** | False, — | assist (b) |
 
 ### IMU and road yaw
 
@@ -1014,7 +1047,7 @@ square.
 
 The same board fits one homography for the side camera (turn step 6,
 decision 033): upright side px, as side perception sees them (240 × 320),
-to (forward_m, lateral_m) from the rear axle. `axle_line_x` (step 7) reads
+to (forward_m, lateral_m) from the rear axle. `axle_line_x` reads
 the crossing road's yellow line through it. `tools/side_calib_ui.py` guides
 it on the display (menu tile SIDE CALIB); `tools/calibrate.py side` does the
 maths and runs from the command line.

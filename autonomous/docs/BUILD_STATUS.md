@@ -11,7 +11,7 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710; after turn step 6: 721.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710; after turn step 6: 721; after turn step 7: 745.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
@@ -27,6 +27,9 @@ lists only where the two differ; anything not listed matches.
   "Not built" is a fifth category used here for designed states that raise.
 - **Side camera ground fit (turn step 6):** `SIDE_GROUND_H` measured
   2026-12-09; the check board reads 2.9 mm average (limit 10 mm, decision 033).
+- **Side camera pivot point (turn step 7):** `SideResult.axle_line_x_m` built;
+  within 0.6 cm of the tape at +10 / +5 / 0 / −5 cm (decision 034). Assist (b),
+  which uses it, is step 8.
 - **Biggest items:** the mat steering curve against a linear deadband (row 46); side fixes are on with edges measured
   on the new mount and the pivot point rechecked (row 1 fixed, decision 031).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`

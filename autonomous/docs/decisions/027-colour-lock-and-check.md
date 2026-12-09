@@ -1,7 +1,7 @@
 # 027: P2b is about the colour lock; a manual colour check in new lighting
 
 - **Date:** 2026-12-08
-- **Status:** decided (amends 021: what P2b compares)
+- **Status:** decided (amends 021: what P2b compares); threshold amended by 028 (`ROAD_S_MAX` 110, check limit 0.3)
 
 ## Decision
 

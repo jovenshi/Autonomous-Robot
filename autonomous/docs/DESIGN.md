@@ -1020,14 +1020,18 @@ it on the display (menu tile SIDE CALIB); `tools/calibrate.py side` does the
 maths and runs from the command line.
 
 **Setup:** robot on a straight, square to the road; mark the rear-axle line
-on the mat out to the right and lay a tape along it, 0 under the centreline.
-The board lies as for the front, long side out from the robot.
+on the mat out to the right and lay a tape measure along it, 0 under the
+centreline: the front's tape, turned to the right. Each board is placed and
+measured as for the front: long side along the robot, square to the tape;
+`near_m` is the tape reading at its nearest row of inner corners (the row
+closest to the robot), `lateral_m` how far its centre sits ahead (+) or
+behind (−) the tape. The fit takes the board's orientation from the photo.
 
 | Screen | What happens |
 | --- | --- |
 | WELCOME | Checklist; square size |
-| PLACE | Live upright side view with the found board in green (and, once `SIDE_GROUND_H` is set, where the spot should appear in purple), beside a top-down map: the axle mark with tape readings and every spot's board (this one amber, done ones green), its rearmost inner row drawn thick |
-| CONFIRM | Enter where the board really is (ahead of the axle mark, tape reading at its centre); KEEP or RETAKE |
+| PLACE | Live upright side view with the found board in green (and, once `SIDE_GROUND_H` is set, where the spot should appear in purple), beside a top-down map: the tape with its readings and every spot's board (this one amber, done ones green), its nearest inner row drawn thick |
+| CONFIRM | Enter where the board really is (tape reading at the nearest row, centre ahead of the tape); KEEP or RETAKE |
 | RESULTS | Each board's error against a fit made without it, with a hint; the check photo's PASS/FAIL; VIEW (the preview); APPLY |
 | APPLIED | What was written and the check verdict |
 
@@ -1035,9 +1039,6 @@ It is `calib_ui`'s `CalibApp` with the side camera (`SideLiveBoard`: the
 webcam's frames turned upright) and the side spots, wording, fit and APPLY
 (`SideCalibApp`); `--resume F` carries on a session or refits it.
 
-- A side spot is in robot coordinates: `near_m` is where the board's rearmost
-  row of inner corners sits ahead (+) or behind (−) the axle mark,
-  `lateral_m` the tape reading at the board's centre.
 - Without the display: `python -m tools.calibrate side capture N [--folder F]
   [--near-m X --lateral-m Y]` takes one upright frame (after `CAM_WARMUP_S`, so the
   webcam's auto exposure settles) for spot N of `CALIB_SIDE_POSITIONS`,
@@ -1055,7 +1056,7 @@ webcam's frames turned upright) and the side spots, wording, fit and APPLY
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `CALIB_SIDE_POSITIONS` | 5 fit spots (rows 34 and 48 cm out, −0.10 to +0.10 m) and 1 check spot (−0.03 m, 40 cm out) | `side capture` |
+| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29 and 43 cm on the tape, centres −0.08 to +0.08 m) and 1 check spot (35 cm, −0.03 m) | `side_calib_ui`, `side capture` |
 | `CALIB_SIDE_HOLDOUT_TOL_M` | 0.01 m (the pivot lands 0-1.4 cm from the centre today) | `side fit` PASS |
 | `CALIB_SQUARE_M`, `CALIB_PATTERN`, `CALIB_MIN_FIT_BOARDS`, `CALIB_BOARD_*_WARN_M` | shared with the front | detection, fit, hints |
 

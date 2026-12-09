@@ -129,7 +129,6 @@ class CalibApp:
                     "CHECK photo: left out of the fit, used to verify it. Tape its two near "
                     "corners on the mat before moving it.")
     ENTRY_LABELS = ("Nearest corner row (tape reading)", "Board centre, right (+) of the tape")
-    NEAR_FORMAT, LAT_FORMAT = ".1f", "+.1f"
     PREVIEW_BUTTON = ("BANDS", "show on image")
     PREVIEW_BANNER = "Board corners (red) and the bands (green) on the first photo"
 
@@ -370,9 +369,9 @@ class CalibApp:
         near, lat = self.entry
         near_label, lat_label = self.ENTRY_LABELS
         self.zones += draw_adjuster(img, (12, 318, MAIN_W - 24, 76), near_label,
-                                    f"{near * 100:{self.NEAR_FORMAT}} cm", "near", NEAR_STEPS)
+                                    f"{near * 100:.1f} cm", "near", NEAR_STEPS)
         self.zones += draw_adjuster(img, (12, 400, MAIN_W - 24, 76), lat_label,
-                                    f"{lat * 100:{self.LAT_FORMAT}} cm", "lat", NEAR_STEPS)
+                                    f"{lat * 100:+.1f} cm", "lat", NEAR_STEPS)
 
     def _buttons_confirm(self):
         return [Button("keep", "KEEP", "save photo", primary=True),

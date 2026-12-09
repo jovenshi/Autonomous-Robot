@@ -73,8 +73,8 @@ def test_side_session_then_apply(cfg, capsys):
     app.press("done")
     assert app.done
     out = " ".join(capsys.readouterr().out.split())     # say() wraps lines
-    assert "Spot 1 of 6 (fit): rearmost corner row -6.0 cm from the axle mark, centre 34.0 cm out" \
-        in out
+    assert "Spot 1 of 6 (fit): nearest corner row at 26.0 cm on the tape, centre on the tape" in out
+    assert "Spot 2 of 6 (fit): nearest corner row at 26.0 cm on the tape, centre 8.0 cm ahead" in out
     assert "CHECK photo" in out and "Wrote SIDE_GROUND_H" in out
 
     again = side_calib_ui.SideCalibApp(cfg, cam)      # with SIDE_GROUND_H: the purple outline
@@ -87,9 +87,9 @@ def test_side_session_then_apply(cfg, capsys):
 def test_side_misplaced_board_is_flagged_and_retaken(cfg):
     cam = FakeCamera(cfg)
     app = started(cfg, cam)
-    # Board 2 entered 8 mm back. With five fit boards its neighbours' scores
+    # Board 2 entered 8 mm behind where it lies. With five fit boards its neighbours' scores
     # (fitted with it) suffer too, but it is the worst and says which way.
-    place_every_spot(app, cam, entered={1: (-0.008, 0.34)})
+    place_every_spot(app, cam, entered={1: (0.26, 0.072)})
     finish_fit(app)
     worst = max(app.result["boards"], key=lambda b: b["rms_m"])
     assert worst["name"] == "board_02.png"
@@ -98,11 +98,11 @@ def test_side_misplaced_board_is_flagged_and_retaken(cfg):
     app.press("row:board_02.png")
     app.press("retake")
     assert app.page == "place" and app.spot == 1
-    cam.show(side_board_image(0.0, 0.34))
+    cam.show(side_board_image(0.26, 0.08))
     app.press("capture")
-    assert app.entry == [-0.008, 0.34]                # starts from what was entered
+    assert app.entry == [0.26, 0.072]                 # starts from what was entered
     for _ in range(8):
-        app.key("up")
+        app.key("right")                              # the centre, ahead
     app.press("keep")
     finish_fit(app)
     assert all(app._board_note(b)[0] == "ok" for b in app.result["boards"])

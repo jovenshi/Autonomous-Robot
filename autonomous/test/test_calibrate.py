@@ -303,9 +303,9 @@ SIDE_F, SIDE_U0, SIDE_V0 = 200.0, 120.0, 160.0
 SIDE_CAM = (0.04, 0.08, 0.156)           # lens forward, lateral, height (m)
 SIDE_PITCH = math.radians(40)
 SIDE_SQUARE = 0.0363
-SIDE_SPOTS = [  # (near_m, lateral_m, role) the virtual side camera sees whole
-    (-0.06, 0.34, "fit"), (0.00, 0.34, "fit"), (0.06, 0.34, "fit"),
-    (-0.04, 0.42, "fit"), (0.00, 0.42, "fit"), (-0.02, 0.38, "check"),
+SIDE_SPOTS = [  # (tape reading at the nearest row, centre ahead of the tape, role)
+    (0.26, 0.00, "fit"), (0.26, 0.08, "fit"), (0.32, -0.02, "fit"),
+    (0.32, 0.06, "fit"), (0.35, -0.04, "fit"), (0.29, 0.04, "check"),
 ]
 
 
@@ -324,13 +324,14 @@ def side_ground_to_image_h():
                               0)[0]
 
 
-def side_board_image(near_m, lateral_m):
-    """The 5 x 4 board lying long side out, rearmost inner-corner row at near_m,
-    centre lateral_m right; grass around it and the robot's blue block below."""
+def side_board_image(near_m, ahead_m):
+    """The 5 x 4 board lying long side along the robot, its nearest inner-corner
+    row near_m out from the centreline, its centre ahead_m ahead of the axle
+    line; grass around it and the robot's blue block below."""
     px_per_m = 2000.0
     tex, sq = board_texture(SIDE_SQUARE, px_per_m, squares=(6, 5))
-    g_from_tex = np.array([[0, 1 / px_per_m, near_m - 2 * sq / px_per_m],
-                           [1 / px_per_m, 0, lateral_m - 4 * sq / px_per_m],
+    g_from_tex = np.array([[1 / px_per_m, 0, ahead_m - 4 * sq / px_per_m],
+                           [0, 1 / px_per_m, near_m - 2 * sq / px_per_m],
                            [0, 0, 1]])
     image = cv2.warpPerspective(tex, side_ground_to_image_h() @ g_from_tex, SIDE_FRAME,
                                 flags=cv2.INTER_AREA, borderValue=(60, 160, 80))
@@ -347,17 +348,21 @@ def make_side_session(folder, cfg, entered=None):
     return make_session(folder, cfg, SIDE_SPOTS, entered, side_board_image, SIDE_FRAME)
 
 
-def test_side_grid_runs_forward_and_out():
+def test_side_grid_and_ground_run_out_and_ahead():
     # order_grid on an upright side frame: row 0 lowest (nearest the robot),
-    # column 0 left (furthest ahead). side_grid: row 0 rearmost, column 0 nearest.
-    rows, cols = 5, 4
+    # column 0 left (furthest ahead). side_grid: columns turned to run ahead.
+    rows, cols = 4, 5
     r, c = np.mgrid[0:rows, 0:cols]
     image_grid = np.dstack([100 + 10 * c, 200 - 10 * r]).astype(np.float64)
     grid = calibrate.side_grid(image_grid)
-    assert grid.shape == (cols, rows, 2)
-    assert grid[0, 0].tolist() == [130, 200]            # rearmost (rightmost), nearest in (lowest)
-    assert grid[1, 0].tolist() == [120, 200]            # next row: further ahead, further left
-    assert grid[0, 1].tolist() == [130, 190]            # next column: further out, higher
+    assert grid.shape == (rows, cols, 2)
+    assert grid[0, 0].tolist() == [140, 200]            # nearest in (lowest), rearmost (rightmost)
+    assert grid[0, 1].tolist() == [130, 200]            # next column: further ahead, further left
+    assert grid[1, 0].tolist() == [140, 190]            # next row: further out, higher
+    ground = calibrate.side_ground_points(rows, cols, 0.30, 0.04, 0.02)
+    assert ground[0, 0].tolist() == pytest.approx([-0.06, 0.30])   # (forward, lateral)
+    assert ground[0, 1].tolist() == pytest.approx([-0.02, 0.30])
+    assert ground[1, 0].tolist() == pytest.approx([-0.06, 0.34])
 
 
 def test_side_fit_matches_virtual_side_camera(tmp_path):
@@ -369,7 +374,7 @@ def test_side_fit_matches_virtual_side_camera(tmp_path):
     check = result["check"]
     assert check["passed"] and check["rms_m"] < 0.003 and check["tol_m"] == 0.01
     H = np.array(result["H"])
-    for forward, lateral in [(0.0, 0.30), (0.0, 0.40), (0.05, 0.35), (-0.05, 0.40)]:
+    for forward, lateral in [(0.0, 0.30), (0.05, 0.30), (0.02, 0.36), (0.08, 0.28)]:
         assert calibrate.image_to_ground(H, [side_project(forward, lateral)])[0] == \
             pytest.approx([forward, lateral], abs=0.003)
     assert os.path.exists(tmp_path / "preview.png")
@@ -379,9 +384,9 @@ def test_side_fit_matches_virtual_side_camera(tmp_path):
 
 
 def test_side_misplaced_boards_are_flagged_ahead_and_check_fails(tmp_path):
-    # Board 2 entered 8 mm behind where it lies; the check board 2 cm out of place.
+    # Board 2 entered 8 mm behind where it lies; the check board 2 cm too far out.
     cfg = side_cfg()
-    make_side_session(str(tmp_path), cfg, entered={1: (-0.008, 0.34), 5: (-0.02, 0.40)})
+    make_side_session(str(tmp_path), cfg, entered={1: (0.26, 0.072), 5: (0.31, 0.04)})
     result = calibrate.fit_side_session(str(tmp_path), cfg)
     notes = {b["name"]: calibrate.board_note(b, cfg, calibrate.SIDE_WORDS)
              for b in result["boards"]}
@@ -396,18 +401,18 @@ def test_side_misplaced_boards_are_flagged_ahead_and_check_fails(tmp_path):
 def test_side_capture_keeps_found_boards_and_replaces_a_retake(tmp_path, monkeypatch, capsys):
     cfg = side_cfg()
     monkeypatch.setattr(calibrate, "new_session_dir", lambda c, kind: str(tmp_path))
-    folder, row, found = calibrate.capture_side(cfg, 1, image=side_board_image(-0.06, 0.34))
+    folder, row, found = calibrate.capture_side(cfg, 1, image=side_board_image(0.26, 0.0))
     assert found and folder == str(tmp_path)
     assert json.load(open(tmp_path / "session.json"))["frame_size"] == list(SIDE_FRAME)
     blank = np.full((320, 240, 3), 120, np.uint8)
     _, _, found = calibrate.capture_side(cfg, 2, folder, image=blank)
     assert not found and os.path.exists(tmp_path / "board_02_notfound.png")
-    calibrate.capture_side(cfg, 1, folder, near_m=-0.061, image=side_board_image(-0.06, 0.34))
+    calibrate.capture_side(cfg, 1, folder, near_m=0.261, image=side_board_image(0.26, 0.0))
     _, rows = calibrate.read_session(folder)
     assert [(r["image"], r["near_m"], r["lateral_m"], r["role"]) for r in rows] == \
-        [("board_01.png", -0.061, 0.34, "fit")]
+        [("board_01.png", 0.261, 0.0, "fit")]
     args = calibrate.parse_args(["side", "capture", "3", "--folder", folder])
-    calibrate.run_side_capture(args, cfg, image=side_board_image(0.06, 0.34))
+    calibrate.run_side_capture(args, cfg, image=side_board_image(0.32, -0.02))
     out = capsys.readouterr().out
     assert "spot 3: board found" in out and "Spots still to take: [2, 4, 5, 6]" in out
 

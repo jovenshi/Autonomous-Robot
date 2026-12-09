@@ -22,10 +22,14 @@
   (`CALIB_SIDE_HOLDOUT_TOL_M`).
 - Corners are found on the 240 × 320 frames perception uses; the 1024 × 768
   capture is the fallback if the board isn't found on them.
+- Spots are placed and measured as for the front, with the tape run out to
+  the right along a mark of the rear-axle line (0 under the centreline): the
+  board long side along the robot, the tape reading at its nearest row of
+  inner corners, and how far its centre sits ahead or behind the tape. The
+  fit takes the board's orientation from the photo.
 - Spots (`CALIB_SIDE_POSITIONS`): five fit boards in two rows beside the
-  robot, 34 and 48 cm right of the centreline, −0.10 to +0.10 m ahead of the
-  rear axle, and one check board at −0.03 m, 40 cm out. They are measured with
-  a tape laid out along a mark of the rear-axle line.
+  robot, nearest rows at 29 and 43 cm on the tape, centres −0.08 to +0.08 m
+  ahead of the tape, and one check board (35 cm, −0.03 m).
 
 ## Why
 
@@ -36,6 +40,10 @@
   shows when it is found, and a bad spot can be retaken from the results.
   A subclass in its own file keeps side branches out of the front's screens.
 - Perception's own frames carry no scaling step between the fit and its use.
+- Measuring as for the front (owner's call, after a first try): one way to
+  place and read a board for both cameras. The first side layout (long side
+  out, the rearmost row measured from the axle mark, the centre read on the
+  tape) was confusing to follow.
 - Five fit boards rather than seven: a quicker session, at the cost of a
   thinner leave-one-out check. A mis-entered board also lifts its
   neighbours' scores (in the tests an 8 mm error shows 8.0 mm on the board,

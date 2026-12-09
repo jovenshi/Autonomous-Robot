@@ -13,7 +13,7 @@ autonomous/):
 The side camera (design doc, "Side camera calibration") from the command line
 only: one photo per CALIB_SIDE_POSITIONS spot, then the fit:
 
-    python -m tools.calibrate side capture 1 [--near-m -0.098 --lateral-m 0.342]
+    python -m tools.calibrate side capture 1 [--near-m 0.292 --lateral-m -0.078]
     python -m tools.calibrate side capture 2 --folder calibration/side_20261209_140000
     python -m tools.calibrate side fit calibration/side_20261209_140000 [--apply]
 
@@ -44,11 +44,13 @@ Assumes the boards lie flat on the mat and the camera does not move between
 photos. Bands keep the rows of the current FRONT_BANDS unless --new-rows.
 
 A side session (side_...) is the same folder with upright side frames
-(240 x 320, as side perception sees them). A side spot is in robot
-coordinates: near_m is where the board's rearmost row of inner corners sits
-ahead (+) or behind (-) the rear axle, lateral_m how far right of the
-centreline the board's centre is. The fit maps upright side px to
-(forward_m, lateral_m) from the rear axle: SIDE_GROUND_H.
+(240 x 320, as side perception sees them). A side spot is measured as a
+front one, with the tape run out to the right along a mark of the rear-axle
+line (0 under the centreline) instead of forward: near_m is the tape reading
+at the board's nearest row of inner corners (the row closest to the robot),
+lateral_m how far the board's centre sits ahead (+) or behind (-) the tape.
+The fit maps upright side px to (forward_m, lateral_m) from the rear axle:
+SIDE_GROUND_H.
 """
 import argparse
 import csv
@@ -109,10 +111,17 @@ def order_grid(corners, pattern):
 
 def side_grid(grid):
     # An order_grid grid from an upright side frame (ahead on the left, out
-    # from the robot up the image) -> rows running forward from the rearmost
-    # row, columns running out from the robot, so ground_points gives each
-    # corner's (forward_m, lateral_m) as it does for the front.
-    return np.ascontiguousarray(np.asarray(grid)[:, ::-1].transpose(1, 0, 2))
+    # from the robot up the image): rows already run out from the robot,
+    # nearest first; columns turned to run ahead, to match side_ground_points.
+    return np.ascontiguousarray(np.asarray(grid)[:, ::-1])
+
+
+def side_ground_points(rows, cols, near_m, square_m, ahead_m):
+    # (rows, cols, 2) of (forward_m, lateral_m) for a side board: rows run
+    # out from the robot from the tape reading near_m, columns run ahead
+    # around the board centre ahead_m. ground_points along the tape, its two
+    # axes swapped.
+    return np.ascontiguousarray(ground_points(rows, cols, near_m, square_m, ahead_m)[..., ::-1])
 
 
 def ground_points(rows, cols, near_m, square_m, lateral_m):
@@ -384,7 +393,7 @@ def write_positions(folder, rows):
 
 def load_boards(folder, meta, rows, lane_size, lens=None, side=False):
     # Board per positions.csv row; grid is None where the board wasn't found.
-    # side: upright side frames (grid rows run forward, see side_grid).
+    # side: upright side frames (side_grid, side_ground_points).
     pattern = tuple(meta["pattern"])
     boards = []
     for row in rows:
@@ -396,8 +405,9 @@ def load_boards(folder, meta, rows, lane_size, lens=None, side=False):
         if board.grid is not None and side:
             board.grid = side_grid(board.grid)
         if board.grid is not None:
-            board.ground = ground_points(board.grid.shape[0], board.grid.shape[1], row["near_m"],
-                                         meta["square_m"], row["lateral_m"])
+            points = side_ground_points if side else ground_points
+            board.ground = points(board.grid.shape[0], board.grid.shape[1], row["near_m"],
+                                  meta["square_m"], row["lateral_m"])
         boards.append(board)
     return boards
 
@@ -804,7 +814,7 @@ def side_expected_corners(cfg, near_m, lateral_m):
     if cfg.SIDE_GROUND_H is None:
         return None
     rows, cols = cfg.CALIB_PATTERN[1], cfg.CALIB_PATTERN[0]
-    ground = ground_points(rows, cols, near_m, cfg.CALIB_SQUARE_M, lateral_m)
+    ground = side_ground_points(rows, cols, near_m, cfg.CALIB_SQUARE_M, lateral_m)
     return image_to_ground(np.linalg.inv(np.array(cfg.SIDE_GROUND_H, np.float64)), ground)
 
 
@@ -885,9 +895,9 @@ def parse_args(argv=None):
     capture.add_argument("spot", type=int, help="spot number in CALIB_SIDE_POSITIONS, from 1")
     capture.add_argument("--folder", default=None, help="side session to add to (default: a new one)")
     capture.add_argument("--near-m", type=float, default=None,
-                         help="rearmost inner-corner row, m ahead of the rear axle, if not the spot's")
+                         help="tape reading (m) at the nearest inner-corner row, if not the spot's")
     capture.add_argument("--lateral-m", type=float, default=None,
-                         help="board centre, m right of the centreline, if not the spot's")
+                         help="board centre, m ahead (+) of the tape, if not the spot's")
     side_fit = side_sub.add_parser("fit", help="fit SIDE_GROUND_H from a side session folder")
     side_fit.add_argument("folder")
     side_fit.add_argument("--apply", action="store_true", help="write the result into config.py")
@@ -937,7 +947,7 @@ def run_check(args, cfg):
 def run_side_capture(args, cfg, image=None):
     folder, row, found = capture_side(cfg, args.spot, args.folder, args.near_m, args.lateral_m,
                                       image)
-    where = f"near_m {row['near_m']:+.3f}, lateral_m {row['lateral_m']:.3f}, {row['role']}"
+    where = f"near_m {row['near_m']:.3f}, lateral_m {row['lateral_m']:+.3f}, {row['role']}"
     if found:
         print_lines([("ok", f"spot {args.spot}: board found, kept as {row['image']} ({where})")])
     else:

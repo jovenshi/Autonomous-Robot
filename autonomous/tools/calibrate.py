@@ -553,6 +553,19 @@ def fit_config_values(result):
 
 # ---------------------------------------------------------------- pre-session check
 
+def whole_board(corners, pattern):
+    # Inner corners (N, 2), any pixel space -> (rows + 2, cols + 2, 2): the
+    # grid out to the board's printed edge, one square past the inner corners,
+    # through the board plane's homography. For drawing; the fit uses only the
+    # inner corners.
+    cols, rows = pattern
+    r, c = np.mgrid[0:rows, 0:cols]
+    index = np.dstack([c, r]).reshape(-1, 2).astype(np.float64)
+    H = cv2.findHomography(index, np.asarray(corners, np.float64).reshape(-1, 2), 0)[0]
+    r, c = np.mgrid[-1:rows + 1, -1:cols + 1]
+    return image_to_ground(H, np.dstack([c, r])).reshape(rows + 2, cols + 2, 2)
+
+
 def expected_corners(cfg, near_m, lateral_m, frame_shape):
     # Where a board at this spot should appear in the raw frame (frame px),
     # from the saved FRONT_GROUND_H; None before the first calibration.

@@ -968,7 +968,7 @@ square.
 | Screen | What happens |
 | --- | --- |
 | WELCOME | Checklist; square size and road width |
-| PLACE | Live view with detected corners; the spot from `CALIB_POSITIONS`; an outline of where the board should appear |
+| PLACE | Live view with the whole board drawn (the 5 × 4 detected inner corners extended one square to the printed edge; the fit uses only the inner corners); the spot from `CALIB_POSITIONS`; an outline of where the board should appear |
 | CONFIRM | Enter where the board really is (tape reading, offset); KEEP or RETAKE |
 | RESULTS | Each board's error against a fit made without it, with a hint; the check photo's PASS/FAIL; bands old → new; APPLY |
 | APPLIED | What was written, the check spot to tape, next steps |

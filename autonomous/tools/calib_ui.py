@@ -319,7 +319,7 @@ class CalibApp:
 
     def _draw_confirm(self, img):
         canvas, scale, (ox, oy) = fit_image(self.capture.image, (400, 300))
-        _draw_corners(canvas, self.capture.corners * scale + (ox, oy), GREEN)
+        _draw_corners(canvas, self.capture.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, GREEN)
         img[12:312, 12:412] = canvas
         role = self._spot_role()
         text = ("CHECK photo: left out of the fit, used to verify it. Tape its two near "
@@ -512,8 +512,7 @@ class CalibApp:
         if view is not None:
             expected = calibrate.expected_corners(self.cfg, near, lat, view.image.shape)
             scale = img.shape[1] / view.image.shape[1]
-            for x, y in expected * scale:
-                cv2.circle(img, (int(x), int(y)), 3, PURPLE, -1, cv2.LINE_AA)
+            _draw_corners(img, expected * scale, self.cfg.CALIB_PATTERN, PURPLE)
         draw_banner(img, f"Board on the taped marks: near row {near * 100:.1f} cm, centre "
                          f"{_side(lat)}", size=17)
         draw_banner(img, self._live_status(view, found, "purple = where it should be", "CHECK"),
@@ -551,7 +550,8 @@ class CalibApp:
         canvas, scale, (ox, oy) = fit_image(self.capture.image, (320, 240))
         lane = self.check_result["grid"].reshape(-1, 2)
         frame_px = lane * self.capture.image.shape[1] / self.cfg.FRONT_LANE_SIZE[0]
-        _draw_corners(canvas, frame_px * scale + (ox, oy), GREEN if passed else RED)
+        _draw_corners(canvas, frame_px * scale + (ox, oy), self.cfg.CALIB_PATTERN,
+                      GREEN if passed else RED)
         img[img.shape[0] - 250:img.shape[0] - 10, (MAIN_W - 320) // 2:(MAIN_W + 320) // 2] = canvas
 
     def _buttons_check_result(self):
@@ -732,7 +732,7 @@ class CalibApp:
         img[:] = canvas
         if view.corners is not None:
             _draw_outline(img, view.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, 1.0, GREEN)
-            _draw_corners(img, view.corners * scale + (ox, oy), GREEN)
+            _draw_corners(img, view.corners * scale + (ox, oy), self.cfg.CALIB_PATTERN, GREEN)
         return view.corners is not None
 
     def _flash(self, text):
@@ -797,18 +797,20 @@ def _draw_level_mark(img, level, centre):
         draw_text(img, "!", (centre[0], centre[1] + 7), 18, AMBER, bold=True, align="centre")
 
 
-def _draw_corners(img, corners, colour):
-    for x, y in np.asarray(corners).reshape(-1, 2):
+def _draw_corners(img, corners, pattern, colour):
+    # A dot on every corner of the whole board, its printed edge included,
+    # from the inner corners the detector finds.
+    for x, y in calibrate.whole_board(corners, pattern).reshape(-1, 2):
         cv2.circle(img, (int(round(x)), int(round(y))), 3, colour, -1, cv2.LINE_AA)
 
 
 def _draw_outline(img, corners, pattern, scale, colour):
-    # The quadrilateral through the four outer inner-corners.
+    # The board's printed edge: one square outside the inner corners.
     cols, rows = pattern
     pts = np.asarray(corners, np.float64).reshape(-1, 2) * scale
     if len(pts) != cols * rows:
         return
-    grid = pts.reshape(rows, cols, 2)
+    grid = calibrate.whole_board(pts, pattern)
     quad = np.array([grid[0, 0], grid[0, -1], grid[-1, -1], grid[-1, 0]], np.int32)
     cv2.polylines(img, [quad], True, colour, 2, cv2.LINE_AA)
 

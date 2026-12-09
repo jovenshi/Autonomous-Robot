@@ -173,6 +173,18 @@ def test_order_grid_handles_flips_and_rotation():
     assert np.array_equal(calibrate.order_grid(detector, (9, 6)), want_rot)
 
 
+def test_whole_board_reaches_the_printed_edge():
+    # The 9 x 6 inner corners, extended one square out, land on the board's
+    # printed edge: the 11 x 8 grid a ruler would give.
+    near, lat = 0.30, 0.03
+    corners = calibrate.find_board_corners(chessboard_image(near, lat), (9, 6))
+    whole = calibrate.whole_board(calibrate.order_grid(corners, (9, 6)), (9, 6))
+    truth = calibrate.ground_points(8, 11, near - SQUARE, SQUARE, lat)
+    want = np.array([project(f, l) for f, l in truth.reshape(-1, 2)]).reshape(8, 11, 2)
+    assert whole.shape == (8, 11, 2)
+    assert np.abs(whole - want).max() < 1.0             # px; the inner corners are ~0.5 off too
+
+
 # ---------------------------------------------------------------- check
 
 def test_check_passes_at_the_spot_and_fails_when_moved(tmp_path):

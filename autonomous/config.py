@@ -324,9 +324,13 @@ SIDE_EDGE_FRAC = 0.5            # the band's road fraction crossing this is an e
 # Rear-axle s at the band's edges: ENTRY (rising: the cross road coming
 # into the band) and EXIT (falling: the far side's grass coming in). None =
 # not measured on this mount: the edge is neither used nor reported, and
-# main.py says so at start. MEASURED with a tape: python -m tools.side_fixes
-# RECORDING --tape START (docs/DESIGN.md, Side camera).
-SIDE_EDGES_M = {"ENTRY": None, "EXIT": None}
+# main.py says so at start. MEASURED 2026-12-08 (P4b) with the robot placed
+# by hand on tape marks (rear axle, junction centre = 0), the band read live
+# at each: ENTRY between -0.275 (0.43 road) and -0.25 (0.53 / 0.54), two
+# placements -0.257 / -0.259; EXIT between +0.05 and +0.075, three
+# placements +0.066 / +0.090 / +0.086 (median). The robot's own estimate on
+# six drives agrees: medians -0.251 / +0.090 (tools/side_fixes.py).
+SIDE_EDGES_M = {"ENTRY": -0.258, "EXIT": 0.086}
 # On: each measured edge resets s once per pass (the dashes undercount 2-6 cm
 # through the junction: truth_1, truth_2). Off: the tracker still reports how
 # far off the estimate was at each edge (terminal, loop log, display).

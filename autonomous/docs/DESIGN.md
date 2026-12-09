@@ -400,9 +400,9 @@ far side's grass coming in) is compared with the estimate at that moment
 (interpolated between front frames); with `SIDE_FIXES_ENABLED` the difference
 corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. An edge with no
 value in `SIDE_EDGES_M` is neither used nor reported, and `main.py` says so at
-start. Until they are measured with a tape on the new mount (P4b), both are
-None: the side fixes are off, and `TURN_PIVOT_S_M` is measured again with them
-(decision 031).
+start. On the new mount they are ENTRY −0.258 m and EXIT +0.086 m (P4b,
+measured with the robot placed on tape marks); `TURN_PIVOT_S_M` is measured
+again with them (decision 031).
 
 **Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
 fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
@@ -453,16 +453,20 @@ ENTRY and one EXIT and nothing on the straights (decision 031).
 
 | Job | How | Status |
 | --- | --- | --- |
-| Junction opening | The box's road fraction rising (ENTRY edge) | Found on every new-mount recording; `SIDE_EDGES_M` to measure with a tape (P4b) |
-| Far side of the cross road | Road fraction falling (EXIT edge) | Same |
+| Junction opening | The box's road fraction rising (ENTRY edge) | −0.258 m (P4b) |
+| Far side of the cross road | Road fraction falling (EXIT edge) | +0.086 m (P4b) |
 | Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle | Planned (turn steps 6-8) |
 | Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
 
-**Measuring the edges (P4b):** record a pass with `python -m tools.record
---side`, pushing the robot by hand and holding it still at tape spots every
-`SIDE_TAPE_STEP_M` from a measured start; `python -m tools.side_fixes
-RECORDING --tape START` prints the s of each edge. While `SIDE_EDGES_M` is
-None the tool takes every edge it finds.
+**Measuring the edges:** place the robot by hand with its rear axle on tape
+marks every 2.5 cm either side of each edge, read the band's road fraction
+at each (side camera running, grass reference carried from mark to mark),
+and take where it passes `SIDE_EDGE_FRAC`; repeat the two marks around each
+edge from a fresh placement. A continuous push (`python -m tools.record
+--side`, then `python -m tools.side_fixes RECORDING --tape START`) needs the
+dash odometry, which stops counting past the junction centre, so it is good
+for ENTRY only. While `SIDE_EDGES_M` is None the tool takes every edge it
+finds.
 
 ## Run modes and the behaviour state machine
 
@@ -668,7 +672,7 @@ step.
 | P2c | Road clamp and road saturation rechecked in daylight (decisions 022, 023, 028) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`, `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `COLOUR_CHECK_REJECT_MAX`), `perception/color.py` | `tools.compare_cuts` and `tools.tune_colors --survey` on the daylight recordings: the clamp holds (only sun glare goes above 170); `ROAD_S_MAX` swept on every December recording and split per camera, front 110; the numbers in `config.py` and decision 028 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
 | P4 | Side camera for the new mount (decisions 029, 031) | `perception/side_surface.py`, `perception/color.py`, `robot_types.SideResult`, `config.py`, `main.py`, `ui/screen.py`, `tools/replay_screen.py`, `tools/side_fixes.py`, `test_side.py` | Frames turned upright in side perception; `SIDE_SKIRT`; `SIDE_BOX` in the grass; the band's own cut with a grass reference (`side_v_cut`) instead of the clamped whole-view Otsu; edges None (side fixes off, said at start); new-mount test frames; `SIDE_ROAD_S_MAX` checked (road S at most 69); one ENTRY and one EXIT on each of the six new-mount recordings |
-| P4b | Side edges and the pivot point measured on the new mount (decision 029) | `config.py` (`SIDE_EDGES_M`, `TURN_PIVOT_S_M`) | Two tape passes (`tools/side_fixes.py --tape`) agree within 2 cm; then `TURN_PIVOT_S_M` re-measured on the mat with the side fixes on, as in decision 018 |
+| P4b | Side edges and the pivot point measured on the new mount (decision 029) | `config.py` (`SIDE_EDGES_M`, then `TURN_PIVOT_S_M`) | Edges from placements on tape marks, repeated within 2 cm (ENTRY −0.258, 0.2 cm apart; EXIT +0.086, the last two of three 0.4 cm apart); then `TURN_PIVOT_S_M` re-measured on the mat with the side fixes on, as in decision 018 |
 
 **Turn steps:**
 
@@ -821,7 +825,7 @@ or the course; start values are marked; `None` means not measured.
 | `SIDE_BOX` | (0, 150, 240, 40) in upright px (P4, decision 031) | `classify_surface`, `side_v_cut` |
 | `SIDE_TWO_TONE_GAP_V`, `SIDE_GRASS_REL` | 70, 0.75 (TUNED on the six new-mount recordings) | `side_v_cut` |
 | `SIDE_ROAD_MIN_FRAC`, `SIDE_GRASS_MAX_FRAC`, `SIDE_EDGE_FRAC` | 0.6, 0.2, 0.5 | side box classes, edges |
-| `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | None / None until measured with a tape (P4b), 0.10 m | side fixes |
+| `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | ENTRY −0.258, EXIT +0.086 (MEASURED, P4b); 0.10 m | side fixes |
 | `SIDE_FIXES_ENABLED`, `SIDE_EDGE_MAX_GAP_S`, `SIDE_CHECK_OK_CM` | True (an edge that is None is still off), 0.1 s, 3.0 cm | side fixes, display |
 | `SIDE_TAPE_STEP_M`, `SIDE_TAPE_STILL_M`, `SIDE_TAPE_HOLD_S` | 0.10, 0.005 m, 1.5 s | `tools/side_fixes.py --tape` |
 
@@ -1033,8 +1037,7 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 
 - [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
   sign (decision 004). Today: `DEFAULT_ACTION`.
-- [ ] **Side camera:** `SIDE_EDGES_M` to measure with a tape (P4b);
-  `SIDE_CAM_X_M` for turn step 6.
+- [ ] **Side camera:** `SIDE_CAM_X_M` for turn step 6.
   Whether the right drive wheel shows at the rear edge of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.

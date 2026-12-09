@@ -1,7 +1,7 @@
 """Tests for perception/color.py, front_lane.py and pipeline.py on synthetic
 road images (green grass, black road, yellow centre line).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import math
 import sys

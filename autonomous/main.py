@@ -17,7 +17,7 @@ stops both. While stopped (IDLE or SAFE_STOP, so always in QUIZ_SIGNS) the
 robot can be driven by hand with the PS5 triggers and left stick
 (control/manual.py, the same driving as manual/robot_controller.py).
 
-Run from the robot/ folder:  python main.py
+Run from the autonomous/ folder:  python main.py
     Enter            START  (again after SAFE_STOP: once to IDLE, once to drive)
     s then Enter     STOP   (back to IDLE)
     r then Enter     RECORD (record and START; again: STOP and end the recording)

@@ -39,7 +39,7 @@ washed-out dashes lose saturation but stay yellow.
 
 Image rows become metres by interpolating between the band centres of
 FRONT_BANDS; rows outside them give None (no extrapolation). The front
-camera sees the ground 0.71 m to 1.66 m ahead, so each cue is only seen in
+camera sees the ground 0.66 m to 1.29 m ahead (FRONT_BANDS), so each cue is only seen in
 part of the approach; estimation/location.py carries s between fixes.
 """
 import cv2

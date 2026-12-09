@@ -105,7 +105,7 @@ def side_edges(rec_dir, track, cfg, save_dir=None):
             continue
         result = process_side_frame(frame, cfg)
         if save_dir is not None:
-            save_picture(save_dir, frame, result, float(np.interp(frame.t, ts, ss)))
+            save_fix_picture(save_dir, frame, result, float(np.interp(frame.t, ts, ss)))
         cur = (frame.t, result.road_frac)
         edge = band_edge(prev, cur, cfg) if prev is not None else None
         if edge is not None:
@@ -114,7 +114,7 @@ def side_edges(rec_dir, track, cfg, save_dir=None):
     return edges
 
 
-def save_picture(save_dir, frame, result, s):
+def save_fix_picture(save_dir, frame, result, s):
     os.makedirs(save_dir, exist_ok=True)
     img = frame.image.copy()
     draw_annotations(img, result.annotations)

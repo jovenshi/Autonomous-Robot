@@ -13,7 +13,7 @@ drawn with their distances, and a LocationTracker gives s and the zone; a
 pushed recording has no speed command, so s only moves on camera fixes. At
 the end, the frames that saw both cues give the measured FLARE_TO_CENTRE_M.
 
-Run from the robot/ folder:
+Run from the autonomous/ folder:
     python -m tools.replay recordings/front_20261011_140000
     python -m tools.replay recordings/front_20261011_140000 --speed 0 --no-window
     python -m tools.replay recordings/signs_left_1 --model models/sign_svm.npz

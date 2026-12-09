@@ -414,7 +414,7 @@ ROAD_YAW_STALE_S = 5            # s
 # ---------------------------------------------------------------- Sabertooth and motors
 
 SABER_PORT = "/dev/ttyAMA0"     # as in the course Sabertooth example
-SABER_BAUD = 9600               # must match the DIP switches
+SABER_BAUD = 9600               # the 2x12's factory baud; changed only by packet command 15, not the DIP switches
 SABER_ADDRESS = 128             # 128-135
 SABER_TIMEOUT_MS = 200          # auto-stop; sent as 2 x 100 ms (course example value)
 SABER_STARTUP_WAIT_S = 2.0      # s; wait after opening the port (course example value)

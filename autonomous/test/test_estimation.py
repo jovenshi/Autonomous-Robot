@@ -1,6 +1,6 @@
 """Tests for estimation/ (lane_fusion, road_yaw, health).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import math
 import os

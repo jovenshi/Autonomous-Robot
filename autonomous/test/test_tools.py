@@ -2,7 +2,7 @@
 weave_report (calibrate: test_calibrate.py).
 No camera, no windows, no motors.
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import math
 import os

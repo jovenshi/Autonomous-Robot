@@ -1,6 +1,6 @@
 """Tests for behavior/state_machine.py (straight-drive states).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import threading
 

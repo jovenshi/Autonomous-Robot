@@ -1,6 +1,6 @@
 """Tests for hal/exposure.py with a fake camera source.
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import sys
 import os

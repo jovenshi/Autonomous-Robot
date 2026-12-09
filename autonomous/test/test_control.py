@@ -20,7 +20,8 @@ from control.command import drive_for_state
 from control.lane_controller import LaneController
 from control.mixer import mix
 from control.speed_governor import target_speed
-from control.turn_controller import hold_steer, turn_done, turn_steer, vision_turn_steer
+from control.turn_controller import (front_assist_done, hold_steer, lane_lined_up, turn_done,  # noqa: E402
+                                     turn_steer, vision_turn_steer)
 from robot_types import (DriveCmd, FrontLaneObs, FrontResult, ImuSample, LaneEstimate, RoadYaw,
                          State)
 
@@ -128,6 +129,29 @@ def test_turn_done_settles_for_turn_settle_frames():
 def front_result(conf, heading):
     lane = FrontLaneObs(0.0, heading, conf, (), None, 0.0, 1)
     return FrontResult(np.zeros((2, 2, 3), np.uint8), lane, None, None, 100.0, 0.0, 1)
+
+
+def test_lane_lined_up_needs_conf_and_a_small_heading_error():
+    est = lambda conf, deg: LaneEstimate(0.0, None if deg is None else math.radians(deg), conf, 0.0)
+    assert lane_lined_up(est(0.8, 5), 0.6, config)
+    assert not lane_lined_up(est(0.5, 5), 0.6, config)                   # not confident
+    assert not lane_lined_up(est(0.8, config.TURN_HANDOFF_DEG + 1), 0.6, config)
+    assert not lane_lined_up(est(0.8, None), 0.6, config)
+    assert not lane_lined_up(None, 0.6, config)
+    assert lane_lined_up(front_result(0.8, math.radians(5)).lane, 0.6, config)   # FrontLaneObs too
+
+
+def test_front_assist_needs_the_turn_nearly_done_and_the_line_for_settle_frames():
+    good = LaneEstimate(0.0, math.radians(3), 0.9, 0.0)
+    near, far = -90 + config.TURN_HANDOFF_DEG - 1, -90 + config.TURN_HANDOFF_DEG + 1
+    run = 0
+    for _ in range(config.TURN_SETTLE_FRAMES - 1):
+        done, run = front_assist_done(near, -90, good, run, config)
+        assert not done
+    assert front_assist_done(near, -90, good, run, config) == (True, config.TURN_SETTLE_FRAMES)
+    assert front_assist_done(far, -90, good, run, config) == (False, 0)          # too far from the target
+    weak = LaneEstimate(0.0, 0.0, config.TURN_HANDOFF_CONF - 0.1, 0.0)
+    assert front_assist_done(near, -90, weak, run, config) == (False, 0)         # one bad loop starts again
 
 
 def test_vision_turn():

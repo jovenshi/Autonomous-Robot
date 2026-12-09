@@ -92,15 +92,17 @@ def test_the_next_junction_pauses_again(drive):
 ROAD = RoadYaw(yaw_deg=12.0, t_anchor=0.0, valid=True)
 
 
-def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9, heading="ok"):
+def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9, heading="ok", lane_e=None):
     # One DRIVE loop in a turn: location at s (with a learned speed, m/s per
     # unit, or None), IMU at yaw; heading "invalid" (valid = False) or
-    # "missing" (no sample) for the IMU faults.
+    # "missing" (no sample) for the IMU faults. lane_e: the front lane
+    # (default: confident and lined up).
     from dataclasses import replace
     from test_intersection_quiz import lane
     imu = ImuSample(yaw, 0.0, heading != "invalid", 3, 0.0, now) if heading != "missing" else None
     location = replace(loc(s), speed_mps_per_unit=speed) if s != "none" else None
-    return beh.step(None, None, lane(0.9, now), road, vote(sign), imu, [], False, now, location)
+    lane_e = lane(0.9, now) if lane_e is None else lane_e
+    return beh.step(None, None, lane_e, road, vote(sign), imu, [], False, now, location)
 
 
 def settle(beh, t, s, yaw, loops=None):
@@ -557,6 +559,84 @@ def test_after_a_turn_the_robot_drives_on_and_does_not_turn_again(sign):
     assert states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE, State.LANE_FOLLOW]
     x, y, _ = poses[-1]
     assert math.hypot(x, y) > 0.3                             # it drove away along the new road
+
+
+# ---------------------------------------------------------------- assist (a), turn step 5
+
+def lined_up(now, heading_deg=2.0, conf=0.9):
+    return LaneEstimate(0.0, math.radians(heading_deg), conf, now)
+
+
+def right_turn_to_pivot(drive):
+    start_turn(drive, SignType.RIGHT)
+    turn_step(drive, 2.0, config.TURN_PIVOT_S_M + 0.005, ROAD.yaw_deg)
+    assert drive.turn_phase == "pivot"
+    return 2.0, drive.yaw_target_deg
+
+
+def assist_loops(drive, t, yaw, loops, **lane_kw):
+    # Loops on the last pivot at a steady yaw (still turning, outside
+    # TURN_TOL_DEG, so the baseline can't finish) with the front lane given.
+    state = None
+    for _ in range(loops):
+        t += 0.03
+        state = turn_step(drive, t, 0.0, yaw, lane_e=lined_up(t, **lane_kw))
+    return state, t
+
+
+def test_assist_off_the_lane_never_ends_a_pivot(drive):
+    t, target = right_turn_to_pivot(drive)
+    state, _ = assist_loops(drive, t, target + 8.0, config.TURN_SETTLE_FRAMES + 3)
+    assert state == State.TURN and drive.turn_phase == "pivot"
+
+
+def test_assist_ends_the_last_pivot_on_the_new_line(drive, monkeypatch, capsys):
+    monkeypatch.setattr(config, "TURN_FRONT_ASSIST_ENABLED", True)
+    t, target = right_turn_to_pivot(drive)
+    state, t = assist_loops(drive, t, target + config.TURN_HANDOFF_DEG + 2, config.TURN_SETTLE_FRAMES + 2)
+    assert state == State.TURN                                 # not nearly done yet
+    state, t = assist_loops(drive, t, target + 8.0, config.TURN_SETTLE_FRAMES - 1)
+    assert state == State.TURN
+    state, t = assist_loops(drive, t, target + 8.0, 1, conf=config.TURN_HANDOFF_CONF - 0.1)
+    assert state == State.TURN                                 # a weak frame starts the count again
+    state, t = assist_loops(drive, t, target + 8.0, config.TURN_SETTLE_FRAMES)
+    assert state == State.REACQUIRE and drive.turn_finished == -1
+    assert "pivot ended by the front camera" in capsys.readouterr().out
+
+
+def test_assist_needs_the_line_lined_up(drive, monkeypatch):
+    monkeypatch.setattr(config, "TURN_FRONT_ASSIST_ENABLED", True)
+    t, target = right_turn_to_pivot(drive)
+    state, _ = assist_loops(drive, t, target + 8.0, config.TURN_SETTLE_FRAMES + 2,
+                            heading_deg=config.TURN_HANDOFF_DEG + 5)
+    assert state == State.TURN
+
+
+def test_assist_leaves_the_first_left_pivot_alone(drive, monkeypatch):
+    monkeypatch.setattr(config, "TURN_FRONT_ASSIST_ENABLED", True)
+    t = left_turn_to(drive, "pivot1")
+    state, _ = assist_loops(drive, t, drive.turn_heading_deg - 8.0, config.TURN_SETTLE_FRAMES + 2)
+    assert state == State.TURN and drive.turn_phase == "pivot1"
+
+
+@pytest.mark.parametrize("sign,direction", [(SignType.LEFT, 1), (SignType.RIGHT, -1)])
+def test_assist_turns_onto_the_new_road_sooner(sign, direction, monkeypatch):
+    # Closed loop: with the assist the last pivot ends on the camera's view of
+    # the new line, before the baseline would settle, and REACQUIRE hands
+    # over to lane following; the robot then drives on without turning again.
+    base_states, _, base_poses, _ = run_turn(sign, drive_on_s=2.0)
+    monkeypatch.setattr(config, "TURN_FRONT_ASSIST_ENABLED", True)
+    states, _, poses, sys_ = run_turn(sign, drive_on_s=2.0)
+    assert states == base_states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE,
+                                     State.LANE_FOLLOW]
+    assert len(poses) < len(base_poses)                       # REACQUIRE began earlier (runs end drive_on_s after it)
+    x, y, yaw = poses[-1]
+    # Where the baseline is after the same 2 s of lane following (both drift
+    # out to about 7 cm over 3 s on the sim's new road; the handoff itself is
+    # checked against 5 cm in test_drive_run_turns_onto_the_new_road).
+    assert abs(x - base_poses[-1][0]) < 0.02
+    assert abs(yaw - direction * config.TURN_ANGLE_DEG) < config.TURN_HANDOFF_DEG
+    assert math.hypot(x, y) > 0.3
 
 
 def rate_at_end(poses):

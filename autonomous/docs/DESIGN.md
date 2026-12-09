@@ -402,7 +402,7 @@ corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. An edge with no
 value in `SIDE_EDGES_M` is neither used nor reported, and `main.py` says so at
 start. On the new mount they are ENTRY −0.258 m and EXIT +0.086 m (P4b,
 measured with the robot placed on tape marks); `TURN_PIVOT_S_M` is measured
-again with them (decision 031).
+again with them: unchanged (decision 031).
 
 **Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
 fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
@@ -672,7 +672,7 @@ step.
 | P2c | Road clamp and road saturation rechecked in daylight (decisions 022, 023, 028) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`, `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `COLOUR_CHECK_REJECT_MAX`), `perception/color.py` | `tools.compare_cuts` and `tools.tune_colors --survey` on the daylight recordings: the clamp holds (only sun glare goes above 170); `ROAD_S_MAX` swept on every December recording and split per camera, front 110; the numbers in `config.py` and decision 028 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
 | P4 | Side camera for the new mount (decisions 029, 031) | `perception/side_surface.py`, `perception/color.py`, `robot_types.SideResult`, `config.py`, `main.py`, `ui/screen.py`, `tools/replay_screen.py`, `tools/side_fixes.py`, `test_side.py` | Frames turned upright in side perception; `SIDE_SKIRT`; `SIDE_BOX` in the grass; the band's own cut with a grass reference (`side_v_cut`) instead of the clamped whole-view Otsu; edges None (side fixes off, said at start); new-mount test frames; `SIDE_ROAD_S_MAX` checked (road S at most 69); one ENTRY and one EXIT on each of the six new-mount recordings |
-| P4b | Side edges and the pivot point measured on the new mount (decision 029) | `config.py` (`SIDE_EDGES_M`, then `TURN_PIVOT_S_M`) | Edges from placements on tape marks, repeated within 2 cm (ENTRY −0.258, 0.2 cm apart; EXIT +0.086, the last two of three 0.4 cm apart); then `TURN_PIVOT_S_M` re-measured on the mat with the side fixes on, as in decision 018 |
+| P4b | Side edges and the pivot point measured on the new mount (decision 029) | `config.py` (`SIDE_EDGES_M`, then `TURN_PIVOT_S_M`) | Edges from placements on tape marks, repeated within 2 cm (ENTRY −0.258, 0.2 cm apart; EXIT +0.086, the last two of three 0.4 cm apart); then `TURN_PIVOT_S_M` rechecked on the mat with the side fixes on: after a right turn the lane's lateral error at the handoff is the pivot's distance from the centre (0.0 / 1.3 cm before it; −0.08 stays) |
 
 **Turn steps:**
 

@@ -380,7 +380,10 @@ RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's va
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
-TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018)
+TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018).
+                                # Rechecked 2026-12-08 with the P4b side edges, two right turns (logs/run_20261208_232729, 232831):
+                                # the lane's lateral error at the handoff puts the pivot 0.0 / 1.3 cm before the centre (old edges:
+                                # 1.4 / 2.5 cm past, 221734 / 222149), so it stays
 TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE zone to the centre) at the slower measured 0.235 m/s plus a margin (decision 007)
 # Left turns in two stages (decision 025): advance to TURN_LEFT_PIVOT1_S_M, pivot to
 # road_yaw + TURN_LEFT_PIVOT1_DEG, drive TURN_LEFT_DIAGONAL_M along that heading

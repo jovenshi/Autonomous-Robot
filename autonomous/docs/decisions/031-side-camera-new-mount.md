@@ -51,6 +51,9 @@
   marks (the robot's own estimate on six drives: medians -0.251 / +0.090).
   A continuous taped push gave a short road stretch that matched neither (a
   push past a mark; the dash odometry stops past the centre), so the edges
-  come from placements. Still to measure: `TURN_PIVOT_S_M` with them.
+  come from placements. `TURN_PIVOT_S_M` rechecked with them on two right
+  turns: the lane's lateral error at the handoff puts the pivot 0.0 / 1.3 cm
+  before the centre (with the old edges 1.4 / 2.5 cm past), so it stays -0.08.
+  The left turn's pivot 1 (`TURN_LEFT_PIVOT1_S_M`) can't be tried on the mat.
 - The first side frame is taken as grass; a run starts on a straight, so it
   is.

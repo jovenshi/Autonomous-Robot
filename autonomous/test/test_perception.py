@@ -101,14 +101,28 @@ def test_road_mask_drops_dull_dark_grass_on_the_front_camera_only():
     # Grass beyond a mat seam (run_20261116_145722): H 46, S 85, V 130
     # passes the dark-and-unsaturated test but is green.
     hsv = np.zeros((4, 8, 3), np.uint8)
-    hsv[:, :4] = (46, min(85, config.ROAD_S_MAX), 130)   # dull grass
-    hsv[:, 4:] = (105, 60, 70)                            # road
+    hsv[:, :4] = (46, min(85, config.SIDE_ROAD_S_MAX), 130)   # dull grass
+    hsv[:, 4:] = (105, 60, 70)                                 # road
     front = color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140)
     assert not front[:, :4].any() and front[:, 4:].all()
-    side = color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140, drop_green=False)
+    side = color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140, drop_green=False,
+                           s_max=config.SIDE_ROAD_S_MAX)
     assert side.all()
     hsv[:, :4] = (50, config.ROAD_GREEN_S_MIN - 10, 60)  # near-colourless dark road: hue is noise
     assert color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140).all()
+
+
+def test_each_camera_has_its_own_road_saturation_limit():
+    # A bluer colour lock makes the blue-grey road more saturated (S about
+    # 100 on run_20261208_155850): road for the front camera (ROAD_S_MAX),
+    # not for the side camera, whose limit stays below its grass.
+    assert config.SIDE_ROAD_S_MAX < 100 <= config.ROAD_S_MAX
+    hsv = np.zeros((4, 8, 3), np.uint8)
+    hsv[:] = (105, 100, 70)
+    assert color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140).all()
+    side_frame = Frame(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), 0.0, 1, "side")
+    side_road, _ = color.make_side_masks(side_frame, config)
+    assert not side_road.any()
 
 
 def test_white_threshold_is_relative():

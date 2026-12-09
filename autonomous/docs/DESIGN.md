@@ -127,16 +127,20 @@ windows, which changes during a run (decision 021). Exposure and white balance
 are off auto on the front camera, locked after warm-up. The masks don't depend
 on brightness (hue, saturation and ratio tests, a per-frame road cut), but they
 do depend on the colour lock: a bluer one makes the blue-grey road more
-saturated than `ROAD_S_MAX`, the road mask loses it, the flare comes late and the
-sign is missed (decision 027). So in new lighting the colour check
+saturated. At the old `ROAD_S_MAX` of 90 the road mask lost it, the flare came
+late and the sign was missed (decision 027); the front camera's limit is now 110,
+which keeps the bluest locks seen so far, while the side camera keeps its own
+`SIDE_ROAD_S_MAX` of 90 (decision 028). In new lighting the colour check
 (`python -m tools.tune_colors --check`, COLOUR CHECK in the tools menu) is run
 with the robot on the road; it fails when `ROAD_S_MAX` turns away more than
-`COLOUR_CHECK_REJECT_MAX` of the road, and prints what the lock took. Each lock
+`COLOUR_CHECK_REJECT_MAX` of the road (a lock as blue as those of 2026-12-08:
+little margin left), and prints what the lock took. Each lock
 is also printed at start-up, on the loop log's first line and in each front
 recording's `meta.json`. The road's dark cut is recomputed every frame between
 limits set from an Otsu survey of recordings (`tools/tune_colors.py --survey`,
-`tools/compare_cuts.py`): room light so far, rechecked in daylight in plan step
-P2c (decision 023). The white threshold is relative to the frame; colours are
+`tools/compare_cuts.py`), in room light and in daylight (P2c, decision 028): in
+daylight only sun glare straight into the lens takes it above the top, and the
+lane found there without the clamp is wrong. The white threshold is relative to the frame; colours are
 tuned from taps (`tools/tune_colors.py`).
 
 | Sensor | What goes wrong | How the design handles it | Warning |
@@ -251,7 +255,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | --- | --- |
 | `mask_yellow(hsv, cfg)` | Hue range plus minimum saturation and brightness |
 | `road_v_cut(hsv, roi, cfg)` | Otsu on the region's V, clamped to `ROAD_V_T_MIN`-`ROAD_V_T_MAX` |
-| `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True)` | Dark and unsaturated; with `drop_green`, hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` are never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
+| `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None)` | Dark and unsaturated (saturation up to `s_max`, default `ROAD_S_MAX`; the side camera passes `SIDE_ROAD_S_MAX`); with `drop_green`, hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` are never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
 | `mask_dash(img, cfg)` | Lab b* ≥ `DASH_LAB_B_MIN`: our dashes, even washed out |
 | `mask_white(hsv, cfg)`, `mask_red(hsv, cfg)` | White relative to the frame's bright percentile; red's two hue ranges |
 | `mask_dark_lines(img, cfg)` | Thin dark lines (black-hat): sign outlines |
@@ -640,10 +644,10 @@ step.
 | --- | --- | --- | --- |
 | P1 | Cleanup: dead code and duplicates (decisions 013, 015) | approved list | Tests pass; old loop logs and recordings still load (replay, `steer_report` latency) |
 | P2 | Adaptive road cut back (decisions 014, 021, 022, 023) | `config.py`, `tools/tune_colors.py`, `tools/compare_cuts.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light recordings and `test/data/seam/`; 146 removed |
-| P2b | Colour lock under changing daylight (decisions 021, 027) | `hal/exposure.py`, `hal/camera.py`, `loop_log.py`, `run_recorder.py`, `tools/tune_colors.py` (`--check`), `tools/menu.py`, `config.py` | Each lock's values logged (start-up, loop log, `meta.json`); the colour check fails on the 2026-12-08 runs that missed their sign and passes the runs that worked. Later, from logged locks in room light and daylight: fixed colour gains, or `ROAD_S_MAX` widened (P2c), if the check fails often |
-| P2c | Road clamp rechecked in daylight (decisions 022, 023) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`) | `tools.compare_cuts` and `tools.tune_colors --survey` run on daylight recordings; if the front's Otsu goes above 170 and the lane is lost, the clamp widened or split per camera in P4; the numbers in `config.py` and decision 022 |
+| P2b | Colour lock under changing daylight (decisions 021, 027) | `hal/exposure.py`, `hal/camera.py`, `loop_log.py`, `run_recorder.py`, `tools/tune_colors.py` (`--check`), `tools/menu.py`, `config.py` | Each lock's values logged (start-up, loop log, `meta.json`); the colour check fails on the 2026-12-08 runs that missed their sign and passes the runs that worked. Later, from logged locks in room light and daylight: fixed colour gains, if the check fails often. `ROAD_S_MAX` widened in P2c |
+| P2c | Road clamp and road saturation rechecked in daylight (decisions 022, 023, 028) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`, `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `COLOUR_CHECK_REJECT_MAX`), `perception/color.py` | `tools.compare_cuts` and `tools.tune_colors --survey` on the daylight recordings: the clamp holds (only sun glare goes above 170); `ROAD_S_MAX` swept on every December recording and split per camera, front 110; the numbers in `config.py` and decision 028 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
-| P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off; old-mount `truth_2` test frames replaced with new-mount ones; whether the side camera uses an adaptive road cut at all (on a straight it usually sees no road, so Otsu may call grass road and fake an ENTRY edge), and a clamp of its own if the front's Otsu goes above 170 in daylight (decision 022) |
+| P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off; old-mount `truth_2` test frames replaced with new-mount ones; whether the side camera uses an adaptive road cut at all (on a straight it usually sees no road, so Otsu may call grass road and fake an ENTRY edge), and a clamp of its own if the side camera needs one (decision 022); `SIDE_ROAD_S_MAX` retuned for the new mount (decision 028) |
 
 **Turn steps:**
 
@@ -771,8 +775,8 @@ or the course; start values are marked; `None` means not measured.
 | `USB_AUTO_EXPOSURE_AUTO`/`MANUAL`, `USB_EXPOSURE_UNIT_US`, `USB_LOCK_EXPOSURE_US`, `USB_LOCK_GAIN` | 3 / 1, 100, None, None (CONFIRM on the bench) | `UsbSource` |
 | `DARK_WARN_V`, `BRIGHT_WARN_V` | 40, 220 | health |
 | `YELLOW_H_MIN`/`MAX`, `YELLOW_S_MIN`, `YELLOW_V_MIN` | 18/31, 110, 70 (MEASURED, test lighting) | `mask_yellow` |
-| `ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 90, 60, 170 (S TUNED; limits from the Otsu survey of the test-room recordings, raw Otsu 64-192; top held at 170 by the side camera's synthetic test frames; recheck on the daylight recordings) | `mask_road` |
-| `COLOUR_CHECK_FRAMES`, `COLOUR_CHECK_REJECT_MAX` | 30, 0.85 (start value: the runs that missed their sign 96-97%, the worst that worked 87%) | `tools/tune_colors.py --check` |
+| `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 110 (front, TUNED by a sweep of the December recordings, decision 028), 90 (side; P4), 60, 170 (limits from the Otsu survey of the test-room recordings, raw Otsu 64-192, and rechecked on the daylight recordings, where only sun glare goes above 170; top held at 170 by the side camera's synthetic test frames) | `mask_road` |
+| `COLOUR_CHECK_FRAMES`, `COLOUR_CHECK_REJECT_MAX` | 30, 0.3 (start value at `ROAD_S_MAX` 110: normal locks 0-13%, the bluest locks seen 38-73%) | `tools/tune_colors.py --check` |
 | `ROAD_GREEN_H_MIN`/`MAX`, `ROAD_GREEN_S_MIN` | 35/75, 30 (MEASURED) | `mask_road` (front) |
 | `DASH_LAB_B_MIN` | 145 (MEASURED) | `mask_dash` |
 | `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | `mask_white` |

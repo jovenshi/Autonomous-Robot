@@ -487,7 +487,9 @@ def test_crossing_line_found_on_a_speckled_road(name):
     ev = process_location(make_front_masks(frame, config), config, 0.0, 1)
     assert ev.crossing_dist_m is not None and 0.66 <= ev.crossing_dist_m <= 1.29
     assert ev.flare_dist_m is None or ev.flare_dist_m < ev.crossing_dist_m
-    unclosed = cfg_with(CROSS_ROAD_CLOSE_PX=1)
+    # Closing was needed at the ROAD_S_MAX of the time (90). At today's front
+    # limit (110, P2c) most holes are road already, so the control is pinned.
+    unclosed = cfg_with(CROSS_ROAD_CLOSE_PX=1, ROAD_S_MAX=90)
     assert process_location(make_front_masks(frame, unclosed), unclosed, 0.0, 1).crossing_dist_m is None
 
 
@@ -499,7 +501,9 @@ def test_washed_out_road_keeps_the_lane_with_the_adaptive_cut():
     img = cv2.imread(os.path.join(SEAM_DATA, "run_20261116_145642_002000.png"))
     lane = process_front_frame(Frame(img, 0.0, 1, "front"), False, config).lane
     assert lane.lateral_m == pytest.approx(0.0, abs=0.03) and lane.conf >= 0.3
-    fixed = cfg_with(ROAD_V_T_MIN=146, ROAD_V_T_MAX=146)
+    # The fixed cut lost it at the ROAD_S_MAX of the time (90); at 110 (P2c)
+    # it keeps it too, so the control is pinned.
+    fixed = cfg_with(ROAD_V_T_MIN=146, ROAD_V_T_MAX=146, ROAD_S_MAX=90)
     assert process_front_frame(Frame(img, 0.0, 1, "front"), False, fixed).lane.lateral_m is None
 
 

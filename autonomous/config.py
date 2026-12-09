@@ -138,13 +138,17 @@ YELLOW_H_MIN = 18
 YELLOW_H_MAX = 31
 YELLOW_S_MIN = 110
 YELLOW_V_MIN = 70
-ROAD_S_MAX = 90
+ROAD_S_MAX = 110                # front camera. TUNED 2026-12-08 (P2c, decision 028) from a sweep of 90 / 110 / 130 over every
+# December recording: at 90 a bluer colour lock (run_20261208_155850 / 155916) puts the blue-grey road above it and
+# the flare is lost (4 / 10 frames); at 110 69 / 73, the runs that worked unchanged, no false cue on test/data/seam/;
+# 130 adds about 30 crossing and flare frames on two daylight runs (153841, 153905) and gains nothing
+SIDE_ROAD_S_MAX = 90           # side camera (no green test there: its grass is about S 86); retuned in P4
 # Colour check (python -m tools.tune_colors --check): run in new lighting.
 COLOUR_CHECK_FRAMES = 30        # frames checked (1 s at CAM_FPS)
-COLOUR_CHECK_REJECT_MAX = 0.85  # share of the dark, not green lane region ROAD_S_MAX turns away; over it the check fails.
-# Start value from the first 30 frames of each recording (2026-12-01 to 12-08): the two runs that
-# missed their sign (run_20261208_155850, 155916, bluer lock) 96-97%; run_20261201_211613 87% (pass
-# started late, -1.05 m); every other run that worked 0-83%. Recheck when new lighting is recorded.
+COLOUR_CHECK_REJECT_MAX = 0.3   # share of the dark, not green lane region ROAD_S_MAX turns away; over it the check fails.
+# Start value, a margin warning: first 30 frames of each recording (2026-12-01 to 12-08) at ROAD_S_MAX 110: every normal
+# lock 0-13%; the bluest locks seen 38-73% (run_20261208_155850 / 155916, which missed their sign at the old 90 and replay
+# correctly at 110; run_20261205_174235, tapedpass_20261205_160504). Recheck when new lighting is recorded.
 # The road's dark cut is Otsu on the lane region's V each frame, clamped to
 # ROAD_V_T_MIN-ROAD_V_T_MAX (perception/color.road_v_cut). Set from the Otsu
 # survey (python -m tools.tune_colors --survey) of the test-room recordings
@@ -157,8 +161,10 @@ COLOUR_CHECK_REJECT_MAX = 0.85  # share of the dark, not green lane region ROAD_
 # clips 2% of frames, lane found 100%, lane and junction cues as with 146;
 # python -m tools.compare_cuts on all four room-light runs (210216, 210251,
 # 211550, 211613): lane found, crossing and flare frames within 1 of 146.
-# Recheck on the daylight recordings (plan step P2c, decision 023): if the
-# front's Otsu goes above 170, widen the clamp or split it per camera (P4).
+# Daylight, 2026-12-08 (P2c, decision 028; eight daylight runs 153841-155916): raw Otsu 74-249,
+# above 170 only on 46 + 45 frames of sun glare in 153841 / 153951 (half the frame white, 1.5 s
+# each, both in CROSS, which doesn't use the lane). Raw Otsu finds a lane there but 5-36 cm
+# off, so the clamp stays: losing the lane is the safer failure.
 ROAD_V_T_MIN = 60
 ROAD_V_T_MAX = 170
 

@@ -38,8 +38,9 @@ def road_v_cut(hsv, roi, cfg):
     return int(min(max(otsu, cfg.ROAD_V_T_MIN), cfg.ROAD_V_T_MAX))
 
 
-def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True):
-    # Dark and unsaturated: S up to ROAD_S_MAX and V up to road_v_cut, and
+def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None):
+    # Dark and unsaturated: S up to s_max (default ROAD_S_MAX, the front
+    # camera's; the side camera passes SIDE_ROAD_S_MAX) and V up to road_v_cut, and
     # (drop_green) not green: hue ROAD_GREEN_H_MIN-ROAD_GREEN_H_MAX with S
     # at least ROAD_GREEN_S_MIN. Grass a little duller and darker than
     # usual passes the S and V test (the next mat beyond a seam,
@@ -53,7 +54,8 @@ def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True):
     # sampled pixels against the shown frame's).
     if v_cut is None:
         v_cut = road_v_cut(hsv, roi, cfg)
-    road = cv2.inRange(hsv, (0, 0, 0), (179, cfg.ROAD_S_MAX, v_cut))
+    s_max = cfg.ROAD_S_MAX if s_max is None else s_max
+    road = cv2.inRange(hsv, (0, 0, 0), (179, s_max, v_cut))
     if not drop_green:
         return road
     green = cv2.inRange(hsv, (cfg.ROAD_GREEN_H_MIN, cfg.ROAD_GREEN_S_MIN, 0),
@@ -139,5 +141,5 @@ def make_side_masks(frame, cfg):
     # Same for the side camera: returns (road, green).
     hsv = cv2.cvtColor(frame.image, cv2.COLOR_BGR2HSV)
     height, width = frame.image.shape[:2]
-    road = mask_road(hsv, (0, 0, width, height), cfg, drop_green=False)
+    road = mask_road(hsv, (0, 0, width, height), cfg, drop_green=False, s_max=cfg.SIDE_ROAD_S_MAX)
     return road, mask_green(frame.image, cfg)

@@ -435,13 +435,20 @@ def test_control_loop_uses_the_side_camera(tmp_path):
     from loop_log import LoopLog
     sys_ = make_quiz_system()
     sys_.side_cam = FakeSideCam(19.0)
-    sys_.side_slot.set(side(1.0, 1, 1.0))
+    from dataclasses import replace
+    shown = replace(side(1.0, 1, 1.0), axle_line_x_m=0.05)
+    sys_.side_slot.set(shown)
     sys_.loop_log = LoopLog(str(tmp_path), config)
+    seen = []
+    step = sys_.behaviour.step
+    sys_.behaviour.step = lambda front, side_result, *a, **k: seen.append(side_result) or step(front, side_result, *a, **k)
     main.control_step(sys_, 1.0)
+    assert seen == [shown]                                    # assist (b) reads it in TURN
     assert main._fps(sys_) == {"front": 30.0, "side": 19.0}
     sys_.loop_log.close()
     with open(sys_.loop_log.path) as f:
-        assert f.read().splitlines()[-1].endswith(",ROAD,,,,")  # no edge yet, no stop reason, not in REACQUIRE
+        # no edge yet, no stop reason, not in REACQUIRE; the line
+        assert f.read().splitlines()[-1].endswith(",ROAD,,,,,0.05")
     main.shutdown(sys_)
     assert sys_.side_cam.stopped
 

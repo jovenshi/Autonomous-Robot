@@ -376,7 +376,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
-| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`) and REACQUIRE's driving time (`reacquire_s`) |
+| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
 
 ## Location service
 
@@ -457,7 +457,7 @@ ENTRY and one EXIT and nothing on the straights (decision 031).
 | --- | --- | --- |
 | Junction opening | The box's road fraction rising (ENTRY edge) | −0.258 m (P4b) |
 | Far side of the cross road | Road fraction falling (EXIT edge) | +0.086 m (P4b) |
-| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle, through `SIDE_GROUND_H` | Built (turn step 7): within 0.6 cm at tape spots; the assist planned (step 8) |
+| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle, through `SIDE_GROUND_H` | Built (turn step 7): within 0.6 cm at tape spots; assist (b) built, off (step 8) |
 | Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
 
 **The pivot point (`axle_line_x`, turn step 7, decision 034):** the cross
@@ -579,7 +579,17 @@ centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
    by hand, Location service, Accuracy), so the pivot starts 8 cm before s
    reaches 0 (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
-   0.235 m/s plus a margin), counted from TURN entry.
+   0.235 m/s plus a margin), counted from TURN entry. With
+   `TURN_SIDE_ASSIST_ENABLED` (assist (b), off) the side camera's line ends
+   it instead: `SIDE_AXLE_LINE_FRAMES` (2) new side frames in a row with
+   `axle_line_x_m` at or past the point, `SIDE_AXLE_LINE_TOL_M` (0.0, start
+   value; right) or `TURN_LEFT_PIVOT1_LINE_M` (0.18 m) further ahead (left's
+   pivot 1). A reading further than `SIDE_FIX_GATE_M` from where s puts the
+   line (−s) is ignored. No line read this advance (no road on the right):
+   s decides as above; a line read and then lost: s past the usual point by
+   `SIDE_ASSIST_S_LATE_M` (0.06 m) ends it (decision 035). What ended it is
+   printed ("TURN: pivot at s −0.07 (line +0.4 cm)", "s", "s, no line", "s,
+   line lost").
 2. **Left only, pivot 1 and the diagonal:** `turn_steer` to `road_yaw` +
    `TURN_LEFT_PIVOT1_DEG` (75°) until `turn_done` settles; then
    `hold_steer` on that heading at `APPROACH_SPEED` for
@@ -659,7 +669,7 @@ that leaves it.
 | --- | --- | --- |
 | Baseline | IMU advance to s = 0, IMU pivot, handoff rule, failures | — |
 | Assist (a): front-camera handoff | The last pivot may finish within `TURN_HANDOFF_DEG` once the front lane is lined up at conf ≥ `TURN_HANDOFF_CONF` for `TURN_SETTLE_FRAMES` loops (decision 030); built | `TURN_FRONT_ASSIST_ENABLED` |
-| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches 0 (within `SIDE_AXLE_LINE_TOL_M` **(proposed)**); s ≥ `TURN_PIVOT_S_M` stays the fallback | `TURN_SIDE_ASSIST_ENABLED` **(proposed)** |
+| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches `SIDE_AXLE_LINE_TOL_M` (right) or `TURN_LEFT_PIVOT1_LINE_M` ahead of it (left's pivot 1), 2 frames in a row, gated on s; s stays the fallback (decision 035); built | `TURN_SIDE_ASSIST_ENABLED` |
 
 Each assist is turned on only when the trials show the baseline needs it.
 
@@ -669,6 +679,7 @@ Each assist is turned on only when the trials show the baseline needs it.
 | --- | --- | --- |
 | Repeated left and right turns | Correct lane, usable finish (lateral and heading at the handoff, from the loop log), continuation to the next junction | Unit tests with scripted IMU, lane and location sequences check the logic; the evidence itself needs the course (loop log plus a recording per run) |
 | Pivot position | Where the rear axle really stops before the pivot, against a tape, left and right; sets `TURN_PIVOT_S_M` | Course |
+| Assist (b) against the baseline | The same tape measurement with `TURN_SIDE_ASSIST_ENABLED` on and off, left and right; the printed trigger and the loop log's `axle_line_x_m` against s; sets `SIDE_AXLE_LINE_TOL_M` | Course |
 | Different approach positions and headings | The recovery range and its limits: start offsets of 0, ±3, ±6 cm and ±5°, ±10° | Scripted tests for the target and handoff logic; the range itself on the course |
 | Missing or ambiguous observations | The expected fault, never a false completion: IMU missing / stale, front camera covered after the pivot, wrong branch, location lost | Scripted tests for each fault; on the stand (wheels off the ground) for IMU and camera dropouts |
 
@@ -770,11 +781,15 @@ step.
    - Done when: within 1 cm of the tape at every spot the line is in view
      (done: 0.6 cm worst, see Side camera).
 8. **Assist (b).**
-   - Files: `behavior/state_machine._on_turn`.
-   - Config: `TURN_SIDE_ASSIST_ENABLED` = False, `SIDE_AXLE_LINE_TOL_M`
-     **(proposed)**.
-   - Tests: off = baseline; on = pivot starts on the side line; no line → s ≥
-     `TURN_PIVOT_S_M`.
+   - Files: `behavior/state_machine.py` (`_turn_advance`, `_advance_end`,
+     `_line_reached`), `main.py` (the side result to the behaviour and the
+     log), `loop_log.py` (`axle_line_x_m`).
+   - Config: `TURN_SIDE_ASSIST_ENABLED` = False, `SIDE_AXLE_LINE_TOL_M` = 0.0
+     (start value), `SIDE_AXLE_LINE_FRAMES` = 2, `TURN_LEFT_PIVOT1_LINE_M` =
+     0.18 m, `SIDE_ASSIST_S_LATE_M` = 0.06 m (decision 035).
+   - Tests: off = baseline; on = pivot starts on the side line (2 new frames,
+     a repeat doesn't count); left's pivot 1; a line far from s, a stale frame
+     or no side camera → s; a line lost → s + `SIDE_ASSIST_S_LATE_M`.
    - Done when: course trials compare the pivot position with the baseline's
      2-6 cm.
 
@@ -910,7 +925,8 @@ or the course; start values are marked; `None` means not measured.
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
 | `TURN_FRONT_ASSIST_ENABLED` | False (off until course trials compare it, decision 030) | assist (a) |
-| `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M` **(proposed)** | False, — | assist (b) |
+| `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_AXLE_LINE_FRAMES` | False (off until course trials compare it), 0.0 m (start value), 2 | assist (b) (decision 035) |
+| `TURN_LEFT_PIVOT1_LINE_M`, `SIDE_ASSIST_S_LATE_M` | 0.18 m (decision 025's true point), 0.06 m | assist (b) |
 
 ### IMU and road yaw
 

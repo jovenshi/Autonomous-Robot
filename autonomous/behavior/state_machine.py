@@ -9,7 +9,8 @@ junctions by the voted sign (turn plan step 1): LANE_FOLLOW -> APPROACH when a
 pass starts -> DECIDE on reaching the PAUSE zone, resolved in the same step
 (decision 020) -> STOP_HOLD for STOP_HOLD_S then DECIDE again with the pause
 served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
-decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, pivot to
+decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, or to the
+side camera's line with assist (b), decision 035; pivot to
 road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2; faults in
 docs/DESIGN.md's Failure outcomes, turn step 3); and for the
 intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
@@ -83,6 +84,9 @@ class Behaviour:
         self._diagonal_s = None            # the left turn's diagonal, timed at pivot1's end
         self._settled = 0                  # pivot loops in a row within TURN_TOL_DEG
         self._assist_run = 0               # last-pivot loops in a row the front assist accepts
+        self._line_seen = False            # assist (b): a side line reading accepted this advance
+        self._line_run = 0                 # new side frames in a row with the line at or past the point
+        self._line_seq = None              # the last side frame counted
         self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
         self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
@@ -297,6 +301,7 @@ class Behaviour:
         self.turn_direction = direction
         self._road_deg = road_yaw.yaw_deg
         self.yaw_target_deg = road_yaw.yaw_deg + direction * self.cfg.TURN_ANGLE_DEG
+        self._line_seen, self._line_run, self._line_seq = False, 0, None
         self._set_phase("advance", road_yaw.yaw_deg, now)
 
     def _set_phase(self, phase, heading_deg, now):
@@ -310,17 +315,19 @@ class Behaviour:
         # drive the timed diagonal along it, pivot to the target. A pivot
         # ends when turn_done settles (017), within TURN_TIMEOUT_S of its
         # start (010); the advance is capped by TURN_ADVANCE_MAX_S from TURN
-        # entry (007). Then REACQUIRE, main turning road_yaw (after_turn).
+        # entry (007). With TURN_SIDE_ASSIST_ENABLED (assist (b), decision
+        # 035) the advance ends on the side camera's line instead (_advance_end).
+        # Then REACQUIRE, main turning road_yaw (after_turn).
         phase = self.turn_phase
         if phase == "advance":
-            return self._turn_advance(now)
+            return self._turn_advance(side, now)
         if phase == "diagonal":
             if now - self._phase_t >= self._diagonal_s:
                 self._set_phase("pivot", self.yaw_target_deg, now)
             return State.TURN
         return self._turn_pivot(imu, lane, now)
 
-    def _turn_advance(self, now):
+    def _turn_advance(self, side, now):
         cfg = self.cfg
         left = self.turn_direction > 0
         loc = self.location
@@ -328,16 +335,52 @@ class Behaviour:
         if s is None:                      # the pass ended or was lost (decision 019)
             self._fault = "junction position lost"
             return State.SAFE_STOP
-        if s >= (cfg.TURN_LEFT_PIVOT1_S_M if left else cfg.TURN_PIVOT_S_M):
+        by = self._advance_end(side, s, left, now)
+        if by is not None:
             if left:
                 self._set_phase("pivot1", self._road_deg + cfg.TURN_LEFT_PIVOT1_DEG, now)
             else:
                 self._set_phase("pivot", self.yaw_target_deg, now)
-            print(f"TURN: {self.turn_phase} at s {s:+.2f}")
+            print(f"TURN: {self.turn_phase} at s {s:+.2f} ({by})")
         elif now - self.state_t > cfg.TURN_ADVANCE_MAX_S:
             self._fault = "advance did not reach the junction centre"
             return State.SAFE_STOP
         return State.TURN
+
+    def _advance_end(self, side, s, left, now):
+        # What ends the advance this loop, as printed ("s", "line +0.4 cm",
+        # "s, no line", "s, line lost"), or None. Baseline: s at the pivot
+        # point. Assist (b): the line at its point (_line_reached); s only
+        # when no line was read this advance, or SIDE_ASSIST_S_LATE_M past
+        # the point when one was read and then lost.
+        cfg = self.cfg
+        s_point = cfg.TURN_LEFT_PIVOT1_S_M if left else cfg.TURN_PIVOT_S_M
+        if not cfg.TURN_SIDE_ASSIST_ENABLED:
+            return "s" if s >= s_point else None
+        if self._line_reached(side, s, left, now):
+            return f"line {side.axle_line_x_m * 100:+.1f} cm"
+        if not self._line_seen:
+            return "s, no line" if s >= s_point else None
+        return "s, line lost" if s >= s_point + cfg.SIDE_ASSIST_S_LATE_M else None
+
+    def _line_reached(self, side, s, left, now):
+        # Assist (b): counts each new, fresh side frame. A reading further
+        # than SIDE_FIX_GATE_M from where s puts the line (-s) is ignored;
+        # SIDE_AXLE_LINE_FRAMES in a row at or past the point (right:
+        # SIDE_AXLE_LINE_TOL_M; left's pivot 1: TURN_LEFT_PIVOT1_LINE_M
+        # further ahead) -> True.
+        cfg = self.cfg
+        if not is_fresh(side, now, cfg) or side.seq == self._line_seq:
+            return False
+        self._line_seq = side.seq
+        x = side.axle_line_x_m
+        if x is None or abs(x + s) > cfg.SIDE_FIX_GATE_M:
+            self._line_run = 0
+            return False
+        self._line_seen = True
+        point = cfg.SIDE_AXLE_LINE_TOL_M + (cfg.TURN_LEFT_PIVOT1_LINE_M if left else 0.0)
+        self._line_run = self._line_run + 1 if x <= point else 0
+        return self._line_run >= cfg.SIDE_AXLE_LINE_FRAMES
 
     def _turn_pivot(self, imu, lane, now):
         cfg = self.cfg

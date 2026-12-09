@@ -18,7 +18,8 @@ GRASS, empty when mixed or no side camera); side_edge and side_err_m are
 the side camera's latest edge this pass (ENTRY, EXIT) and, there, its s
 minus the estimate's (+ = the estimate was behind), empty until one.
 stop_reason is why the robot is in SAFE_STOP (Behaviour.stop_reason), empty
-in every other state.
+in every other state. axle_line_x_m is the side camera's cross road line ahead
+of the rear axle (m, assist (b)), empty when not seen.
 
 read_loop_log reads them back; tools/weave_report.py reads them too.
 """
@@ -31,7 +32,7 @@ from hal.exposure import lock_text
 COLUMNS = ("t", "state", "lateral_err_m", "heading_err_rad", "lane_conf",
            "yaw_deg", "yaw_rate_dps", "imu_valid", "steer", "speed",
            "mode", "zone", "s", "loc_source", "sign", "side_surface", "side_edge", "side_err_m",
-           "stop_reason", "reacquire_s")
+           "stop_reason", "reacquire_s", "axle_line_x_m")
 GAINS = ("KD_YAW", "KP_LAT", "KH", "CRUISE_SPEED")
 
 
@@ -76,12 +77,13 @@ class LoopLog:
         self._writer.writerow(COLUMNS)
 
     def write(self, now, state, lane, imu, drive, mode=None, location=None, vote=None,
-              side_surface=None, stop_reason=None, reacquire_s=None):
+              side_surface=None, stop_reason=None, reacquire_s=None, axle_line_x_m=None):
         # lane: LaneEstimate; imu: fresh ImuSample or None; drive: DriveCmd;
         # mode: RunMode; location: LocationObs or None; vote: SignVote or None;
         # side_surface: Surface or None; stop_reason: SAFE_STOP's reason or None;
         # reacquire_s: driving time so far in REACQUIRE (its last value on the
-        # loop that ends it), or None.
+        # loop that ends it), or None; axle_line_x_m: the side camera's
+        # cross road line ahead of the rear axle (m), or None.
         self._writer.writerow((
             f"{now:.4f}", state.name,
             _cell(lane.lateral_err_m), _cell(lane.heading_err_rad), _cell(lane.conf),
@@ -94,6 +96,7 @@ class LoopLog:
             *_side_cells(location),
             stop_reason or "",
             _cell(reacquire_s),
+            _cell(axle_line_x_m),
         ))
 
     def close(self):

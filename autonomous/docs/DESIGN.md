@@ -394,9 +394,12 @@ line, which is the junction centre (decision 007).
 upwards (ENTRY: the corner's grass leaving the view) and downwards (EXIT: the
 far side's grass returning) is compared with the estimate at that moment
 (interpolated between front frames); with `SIDE_FIXES_ENABLED` the difference
-corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. **On the new
-mount these positions are unmeasured: side fixes stay off, with a log line,
-until `SIDE_EDGES_M` is re-measured (planned, Phase 3).**
+corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. On the new
+mount `SIDE_EDGES_M` still holds the old mount's values, but the ENTRY and EXIT
+edges fire at repeatable points (36 fixes in the December loop logs, 2-9 cm
+each), and the turns were tuned on the mat with them, so side fixes stay on
+until after the December 15 demo (decision 029). In P4 they are re-measured
+with a tape, and `TURN_PIVOT_S_M` with them.
 
 **Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
 fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
@@ -427,9 +430,13 @@ and TURN zones on, so a zone skipped by a fix still triggers them.
 
 ## Side camera
 
-The camera sits on its side on the back-right of the battery (decision 001). In
-its raw image the robot's skirt fills about the left 25%; on a straight it sees
-only grass beyond the road edge.
+The camera sits on its side on the back-right of the battery (decision 001).
+In its frames (recordings since 2026-12-01) the robot's forward direction is up
+the image and the view out to the right runs left to right. A part of the robot
+(a blue block today; its colour may change) and a cable fill the left of the
+frame (about x 0-105, y 75-215 of 320 × 240), and a light area beyond the mat
+shows at the right (about x 225 on). On a straight it sees grass beyond the
+road edge.
 
 | Job | How | Status |
 | --- | --- | --- |

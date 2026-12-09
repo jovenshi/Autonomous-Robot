@@ -78,7 +78,7 @@ work off the control process.
 - **Preserve the architecture:** blocks exchange only the types in
   `robot_types.py`, so a block can be rewritten without touching its neighbours.
 - **Test before merging:** every perception and control function runs on
-  recorded or synthetic data with the hardware faked (`python -m pytest test`
+  recorded or synthetic data with the hardware faked (`./run_tests.sh`
   from `autonomous/`).
 - **No guessing:** unmeasured values are `None` or marked as start values;
   open points are listed in Assumptions and open questions.
@@ -917,8 +917,8 @@ Calibration tool settings (`CALIB_*`) are listed in Front camera calibration.
 
 ## Testing and tools
 
-Nothing merges until its tests pass (`python -m pytest test` from `autonomous/`,
-about 80 s on the Pi; scikit-learn tests skip on the Pi). `recordings/` is
+Nothing merges until its tests pass (`./run_tests.sh` from `autonomous/`, about
+1 minute on the Pi: parallel workers, then the `realtime` timing tests alone; scikit-learn tests skip on the Pi). `recordings/` is
 git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 `junction`, `junction_seq`, `seam`, `side`).
 

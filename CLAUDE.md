@@ -4,9 +4,11 @@ Raspberry Pi 5 robot that drives a mat course: it straddles the yellow centre
 line, reads signs and handles junctions. All robot code is in `autonomous/`;
 the top-level scripts and `manual/` are older bench tools.
 
-- Run tests from `autonomous/`: `./run_tests.sh` (about 1 minute: parallel workers,
-  needs pytest-xdist, then the `realtime` timing tests alone), or
-  `python -m pytest test` (all in one process, about 2 minutes). Some tests need the Pi
+- Run tests from `autonomous/`. While working, run only the test files the change
+  touches (`python -m pytest test/test_x.py`). Run the full suite once before each
+  commit, and always with `./run_tests.sh` (about 1 minute: parallel workers, then
+  the `realtime` timing tests alone); never `python -m pytest test`, which takes
+  twice as long. Some tests need the Pi
   (picamera2, I2C, serial); say which ones you could not run.
 - Every tunable lives in `autonomous/config.py`. Values marked MEASURED come from
   the robot; never invent one. Leave it unmeasured and say how to measure it.

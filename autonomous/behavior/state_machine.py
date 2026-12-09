@@ -23,9 +23,8 @@ At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
 has no judging pause. QUIZ_SIGNS stays in IDLE.
 """
-import math
 
-from control.turn_controller import turn_done
+from control.turn_controller import front_assist_done, lane_lined_up, turn_done
 from estimation.lane_fusion import is_fresh
 from estimation.road_yaw import off_road_deg
 from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
@@ -83,6 +82,7 @@ class Behaviour:
         self._phase_t = None               # when the current phase began
         self._diagonal_s = None            # the left turn's diagonal, timed at pivot1's end
         self._settled = 0                  # pivot loops in a row within TURN_TOL_DEG
+        self._assist_run = 0               # last-pivot loops in a row the front assist accepts
         self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
         self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
@@ -301,6 +301,7 @@ class Behaviour:
 
     def _set_phase(self, phase, heading_deg, now):
         self.turn_phase, self.turn_heading_deg, self._phase_t, self._settled = phase, heading_deg, now, 0
+        self._assist_run = 0
 
     def _on_turn(self, front, side, lane, road_yaw, sign, imu, now):
         # Turn service phases. Right (and the baseline): advance on road_yaw
@@ -317,7 +318,7 @@ class Behaviour:
             if now - self._phase_t >= self._diagonal_s:
                 self._set_phase("pivot", self.yaw_target_deg, now)
             return State.TURN
-        return self._turn_pivot(imu, now)
+        return self._turn_pivot(imu, lane, now)
 
     def _turn_advance(self, now):
         cfg = self.cfg
@@ -338,13 +339,19 @@ class Behaviour:
             return State.SAFE_STOP
         return State.TURN
 
-    def _turn_pivot(self, imu, now):
+    def _turn_pivot(self, imu, lane, now):
         cfg = self.cfg
         if now - self._phase_t > cfg.TURN_TIMEOUT_S:
             self._fault = "first pivot timeout" if self.turn_phase == "pivot1" else "turn timeout"
             return State.SAFE_STOP
         done, self._settled = turn_done(imu.yaw_deg, self.turn_heading_deg, imu.yaw_rate_dps,
                                         self._settled, cfg)
+        if not done and self.turn_phase == "pivot" and cfg.TURN_FRONT_ASSIST_ENABLED:
+            done, self._assist_run = front_assist_done(imu.yaw_deg, self.turn_heading_deg, lane,
+                                                       self._assist_run, cfg)
+            if done:
+                print(f"TURN: pivot ended by the front camera at yaw {imu.yaw_deg:+.1f} "
+                      f"(target {self.turn_heading_deg:+.1f}), lane conf {lane.conf:.2f}")
         if not done:
             return State.TURN
         if self.turn_phase == "pivot":
@@ -397,9 +404,7 @@ class Behaviour:
         # driving (pauses not counted): "lane not reacquired".
         cfg = self.cfg
         self.reacquire_s = self._moving_s
-        lane_ok = (lane is not None and lane.conf >= cfg.REACQUIRE_CONF
-                   and lane.heading_err_rad is not None
-                   and abs(math.degrees(lane.heading_err_rad)) < cfg.TURN_HANDOFF_DEG)
+        lane_ok = lane_lined_up(lane, cfg.REACQUIRE_CONF, cfg)
         off = off_road_deg(imu, road_yaw) if is_fresh(imu, now, cfg) else None
         heading_ok = off is not None and abs(off) < cfg.TURN_HANDOFF_DEG
         self._reacquire_run = self._reacquire_run + 1 if lane_ok and heading_ok else 0

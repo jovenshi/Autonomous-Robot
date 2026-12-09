@@ -351,7 +351,9 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
 | `turn_steer(yaw, target, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, inside it 0 (decision 026) |
-| `turn_done(yaw, target, yaw_rate, settled, cfg)` | Baseline: within `TURN_TOL_DEG` and turning slower than `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled). Assist (a) adds the front-camera handoff |
+| `turn_done(yaw, target, yaw_rate, settled, cfg)` | Baseline: within `TURN_TOL_DEG` and turning slower than `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled) |
+| `lane_lined_up(lane, conf_min, cfg)` | A lane (`LaneEstimate` or `FrontLaneObs`) with conf ≥ `conf_min` and heading error under `TURN_HANDOFF_DEG`: REACQUIRE's handoff, assist (a) and `vision_turn_steer` |
+| `front_assist_done(yaw, target, lane, run, cfg)` | Assist (a): within `TURN_HANDOFF_DEG` of the target with the lane lined up at `TURN_HANDOFF_CONF`, `TURN_SETTLE_FRAMES` loops in a row → (done, run). Last pivot only, with `TURN_FRONT_ASSIST_ENABLED` |
 | `vision_turn_steer(front, direction, cfg)` | Pivot at `VISION_TURN_STEER` until the front camera sees the line. Kept but not used: an IMU lost mid-turn is a SAFE_STOP (decision 019) until this is tested like an assist |
 | `hold_steer(yaw, target, cfg)` | Gentle P (`HOLD_KP`) to hold `road_yaw` |
 | `target_speed(state, est, cfg)` | Base speed per state × conf factor × heading factor (lane states) |
@@ -554,7 +556,11 @@ centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
    `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` (3, start value) loops in a
    row (decisions 017, 026). Steer is capped at `TURN_MAX_STEER` and is 0
    inside the band, so the pivot slows to a stop there. `TURN_TIMEOUT_S`
-   counts from the start of each pivot only (decision 017).
+   counts from the start of each pivot only (decision 017). With
+   `TURN_FRONT_ASSIST_ENABLED` (assist (a), off), the last pivot also ends once
+   it is within `TURN_HANDOFF_DEG` of the target and the front lane is lined up
+   (`lane_lined_up` at `TURN_HANDOFF_CONF`) for `TURN_SETTLE_FRAMES` loops in a
+   row (decision 030).
 4. **Finish:** `road_yaw.after_turn(direction)`, then REACQUIRE.
 
 ### Motor authority
@@ -616,7 +622,7 @@ that leaves it.
 | Stage | What it adds | Flag (all default off) |
 | --- | --- | --- |
 | Baseline | IMU advance to s = 0, IMU pivot, handoff rule, failures | — |
-| Assist (a): front-camera handoff | `turn_done` may finish within `TURN_HANDOFF_DEG` once the front lane has conf ≥ `TURN_HANDOFF_CONF` | `TURN_FRONT_ASSIST_ENABLED` **(proposed)** |
+| Assist (a): front-camera handoff | The last pivot may finish within `TURN_HANDOFF_DEG` once the front lane is lined up at conf ≥ `TURN_HANDOFF_CONF` for `TURN_SETTLE_FRAMES` loops (decision 030); built | `TURN_FRONT_ASSIST_ENABLED` |
 | Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches 0 (within `SIDE_AXLE_LINE_TOL_M` **(proposed)**); s ≥ `TURN_PIVOT_S_M` stays the fallback | `TURN_SIDE_ASSIST_ENABLED` **(proposed)** |
 
 Each assist is turned on only when the trials show the baseline needs it.
@@ -699,8 +705,8 @@ step.
      `REACQUIRE_FRAMES`; timeout in DRIVE and in the quiz; pauses not counted.
    - Done when: tests pass; the course trials' loop logs show REACQUIRE times.
 5. **Assist (a).**
-   - Files: `control/turn_controller.turn_done`, `behavior/state_machine.py`.
-   - Config: `TURN_FRONT_ASSIST_ENABLED` = False **(proposed)**.
+   - Files: `control/turn_controller.py` (`front_assist_done`, `lane_lined_up`), `behavior/state_machine.py`.
+   - Config: `TURN_FRONT_ASSIST_ENABLED` = False.
    - Tests: off = baseline; on = finishes within `TURN_HANDOFF_DEG` with a
      confident front lane.
    - Done when: course trials compare baseline and (a).
@@ -853,7 +859,8 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
 | `VISION_TURN_STEER` | 0.3 | `vision_turn_steer` |
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
-| `TURN_FRONT_ASSIST_ENABLED`, `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_GROUND_H` **(proposed)** | False, False, —, None | assists |
+| `TURN_FRONT_ASSIST_ENABLED` | False (off until course trials compare it, decision 030) | assist (a) |
+| `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_GROUND_H` **(proposed)** | False, —, None | assist (b) |
 
 ### IMU and road yaw
 

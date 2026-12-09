@@ -383,6 +383,7 @@ TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the 
 TURN_SETTLE_MAX_DPS = 15        # deg/s; and turning slower than this, so a pivot swinging through the band isn't 'settled' (decision 026)
 TURN_HANDOFF_DEG = 15           # deg
 TURN_HANDOFF_CONF = 0.6         # conf
+TURN_FRONT_ASSIST_ENABLED = False   # assist (a), turn step 5: the last pivot may end on the front camera's view of the new line (decision 002); off until course trials compare it
 VISION_TURN_STEER = 0.3         # steer
 TURN_TIMEOUT_S = 4.0            # s
 HOLD_KP = 0.01                  # steer per deg

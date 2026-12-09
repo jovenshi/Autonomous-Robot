@@ -28,6 +28,11 @@ deadband included); keeping the floor values (wrong surface).
 ## Affects
 
 DESIGN.md steering response test and config tables; `config.py` steering
-section. Still to check: course runs for lane following and the right turn with
-the new trim and speed. A deadband model shaped like the mat curve is open
-(BUILD_STATUS row 46).
+section. Checked on the course 2026-12-09 (`logs/run_20261209_001914`, pause
+junction then right turn; `run_20261209_002340`, stopped after the cross): before
+the first junction the robot sat +7 mm right of the line (RMS 7.5-7.7 mm, peak
+11 mm), as with the old values (+3 to +7 mm); after the cross +16 to +17 mm
+(peak 35 mm), the same as the old values on 2026-12-05 (`run_20261205_181949`),
+so that offset comes from the cross. The pivot overshot about 2.4 deg and landed
+1.4 cm before the junction centre, as before. A deadband model shaped like the
+mat curve is open (BUILD_STATUS row 46).

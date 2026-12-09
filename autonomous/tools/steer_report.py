@@ -9,7 +9,8 @@ functions; the same analysis runs from the command line (from autonomous/):
 What a test folder holds:
     samples.csv     t, yaw_rate_dps, yaw_deg     every IMU sample during the runs
     segments.json   one entry per commanded piece of a run:
-                    {"run", "kind", "speed", "steer", "t0", "t1"}
+                    {"run", "kind", "speed", "steer", "t0", "t1"}, and on a
+                    settle "settled" (False: its step's baseline is dropped)
                     kind: settle | lead | step | straight
     distances.json  {"<speed>": metres} measured after each straight run
 
@@ -156,6 +157,8 @@ def baseline_before(t, rate, segments, i):
         if seg["run"] != segments[i]["run"]:
             return None
         if seg["steer"] == 0:
+            if seg.get("settled") is False:          # still turning when the step began
+                return None
             return window_mean(t, rate, seg["t1"] - min(BASELINE_S, seg["t1"] - seg["t0"]),
                                seg["t1"])
     return None

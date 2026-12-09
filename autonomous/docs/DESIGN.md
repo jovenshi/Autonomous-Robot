@@ -1014,7 +1014,7 @@ wheels move: clear floor about 3 m ahead and 1 m either side.
 | Screen | What happens |
 | --- | --- |
 | WELCOME | Safety and setup; waits for a valid, calibrated IMU |
-| READY / RUNNING | Each run; STOP, Space, Esc or Enter stops the wheels |
+| READY / RUNNING | Each run; STOP, Space, Esc or Enter stops the wheels. Each stop between pivot steps lasts at least `STEER_TEST_SETTLE_S` and until the yaw rate has stayed under `STEER_TEST_SETTLED_DPS` for the baseline window (at most `STEER_TEST_SETTLE_MAX_S`; a step after a stop that never settled has no baseline and is dropped) |
 | DISTANCE | Taped distance after each straight run |
 | RESULTS | Gain, deadband, drift and trim, m/s per speed; dead time and lag; APPLY |
 | LATENCY | Camera latency from the newest loop log |

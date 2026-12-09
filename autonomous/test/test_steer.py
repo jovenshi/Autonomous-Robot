@@ -93,11 +93,11 @@ class FakeClock:
 class SimRobot:
     """Sabertooth + IMU stand-in: motor commands drive a Plant with the true values."""
 
-    def __init__(self, cfg, clock, gains=TRUE_GAIN):
+    def __init__(self, cfg, clock, gains=TRUE_GAIN, pivot_lag=TRUE_LAG):
         truth = ns(STEER_GAIN=cfg.STEER_GAIN, STEER_DEADBAND=TRUE_DEADBAND, STEER_TRIM=TRUE_TRIM,
                    STEER_YAW_DPS_PER_UNIT=gains, MOTOR_DEAD_TIME_S=TRUE_DEAD,
                    MOTOR_LAG_S=TRUE_LAG, SPEED_MPS_PER_UNIT=TRUE_MPS, CAMERA_LATENCY_S=0.0,
-                   PIVOT_LAG_S=TRUE_LAG, PIVOT_MAX_DPS=1e9,   # not config's fitted pivot
+                   PIVOT_LAG_S=pivot_lag, PIVOT_MAX_DPS=1e9,   # not config's fitted pivot
                    PIVOT_DPS_PER_UNIT=None)
         self.plant = lane_sim.Plant(truth, 1.0 / cfg.CONTROL_HZ)
         self.clock, self.slot, self.motor = clock, LatestValue(), None
@@ -124,10 +124,10 @@ class SimRobot:
         imu_log.poll()
 
 
-def make_app(tmp_path, gains=TRUE_GAIN, cfg=None):
+def make_app(tmp_path, gains=TRUE_GAIN, cfg=None, pivot_lag=TRUE_LAG):
     cfg = cfg or make_cfg(tmp_path)
     clock = FakeClock()
-    robot = SimRobot(cfg, clock, gains)
+    robot = SimRobot(cfg, clock, gains, pivot_lag)
     imu_log = steer_test.ImuLog(robot.slot, cfg)
     runner = steer_test.Runner(robot, imu_log, cfg, clock=clock, sleep=clock.sleep,
                                on_tick=lambda: robot.tick(imu_log))
@@ -190,6 +190,28 @@ def test_apply_writes_config_and_then_mix_cancels_the_drift(tmp_path, monkeypatc
     for _ in range(300):
         plant.step(mix(DriveCmd(0.5, 0.0), cfg), 0.5)
     assert abs(plant.rate) < 0.5                              # was 3 deg/s of drift
+
+
+def test_a_slow_pivot_settles_before_each_step(tmp_path):
+    # BUILD_STATUS row 44: with a slow pivot the robot was still turning back
+    # when the 0.5 s stop ended, so each step's change (and the gain) read
+    # high. Each stop now lasts until the rate has settled.
+    app, robot, cfg = make_app(tmp_path, pivot_lag=0.3)
+    drive_all_runs(app)
+    assert app.result["speeds"][0.0]["gain"] == pytest.approx(TRUE_GAIN[0.0], rel=0.05)
+    settles = [seg for seg in app.segments if seg["kind"] == "settle" and seg["speed"] == 0.0]
+    assert settles and all(seg["settled"] for seg in settles)
+    assert max(seg["t1"] - seg["t0"] for seg in settles) > cfg.STEER_TEST_SETTLE_S
+
+
+def test_an_unsettled_stop_gives_no_baseline():
+    t = np.linspace(0.0, 2.0, 201)
+    rate = np.zeros_like(t)
+    segs = [{"run": "pivot", "kind": "settle", "speed": 0.0, "steer": 0.0, "t0": 0.0, "t1": 1.0},
+            {"run": "pivot", "kind": "step", "speed": 0.0, "steer": 0.1, "t0": 1.0, "t1": 2.0}]
+    assert steer_report.baseline_before(t, rate, segs, 1) == pytest.approx(0.0)
+    segs[0]["settled"] = False
+    assert steer_report.baseline_before(t, rate, segs, 1) is None
 
 
 def test_a_stopped_run_is_thrown_away(tmp_path):

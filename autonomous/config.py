@@ -472,7 +472,9 @@ STEER_TEST_SPEEDS = (0.3, 0.5, 0.7)        # driving speeds tested (speed 0 = pi
 STEER_TEST_STEERS = (0.05, 0.1, 0.2, 0.3)  # steer sizes; each is run left then right
 STEER_TEST_LEAD_S = 0.7         # s straight before each steer pair (baseline)
 STEER_TEST_HOLD_S = 1.2         # s per steer step
-STEER_TEST_SETTLE_S = 0.5       # s stopped between pivot steps
+STEER_TEST_SETTLE_S = 0.5       # s stopped between pivot steps, at least
+STEER_TEST_SETTLED_DPS = 1.0    # deg/s; a stop lasts until the yaw rate stays under this for the baseline window (start value)
+STEER_TEST_SETTLE_MAX_S = 3.0   # s; a stop that hasn't settled by then is marked unsettled and its step is dropped (start value)
 STEER_TEST_STEADY_S = 0.5       # s at the end of a step averaged as its steady yaw rate
 STEER_TEST_STRAIGHT_S = 3.0     # s of each straight run (speed and trim)
 STEER_TEST_MOVE_DPS = 5.0       # deg/s; a step turning less than this is inside the deadband

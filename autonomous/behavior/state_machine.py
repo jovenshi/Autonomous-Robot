@@ -87,6 +87,8 @@ class Behaviour:
         self._line_seen = False            # assist (b): a side line reading accepted this advance
         self._line_run = 0                 # new side frames in a row with the line at or past the point
         self._line_seq = None              # the last side frame counted
+        self._line_miss = 0                # new side frames in a row without an accepted reading
+        self._line_lost = False            # the line read this advance is gone (misses, or no fresh side frame)
         self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
         self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
@@ -302,6 +304,7 @@ class Behaviour:
         self._road_deg = road_yaw.yaw_deg
         self.yaw_target_deg = road_yaw.yaw_deg + direction * self.cfg.TURN_ANGLE_DEG
         self._line_seen, self._line_run, self._line_seq = False, 0, None
+        self._line_miss, self._line_lost = 0, False
         self._set_phase("advance", road_yaw.yaw_deg, now)
 
     def _set_phase(self, phase, heading_deg, now):
@@ -361,23 +364,31 @@ class Behaviour:
             return f"line {side.axle_line_x_m * 100:+.1f} cm"
         if not self._line_seen:
             return "s, no line" if s >= s_point else None
-        return "s, line lost" if s >= s_point + cfg.SIDE_ASSIST_S_LATE_M else None
+        if self._line_lost and s >= s_point + cfg.SIDE_ASSIST_S_LATE_M:
+            return "s, line lost"
+        return None
 
     def _line_reached(self, side, s, left, now):
         # Assist (b): counts each new, fresh side frame. A reading further
         # than SIDE_FIX_GATE_M from where s puts the line (-s) is ignored;
         # SIDE_AXLE_LINE_FRAMES in a row at or past the point (right:
         # SIDE_AXLE_LINE_TOL_M; left's pivot 1: TURN_LEFT_PIVOT1_LINE_M
-        # further ahead) -> True.
+        # further ahead) -> True. The line is lost after SIDE_AXLE_LINE_FRAMES
+        # new frames in a row without an accepted reading, or with no fresh
+        # side frame.
         cfg = self.cfg
-        if not is_fresh(side, now, cfg) or side.seq == self._line_seq:
+        if not is_fresh(side, now, cfg):
+            self._line_lost = True
+            return False
+        if side.seq == self._line_seq:
             return False
         self._line_seq = side.seq
         x = side.axle_line_x_m
         if x is None or abs(x + s) > cfg.SIDE_FIX_GATE_M:
-            self._line_run = 0
+            self._line_run, self._line_miss = 0, self._line_miss + 1
+            self._line_lost = self._line_miss >= cfg.SIDE_AXLE_LINE_FRAMES
             return False
-        self._line_seen = True
+        self._line_seen, self._line_miss, self._line_lost = True, 0, False
         point = cfg.SIDE_AXLE_LINE_TOL_M + (cfg.TURN_LEFT_PIVOT1_LINE_M if left else 0.0)
         self._line_run = self._line_run + 1 if x <= point else 0
         return self._line_run >= cfg.SIDE_AXLE_LINE_FRAMES

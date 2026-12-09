@@ -737,9 +737,32 @@ def test_side_assist_line_lost_ends_late_on_s(drive, side_assist, capsys):
     t = advance_frames(drive, t, [(0.10, 1)], -0.10)          # seen, short of the point
     t = advance_frames(drive, t, [(None, 2)], config.TURN_PIVOT_S_M + 0.02)
     assert drive.turn_phase == "advance"                      # s's own point no longer ends it
-    advance_frames(drive, t, [(None, 3)], config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M)
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    t = advance_frames(drive, t, [(None, 2)], late)           # a repeat of the missing frame: not a new miss
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(None, 3)], late)               # SIDE_AXLE_LINE_FRAMES misses: lost
     assert drive.turn_phase == "pivot"
     assert "(s, line lost)" in capsys.readouterr().out
+
+
+def test_side_assist_line_still_read_short_keeps_driving_past_the_late_point(drive, side_assist):
+    # Run 20261209_181751: the line still read +4.9 cm when s passed the
+    # late point; only a lost line hands back to s.
+    t = start_turn(drive, SignType.RIGHT)
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    t = advance_frames(drive, t, [(0.065, 1), (0.049, 2)], late + 0.005)
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(-0.001, 3), (-0.003, 4)], late + 0.03)
+    assert drive.turn_phase == "pivot"
+
+
+def test_side_assist_stale_side_after_the_line_is_lost(drive, side_assist):
+    t = start_turn(drive, SignType.RIGHT)
+    t = advance_frames(drive, t, [(0.10, 1)], -0.10)
+    t += 0.03
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    turn_step(drive, t, late, ROAD.yaw_deg, side=side_line(0.0, 2, t - config.MAX_OBS_AGE_S - 0.01))
+    assert drive.turn_phase == "pivot"
 
 
 def test_side_assist_starts_the_left_turns_first_pivot(drive, side_assist):

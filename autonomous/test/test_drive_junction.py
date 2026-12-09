@@ -497,7 +497,7 @@ ESTIMATE_SHORT_M = 0.08    # the location estimate reads this much short near th
 
 
 def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, diagonal_factor=1.0,
-             turn_err_deg=0.0, start_x=-1.6):
+             turn_err_deg=0.0, start_x=-1.6, drive_on_s=0.0):
     # Closed loop through main.control_step on the measured robot model: the
     # camera sees the junction from the robot's true position and heading,
     # with the estimate short_m short; the IMU reads the true yaw (plus
@@ -505,7 +505,7 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     # the whole turn: a road_yaw error); yaw follows
     # tools/lane_sim's Plant; it moves along its heading at the commanded
     # speed (times diagonal_factor in the diagonal). Runs until REACQUIRE
-    # starts. Returns (states, phases seen, poses [(x, y, yaw)], system):
+    # starts, then drive_on_s more (on along the new road). Returns (states, phases seen, poses [(x, y, yaw)], system):
     # x along the old road from the centre, y to its left, yaw + = left.
     import main
     from perception.pipeline import process_front_frame
@@ -519,6 +519,7 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     sys_.commands.put(UiCommand.START)
     dt = 1.0 / config.CONTROL_HZ
     plant, x, y, yaw, rate, states, phases, poses = Plant(config, dt), start_x, 0.0, 0.0, 0.0, [], [], []
+    reacquire_t = None
     for i in range(int(seconds * config.CONTROL_HZ)):
         t = 1.0 + i * dt
         phase = sys_.behaviour.turn_phase
@@ -539,9 +540,23 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
         x += v * math.cos(math.radians(yaw)) * dt
         y += v * math.sin(math.radians(yaw)) * dt
         poses.append((x, y, yaw))
-        if state in (State.REACQUIRE, State.SAFE_STOP, State.IDLE) and len(states) > 2:
+        if state in (State.SAFE_STOP, State.IDLE) and len(states) > 2:
             break
+        if State.REACQUIRE in states:
+            reacquire_t = reacquire_t if reacquire_t is not None else t
+            if t - reacquire_t >= drive_on_s:
+                break
     return states, phases, poses, sys_
+
+
+@pytest.mark.parametrize("sign", [SignType.LEFT, SignType.RIGHT])
+def test_after_a_turn_the_robot_drives_on_and_does_not_turn_again(sign):
+    # The handoff comes near s = 0, still in the same pass (TURN / EXITING
+    # zones): DRIVE must not APPROACH and DECIDE that junction a second time.
+    states, _, poses, sys_ = run_turn(sign, drive_on_s=2.0)
+    assert states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE, State.LANE_FOLLOW]
+    x, y, _ = poses[-1]
+    assert math.hypot(x, y) > 0.3                             # it drove away along the new road
 
 
 def rate_at_end(poses):

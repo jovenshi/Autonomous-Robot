@@ -473,7 +473,7 @@ new run starts (decision 024).
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
-| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs; quiz: from ENTERING → CROSS). `road_yaw` anchored |
+| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). `road_yaw` anchored |
 | APPROACH | lane controller | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
 | DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT), CROSS (STRAIGHT, or UNKNOWN's fallback) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |

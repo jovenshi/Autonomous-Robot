@@ -199,9 +199,9 @@ class Behaviour:
             return State.APPROACH
         if loc.zone in _CROSS_ZONES:
             return State.CROSS
-        if loc.turn_point_ready:
-            return State.REACQUIRE
-        return None
+        if loc.zone == Zone.CONTINUE and loc.turn_point_ready:
+            return State.REACQUIRE         # CONTINUE after the TURN zone: past the junction
+        return None                        # CONTINUE before READ_SIGN
 
     def _handler(self, state):
         return {

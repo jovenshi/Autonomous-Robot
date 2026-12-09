@@ -272,7 +272,8 @@ STOP_HOLD_S = 3.0               # s
 READ_SIGN_LATEST_M = -0.93      # m; READ_SIGN starts here if the sign was never seen leaving the view (-0.73, then -0.83, then -0.93: each 10 cm further from the junction, 2026-11-15)
 # s at which each zone begins, in driving order: READ_SIGN, PAUSE, ENTERING, TURN, EXITING, CONTINUE.
 ZONE_BOUNDS_M = (READ_SIGN_LATEST_M, -0.65, -0.55, -0.10, 0.05, 0.35)  # EXITING 20 cm sooner than first measured (15 cm on the mat, then 5 cm more, 2026-11-15); 2026-11-16: TURN and EXITING 10 cm later, CONTINUE 5 cm later
-JUNCTION_CORNER_M = 0.28        # m before the centre where the road starts to widen into the rounded corners (course diagram; also the flare)
+JUNCTION_CORNER_M = 0.28        # m before the centre where the road starts to widen into the rounded corners (course diagram; also the flare).
+                                # A course fact, kept for the synthetic junction in the tests (test_location) and checks; the robot reads none
 ZONE_REF_X_M = 0.0              # m ahead of the rear axle of the point whose position decides the zone; 0 = the rear axle (the bounds above are written for it)
 # DRIVE reads signs from here (rear-axle s) until DECIDE, or from the pass's
 # start if it starts later; the voted sign is held until DECIDE (decision 024).

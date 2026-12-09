@@ -17,21 +17,22 @@ config.py, same course and speed; less weaving shows as fewer sign changes
 per second and a smaller lateral RMS.
 """
 import argparse
-import csv
 import math
 import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from loop_log import read_loop_log  # noqa: E402
 
 
 def read_log(path):
-    # -> (gains dict from the '# NAME=value ...' line, list of row dicts)
+    # -> (gains dict from the '# NAME=value ...' line, list of row dicts
+    # from loop_log.read_loop_log)
     with open(path, newline="") as f:
         first = f.readline()
-        if first.startswith("#"):
-            gains = dict(item.split("=", 1) for item in first[1:].split())
-        else:
-            gains = {}
-            f.seek(0)
-        return gains, list(csv.DictReader(f))
+    gains = dict(item.split("=", 1) for item in first[1:].split()) if first.startswith("#") else {}
+    return gains, read_loop_log(path)
 
 
 def lane_follow_segments(rows):

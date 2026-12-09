@@ -17,7 +17,6 @@ With --log, the first LANE_FOLLOW stretch of that run (start the robot about
 should agree within about 20% before the sim is trusted for tuning.
 """
 import argparse
-import csv
 import math
 import os
 import sys
@@ -33,6 +32,7 @@ import config  # noqa: E402
 from control.command import drive_for_state  # noqa: E402
 from control.lane_controller import LaneController  # noqa: E402
 from control.mixer import mix, steer_trim  # noqa: E402
+from loop_log import read_loop_log  # noqa: E402
 from robot_types import ImuSample, LaneEstimate, State  # noqa: E402
 
 # Used for anything the steering test hasn't measured yet (guesses).
@@ -146,10 +146,8 @@ def score(t, lateral, start_m=None):
 
 def log_segment(path):
     # (t, lateral) of the first LANE_FOLLOW stretch in a loop log.
-    with open(path, newline="") as f:
-        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
     t, lat, started = [], [], False
-    for row in rows:
+    for row in read_loop_log(path):
         follow = row["state"] == "LANE_FOLLOW"
         if follow and row["lateral_err_m"]:
             started = True

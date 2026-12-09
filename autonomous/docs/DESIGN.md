@@ -821,7 +821,7 @@ or the course; start values are marked; `None` means not measured.
 | `SIGN_READ_START_M` | −1.3 (start value; a LEFT sign read 150 / 150 there on the robot, decision 024) | DRIVE sign reading window |
 | `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES`, `LOCATION_SPEED_STALE_S` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30, 5.0 s | `LocationTracker` |
 | `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
-| `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference |
+| `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference: the tests' synthetic junction; the robot reads none |
 | `SIDE_BOX` | (0, 150, 240, 40) in upright px (P4, decision 031) | `classify_surface`, `side_v_cut` |
 | `SIDE_TWO_TONE_GAP_V`, `SIDE_GRASS_REL` | 70, 0.75 (TUNED on the six new-mount recordings) | `side_v_cut` |
 | `SIDE_ROAD_MIN_FRAC`, `SIDE_GRASS_MAX_FRAC`, `SIDE_EDGE_FRAC` | 0.6, 0.2, 0.5 | side box classes, edges |

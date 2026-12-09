@@ -260,6 +260,7 @@ def test_make_ui_packet_views_only_when_asked():
     assert numbers_only.warnings == (HealthWarning.LANE_CONF_LOW,)
 
 
+@pytest.mark.realtime
 def test_send_never_blocks_with_ui_stalled():
     # A display process that never reads: 1000 sends at ~1 kHz, each must
     # return at once (the packet is dropped while the slot is full).
@@ -299,6 +300,7 @@ def headless(monkeypatch):
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
 
 
+@pytest.mark.realtime
 def test_ui_process_runs_synthetic_packets_then_dies_unnoticed(headless):
     process, packet_q, cmd_q = start_ui(config)
     try:

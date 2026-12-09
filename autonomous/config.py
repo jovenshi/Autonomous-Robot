@@ -110,10 +110,12 @@ CALIB_HOLDOUT_TOL_M = 0.005     # m; mean error on the held-back photo for a PAS
 # view is 20-24 cm along the robot close in (about -2 to +20 cm from the rear
 # axle), 31 cm at 36 cm out, 43 cm at 52 cm out. So close in the board fits
 # only centred about 8 cm ahead; further out there is room either side.
+# At 50 cm a board centred on the axle ran off the rear edge and its rows
+# were flattened to about 25 px at full size (2026-12-09): no 50 cm row.
 CALIB_SIDE_POSITIONS = (
     (0.29, 0.08, "fit"), (0.42, 0.03, "fit"), (0.42, 0.14, "fit"),
-    (0.50, 0.00, "fit"), (0.50, 0.16, "fit"),
-    (0.36, 0.09, "check"),
+    (0.36, 0.06, "fit"), (0.36, 0.12, "fit"),
+    (0.33, 0.09, "check"),
 )
 CALIB_SIDE_HOLDOUT_TOL_M = 0.01 # m; mean error on the side check photo for a PASS (the pivot lands 0-1.4 cm from the centre)
 CALIB_CHECK_TOL_M = 0.005       # m; mean error for the pre-session check to PASS

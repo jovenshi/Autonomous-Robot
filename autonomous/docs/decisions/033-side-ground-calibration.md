@@ -30,7 +30,10 @@
   fit takes the board's orientation from the photo.
 - The letter-size board stays (owner's call). Spots (`CALIB_SIDE_POSITIONS`)
   fit the view: one close in (nearest row 29 cm, centre +0.08 m), two each
-  at 42 and 50 cm (centres 0 to +0.16 m), and the check at 36 cm, +0.09 m.
+  at 36 and 42 cm (centres +0.03 to +0.14 m), and the check at 33 cm,
+  +0.09 m. A 50 cm row was tried and dropped: a board centred on the axle
+  ran off the rear edge of the view, and its rows were flattened to about
+  25 px even at full size. The crossing line is read closer in.
 
 ## Why
 

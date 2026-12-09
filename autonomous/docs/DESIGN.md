@@ -1068,7 +1068,7 @@ webcam's frames turned upright) and the side spots, wording, fit and APPLY
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29, 42 and 50 cm on the tape, centres 0 to +0.16 m ahead) and 1 check spot (36 cm, +0.09 m) | `side_calib_ui`, `side capture` |
+| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29, 36 and 42 cm on the tape, centres +0.03 to +0.14 m ahead) and 1 check spot (33 cm, +0.09 m) | `side_calib_ui`, `side capture` |
 | `CALIB_SIDE_HOLDOUT_TOL_M` | 0.01 m (the pivot lands 0-1.4 cm from the centre today) | `side fit` PASS |
 | `CALIB_SQUARE_M`, `CALIB_PATTERN`, `CALIB_MIN_FIT_BOARDS`, `CALIB_BOARD_*_WARN_M` | shared with the front | detection, fit, hints |
 

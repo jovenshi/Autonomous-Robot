@@ -231,7 +231,12 @@ class Behaviour:
         # On to APPROACH as a pass starts (in the intersection quiz straight
         # to CROSS if it is first seen from ENTERING on; in DRIVE always
         # APPROACH, so DECIDE still runs). After REACQUIRE the robot drives on
-        # here, through CONTINUE, to the next junction.
+        # here, through CONTINUE, to the next junction. DRIVE: a pass already
+        # decided isn't approached again. A turn hands back to LANE_FOLLOW
+        # near s = 0, still in the TURN or EXITING zone of the same pass, and
+        # APPROACH would DECIDE again on the held sign and turn a second time.
+        if self.mode == RunMode.DRIVE and self._pass_decided:
+            return State.LANE_FOLLOW
         target = self._pass_target()
         if target in (State.APPROACH, State.CROSS):
             return State.APPROACH if self.mode == RunMode.DRIVE else target

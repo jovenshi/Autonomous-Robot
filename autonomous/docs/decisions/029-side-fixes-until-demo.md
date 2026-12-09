@@ -1,7 +1,7 @@
 # 029: Side fixes stay on, as they are, until after the demo
 
 - **Date:** 2026-12-08
-- **Status:** decided (defers part of P4)
+- **Status:** decided; amended by 031 (P4 and its measurements come before the demo; the order of the three steps stands)
 
 ## Decision
 

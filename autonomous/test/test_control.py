@@ -1,7 +1,7 @@
 """Tests for control/ (lane_controller, turn_controller, speed_governor,
 command, mixer).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import copy
 import math

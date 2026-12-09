@@ -35,7 +35,7 @@ from ui.gamepad import Gamepad
 from ui.overlay import (AMBER, BG, GREEN, LINE, MUTED, PANEL, RED, TEXT, draw_annotations,
                         draw_front_overlay, draw_no_data, draw_sign_overlay,
                         draw_sign_panel, mark_stale)
-from ui.panels import (History, draw_banner, draw_chart, draw_header, draw_lane_gauge,
+from ui.panels import (History, draw_status_banner, draw_chart, draw_header, draw_lane_gauge,
                        draw_preflight, draw_status, draw_steer_bar, preflight, rec_time)
 from ui.text import draw_text
 
@@ -97,7 +97,7 @@ class Screen:
         frame = np.empty((h, w, 3), np.uint8)
         frame[:] = BG
         x, y, mw, mh = self.layout["main"]
-        draw_banner(frame, (x, y, mw, BANNER_H), packet, self.cfg)
+        draw_status_banner(frame, (x, y, mw, BANNER_H), packet, self.cfg)
         main = _sub(frame, (x, y + BANNER_H, mw, mh - BANNER_H))
         if packet is None:
             draw_no_data(main, "robot link")
@@ -149,8 +149,10 @@ class Screen:
         draw_sign_panel(main, (cx0 + cw - pw - GAP, h - ph - 2 * GAP, pw, ph),
                         self.front.view if self.front is not None else None,
                         self._fresh_sign(), packet.sign_vote, self.cfg)
-        iw = int(w * INSET_FRAC)
-        ih = iw * 3 // 4
+        ih = int(w * INSET_FRAC) * 3 // 4
+        iw = ih * 4 // 3
+        if self.side is not None:                  # the upright side view is taller than wide
+            iw = ih * self.side.view.shape[1] // self.side.view.shape[0]
         x0 = w - iw - GAP
         main[GAP:GAP + ih, x0:x0 + iw] = self._camera_image("side", (iw, ih))
         cv2.rectangle(main, (x0 - 1, GAP - 1), (x0 + iw, GAP + ih), LINE, 1)

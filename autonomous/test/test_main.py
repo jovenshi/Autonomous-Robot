@@ -1,7 +1,7 @@
 """Tests for main.py's control_step and shutdown, with the camera and
 Sabertooth replaced by fakes (no hardware, no motors).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import os
 import queue

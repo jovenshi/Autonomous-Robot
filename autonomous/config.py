@@ -27,7 +27,7 @@ SIDE_CAM_DEVICE = "/dev/v4l/by-id/usb-Sonix_Technology_Co.__Ltd._Webcam_Webcam-v
 SIDE_CAM_FOURCC = "MJPG"         # MEASURED 2026-11-15: this webcam gives YUYV at 3 fps (though it lists 30), MJPG at 19 fps
 FRONT_SIZE = (640, 480)
 FRONT_LANE_SIZE = (320, 240)
-SIDE_SIZE = (320, 240)          # the side frames everything downstream sees (SIDE_BOX is in these px)
+SIDE_SIZE = (320, 240)          # the side frames as the webcam gives them (shrunk); perception turns them upright (SIDE_ROTATE)
 SIDE_CAPTURE_SIZE = (1024, 768) # MEASURED 2026-11-15: this webcam's 320x240 is a crop of the sensor; 1024x768 sees the whole sensor (about 3x wider) at the same 18.5 fps, shrunk to SIDE_SIZE
 FRONT_LENS_POSITION = 2.0       # dioptres (1 / focus distance in m); MEASURED; Camera Module 3 manual focus
 CAM_READ_RETRY_S = 0.01         # s; pause after a failed read before trying again
@@ -142,7 +142,8 @@ ROAD_S_MAX = 110                # front camera. TUNED 2026-12-08 (P2c, decision 
 # December recording: at 90 a bluer colour lock (run_20261208_155850 / 155916) puts the blue-grey road above it and
 # the flare is lost (4 / 10 frames); at 110 69 / 73, the runs that worked unchanged, no false cue on test/data/seam/;
 # 130 adds about 30 crossing and flare frames on two daylight runs (153841, 153905) and gains nothing
-SIDE_ROAD_S_MAX = 90           # side camera (no green test there: its grass is about S 86); retuned in P4
+SIDE_ROAD_S_MAX = 90           # side camera (no green test there). TUNED 2026-12-08 (P4) on the new mount: road S at most 69
+                               # (99th percentile, all six side recordings); with no limit (255) the edges move under 2 mm
 # Colour check (python -m tools.tune_colors --check): run in new lighting.
 COLOUR_CHECK_FRAMES = 30        # frames checked (1 s at CAM_FPS)
 COLOUR_CHECK_REJECT_MAX = 0.3   # share of the dark, not green lane region ROAD_S_MAX turns away; over it the check fails.
@@ -153,10 +154,9 @@ COLOUR_CHECK_REJECT_MAX = 0.3   # share of the dark, not green lane region ROAD_
 # ROAD_V_T_MIN-ROAD_V_T_MAX (perception/color.road_v_cut). Set from the Otsu
 # survey (python -m tools.tune_colors --survey) of the test-room recordings
 # run_20261116_145642 / 145722 / 154123: raw Otsu 64-192 (washed out:
-# 132-192; test lighting: 64-76). The top is held at 170 by the side
-# camera's test frames, which are synthetic (grass V 175): above it, a side
-# view with no road in it reads its grass as road. 170 costs the washed-out
-# run 2 points of lane found (96% against 98%). Room light on 2026-12-01
+# 132-192; test lighting: 64-76). Front camera only: the side camera's band
+# has its own cut (SIDE_TWO_TONE_GAP_V, decision 031). 170 costs the
+# washed-out run 2 points of lane found (96% against 98%). Room light on 2026-12-01
 # (run_20261201_210216 / 210251, new side mount): raw Otsu 125-171, the top
 # clips 2% of frames, lane found 100%, lane and junction cues as with 146;
 # python -m tools.compare_cuts on all four room-light runs (210216, 210251,
@@ -171,9 +171,6 @@ ROAD_V_T_MAX = 170
 ROAD_GREEN_H_MIN = 35           # front camera: hue range never taken as road (grass); MEASURED on run_20261116_145722:
 ROAD_GREEN_H_MAX = 75           # grass H 42-47, road H 95-110 (2nd percentile 59-70 far off, at dash edges)
 ROAD_GREEN_S_MIN = 30           # ...when at least this saturated (grass S 49-90; darker, near-colourless road has a noisy hue)
-
-GREEN_CHROM_MIN = 0.40          # G / (R+G+B)
-DARK_SUM_MIN = 90               # R+G+B; below = too dark to judge
 
 WHITE_S_MAX = 50
 WHITE_V_REL = 0.8               # ratio of the frame's bright percentile
@@ -297,27 +294,42 @@ LOCATION_SPEED_MIN_CMD = 0.05   # speed command below which a frame doesn't teac
 LOCATION_SPEED_STALE_S = 5.0    # s; a learned speed not taught for this long is stale (LocationObs.speed_mps_per_unit None). Covers a TURN pivot (up to TURN_TIMEOUT_S, nothing taught) between the advance that teaches it and the left turn's diagonal that uses it
 LOCATION_BACK_MAX_M = 0.1       # m; a camera fix putting s further back than this in a pass is ignored (the robot only goes forward)
 START_MODE = "DRIVE"            # name of a RunMode member
-# Side camera (docs/DESIGN.md, Side camera; wide view since 2026-11-15).
-# The side camera looks out to the right, the robot's body along the bottom
-# of its image. Across SIDE_BOX, a band through the middle of the view, the
-# road fraction ramps up as the corner's grass slides out of view (0.5 at
-# -0.25 m) and down as the far side's grass slides in (0.5 at +0.12 m):
-# MEASURED on recordings/truth_2 against the tape (tools/side_fixes.py
-# --tape), each crossing a single clean step. The washed-out colours (grass:
-# green chromaticity 0.345, saturation ~20) mean the band is judged by the
-# road mask alone.
+# Side camera (docs/DESIGN.md, Side camera; new mount since 2026-12-01).
+# The webcam is mounted on its side; each frame is turned upright first
+# (SIDE_ROTATE), so ahead is on the left, the near ground at the bottom.
+# Rotated frames are SIDE_SIZE turned: 240 x 320 px, and the regions below
+# are in those px. The robot (a blue block and a cable) fills the bottom:
+# SIDE_SKIRT, left out of the road mask and the brightness. SIDE_BOX is a
+# band through the grass, along the robot: its road fraction ramps up as
+# the cross road slides in from the left (ENTRY) and down as the far side's
+# grass follows it (EXIT). Chosen 2026-12-08 (P4) on the six new-mount side
+# recordings (run_20261201_210216, 210251, 211550, 211613; run_20261208_221845,
+# 222210): one ENTRY and one EXIT each, nothing on the straights.
 SIDE_CAM_ENABLED = True         # start the side camera if it opens (main.py carries on without it)
-SIDE_BOX = (0, 100, 320, 40)    # (x, y, w, h) in SIDE_SIZE px: the band across the middle of the view
+SIDE_ROTATE = "ccw"             # "cw", "ccw" or None: how each side frame is turned upright
+SIDE_SKIRT = (0, 210, 240, 110) # (x, y, w, h) in rotated px: the robot's own parts (blue block, cable)
+SIDE_BOX = (0, 150, 240, 40)    # (x, y, w, h) in rotated px: the band, above the skirt
+# The band's road cut (perception/color.side_v_cut). The webcam keeps its
+# own auto exposure, so road V runs 60-133 and grass 155-215 between runs,
+# and a whole-view Otsu splits the white floor beyond the mat from the grass
+# (false road on 4 of the 6 recordings). So Otsu runs on the band alone:
+# two-toned (class means SIDE_TWO_TONE_GAP_V apart or more) -> its cut, and
+# the light class is the grass reference; one tone -> road only if darker
+# than SIDE_GRASS_REL x that reference (road / grass V is 0.35-0.65).
+SIDE_TWO_TONE_GAP_V = 70        # V; TUNED 2026-12-08 (P4): 50 and 60 left a false edge on one recording each
+SIDE_GRASS_REL = 0.75           # TUNED 2026-12-08 (P4): 0.75 and 0.8 give the same edges
 SIDE_ROAD_MIN_FRAC = 0.6        # road fraction of the band shown and logged as ROAD
 SIDE_GRASS_MAX_FRAC = 0.2       # road fraction at or under which it is GRASS; between: mixed
 SIDE_EDGE_FRAC = 0.5            # the band's road fraction crossing this is an edge (between frames, interpolated)
-# Rear-axle s at the band's edges: ENTRY (rising: the corner's grass leaving
-# the view, just before TURN) and EXIT (falling: the far side's grass coming
-# in, between EXITING and CONTINUE).
-SIDE_EDGES_M = {"ENTRY": -0.25, "EXIT": 0.12}
-# On: each edge resets s once per pass (the dashes undercount 2-6 cm through
-# the junction: truth_1, truth_2). Off: the tracker still reports how far
-# off the estimate was at each edge (terminal, loop log, display).
+# Rear-axle s at the band's edges: ENTRY (rising: the cross road coming
+# into the band) and EXIT (falling: the far side's grass coming in). None =
+# not measured on this mount: the edge is neither used nor reported, and
+# main.py says so at start. MEASURED with a tape: python -m tools.side_fixes
+# RECORDING --tape START (docs/DESIGN.md, Side camera).
+SIDE_EDGES_M = {"ENTRY": None, "EXIT": None}
+# On: each measured edge resets s once per pass (the dashes undercount 2-6 cm
+# through the junction: truth_1, truth_2). Off: the tracker still reports how
+# far off the estimate was at each edge (terminal, loop log, display).
 SIDE_FIXES_ENABLED = True
 SIDE_FIX_GATE_M = 0.10          # m; an edge further than this from where the estimate puts the robot is ignored (mat seams, shadows)
 LOCATION_HISTORY_FRAMES = 30     # front frames of (t, s) kept to find the estimate at a side edge's time (1 s at 30 fps)
@@ -414,7 +426,7 @@ ROAD_YAW_STALE_S = 5            # s
 # ---------------------------------------------------------------- Sabertooth and motors
 
 SABER_PORT = "/dev/ttyAMA0"     # as in the course Sabertooth example
-SABER_BAUD = 9600               # must match the DIP switches
+SABER_BAUD = 9600               # the 2x12's factory baud; changed only by packet command 15, not the DIP switches
 SABER_ADDRESS = 128             # 128-135
 SABER_TIMEOUT_MS = 200          # auto-stop; sent as 2 x 100 ms (course example value)
 SABER_STARTUP_WAIT_S = 2.0      # s; wait after opening the port (course example value)

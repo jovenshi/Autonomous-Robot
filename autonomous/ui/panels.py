@@ -56,7 +56,7 @@ def draw_header(img, rect, packet):
     draw_text(img, "SPEED", (x + w - 24, y + 76), 13, MUTED, bold=True, align="right")
 
 
-def draw_banner(img, rect, packet, cfg):
+def draw_status_banner(img, rect, packet, cfg):
     # The run mode on every view ("Sign Reading", ...), and on the right
     # the zone during a junction pass (intersection quiz), else the voted sign.
     x, y, w, h = rect

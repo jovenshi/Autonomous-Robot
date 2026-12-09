@@ -1,6 +1,7 @@
 """Side camera (docs/DESIGN.md, Side camera): the band, its edges as fixes
 in the LocationTracker, the measuring tool and the wiring in main. Real
-side frames from truth_2 (wide view, tape positions) and synthetic ones; no
+side frames from the new mount (run_20261201_210216 straight through a
+junction, run_20261208_221845 on its approach) and synthetic ones; no
 camera needed."""
 import os
 import sys
@@ -24,23 +25,33 @@ from test_intersection_quiz import make_quiz_system  # noqa: E402
 from test_location import cfg_with, junction_scene  # noqa: E402
 
 SIDE_DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "side")
-W, H = config.SIDE_SIZE
-GRASS_BGR, ROAD_BGR = (150, 175, 160), (110, 85, 80)   # the side webcam's washed-out colours
+H, W = config.SIDE_SIZE                     # the upright frame: the webcam's turned
+GRASS_BGR, ROAD_BGR = (150, 175, 160), (75, 65, 60)   # V 175 and 75, as on the new mount
+GRASS_V = 175.0
 
 
-def side_image(road_frac):
-    # A side frame of grass whose SIDE_BOX is road_frac road (left part).
+def upright_side_image(road_frac):
+    # An upright side frame of grass whose SIDE_BOX is road_frac road (the
+    # left part: ahead), the bright floor beyond the mat along the top and
+    # the robot's blue block in the skirt.
     img = np.empty((H, W, 3), np.uint8)
     img[:] = GRASS_BGR
     x, y, w, h = config.SIDE_BOX
     img[y:y + h, x:x + int(round(w * road_frac))] = ROAD_BGR
-    img[H - 40:] = (230, 230, 235)                        # the bright floor beyond the mat
+    img[:40] = (230, 230, 235)
+    sx, sy, sw, sh = config.SIDE_SKIRT
+    img[sy:sy + sh, sx:sx + sw] = (200, 40, 20)
     return img
 
 
-def road_mask(road_frac):
+def side_image(road_frac):
+    # The same as the webcam gives it (on its side).
+    return cv2.rotate(upright_side_image(road_frac), cv2.ROTATE_90_CLOCKWISE)
+
+
+def road_mask(road_frac, grass_v=GRASS_V):
     from perception.color import make_side_masks
-    return make_side_masks(Frame(side_image(road_frac), 0.0, 1, "side"), config)[0]
+    return make_side_masks(upright_side_image(road_frac), config, grass_v)[0]
 
 
 # ---------------------------------------------------------------- surface box
@@ -52,14 +63,53 @@ def test_box_is_classed_by_its_road_fraction(frac, surface):
     assert got == surface and measured == pytest.approx(frac, abs=0.03)
 
 
-# Frames from the old side mount; plan step P4 replaces them with frames
-# from the new mount.
+def test_frame_is_turned_upright_and_the_skirt_greyed():
+    result = process_side_frame(Frame(side_image(0.5), 1.0, 7, "side"), config, GRASS_V)
+    assert result.view.shape == (H, W, 3)
+    sx, sy, sw, sh = config.SIDE_SKIRT
+    skirt = result.view[sy:sy + sh, sx:sx + sw]
+    assert (skirt[..., 0] == skirt[..., 1]).all() and (skirt[..., 1] == skirt[..., 2]).all()
+    assert result.road_frac == pytest.approx(0.5, abs=0.01)
+
+
+def test_skirt_is_never_road_and_left_out_of_the_brightness():
+    from perception.color import make_side_masks
+    img = upright_side_image(0.0)
+    sx, sy, sw, sh = config.SIDE_SKIRT
+    img[sy:sy + sh, sx:sx + sw] = (20, 20, 20)                 # a dark cable over the skirt
+    road, mean_v, _ = make_side_masks(img, config, GRASS_V)
+    assert not road[sy:sy + sh, sx:sx + sw].any()
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    assert mean_v == pytest.approx(hsv[:sy, :, 2].mean(), abs=0.5)
+
+
+def test_band_cut_follows_the_grass_not_the_whole_view():
+    # The white floor beyond the mat makes the whole view two-toned; a dull
+    # one-tone band of grass stays grass, and road far darker than the
+    # remembered grass is road.
+    from perception.color import side_v_cut
+    grass = np.full((40, 240), 150, np.uint8)
+    cut, ref = side_v_cut(grass, GRASS_V, config)
+    assert cut == int(config.SIDE_GRASS_REL * GRASS_V) and ref == 150.0   # grass, reference follows
+    road = np.full((40, 240), 75, np.uint8)
+    cut, ref = side_v_cut(road, ref, config)
+    assert 75 <= cut and ref == 150.0                                    # road, reference kept
+    half = np.hstack([np.full((40, 120), 75, np.uint8), np.full((40, 120), 170, np.uint8)])
+    cut, ref = side_v_cut(half, None, config)
+    assert 75 <= cut < 170 and ref == 170.0                              # two-toned: Otsu
+    cut, ref = side_v_cut(grass, None, config)                           # first frame
+    assert ref == 150.0 and cut < 150
+
+
+# New-mount frames, each read on its own (no grass reference yet).
 @pytest.mark.parametrize("name,surface,frac", [
-    ("truth_2_000423.jpg", Surface.GRASS, 0.00),     # tape -0.50: grass across the band
-    ("truth_2_000523.jpg", None, 0.21),              # -0.30: the corner's grass leaving
-    ("truth_2_000629.jpg", Surface.ROAD, 0.91),      # -0.10: the cross road
-    ("truth_2_000670.jpg", Surface.ROAD, 0.89),      # 0.00
-    ("truth_2_000808.jpg", Surface.GRASS, 0.00),     # +0.25: past the cross road
+    ("newmount_d1a_000311.jpg", Surface.GRASS, 0.00),    # s -1.00: grass across the band
+    ("newmount_d1a_000385.jpg", None, 0.30),             # -0.30: the cross road coming in
+    ("newmount_d1a_000393.jpg", Surface.ROAD, 0.67),     # -0.24: past ENTRY
+    ("newmount_d1a_000411.jpg", Surface.ROAD, 0.92),     # -0.04: the cross road
+    ("newmount_d1a_000437.jpg", Surface.GRASS, 0.00),    # +0.29: past EXIT
+    ("newmount_r1_001400.jpg", Surface.GRASS, 0.02),     # -0.85: white floor beyond the mat
+    ("newmount_r1_001404.jpg", Surface.GRASS, 0.02),     # -0.79: and a mat seam
 ])
 def test_real_side_frames(name, surface, frac):
     frame = Frame(cv2.imread(os.path.join(SIDE_DATA, name)), 1.0, 7, "side")
@@ -83,8 +133,9 @@ def test_band_edge_is_interpolated_between_frames():
 
 # ---------------------------------------------------------------- tracker
 
-OFF = cfg_with(SIDE_FIXES_ENABLED=False)
-ENTRY, EXIT = config.SIDE_EDGES_M["ENTRY"], config.SIDE_EDGES_M["EXIT"]
+MEASURED = cfg_with(SIDE_EDGES_M={"ENTRY": -0.25, "EXIT": 0.12})   # example values
+OFF = cfg_with(SIDE_FIXES_ENABLED=False, SIDE_EDGES_M=MEASURED.SIDE_EDGES_M)
+ENTRY, EXIT = MEASURED.SIDE_EDGES_M["ENTRY"], MEASURED.SIDE_EDGES_M["EXIT"]
 STEP = 0.01                                   # m per front frame, 0.1 s apart
 
 
@@ -123,7 +174,7 @@ def drive_through(cfg, true_start, est_start, edge_at, frac_after, steps):
 
 def test_entry_edge_corrects_a_lagging_estimate():
     # The estimate 4 cm behind: at ENTRY it is set right, then follows.
-    tracker, true = drive_through(config, ENTRY - 0.10, ENTRY - 0.14, ENTRY, 0.9, 15)
+    tracker, true = drive_through(MEASURED, ENTRY - 0.10, ENTRY - 0.14, ENTRY, 0.9, 15)
     obs = tracker.get()
     assert obs.source in ("side", "dashes")
     assert -obs.dist_to_centre_m == pytest.approx(true, abs=0.006)
@@ -131,7 +182,7 @@ def test_entry_edge_corrects_a_lagging_estimate():
 
 
 def test_exit_edge_corrects_and_is_measured_once():
-    tracker, true = drive_through(config, EXIT - 0.10, EXIT - 0.15, EXIT, 0.1, 15)
+    tracker, true = drive_through(MEASURED, EXIT - 0.10, EXIT - 0.15, EXIT, 0.1, 15)
     obs = tracker.get()
     assert -obs.dist_to_centre_m == pytest.approx(true, abs=0.006)
     assert obs.side_edge == "EXIT" and obs.side_error_m == pytest.approx(0.05, abs=0.006)
@@ -146,9 +197,19 @@ def test_fixes_off_only_report_the_error():
 
 def test_edge_far_from_the_estimate_is_ignored():
     # A seam or shadow crossing the band 0.3 m before the corner.
-    tracker, _ = drive_through(config, ENTRY - 0.40, ENTRY - 0.40, ENTRY - 0.30, 0.9, 15)
+    tracker, _ = drive_through(MEASURED, ENTRY - 0.40, ENTRY - 0.40, ENTRY - 0.30, 0.9, 15)
     obs = tracker.get()
     assert obs.side_edge == "" and obs.side_error_m is None and obs.source == "dashes"
+
+
+def test_unmeasured_edges_are_neither_used_nor_reported():
+    assert config.SIDE_EDGES_M == {"ENTRY": None, "EXIT": None}   # P4: until the tape
+    tracker, true = drive_through(config, ENTRY - 0.10, ENTRY - 0.14, ENTRY, 0.9, 15)
+    obs = tracker.get()
+    assert obs.side_edge == "" and obs.side_error_m is None
+    assert -obs.dist_to_centre_m == pytest.approx(true - 0.04, abs=0.006)   # not corrected
+    assert main.unmeasured_side_edges(config) == ["ENTRY", "EXIT"]
+    assert main.unmeasured_side_edges(MEASURED) == []
 
 
 def test_no_edge_without_a_pass_or_with_repeated_frames():
@@ -192,11 +253,14 @@ def test_side_fixes_tool_measures_the_edges(tmp_path):
     edges = side_fixes.side_edges(str(rec), track, config, str(tmp_path / "out"))
     names = [name for name, _ in edges]
     assert names == ["ENTRY", "EXIT", "ENTRY", "EXIT"]          # the seam, then the cross road
-    found = side_fixes.near_expected(edges, config)
+    found = side_fixes.near_expected(edges, MEASURED)
     assert found["ENTRY"][0] == pytest.approx(ENTRY, abs=0.02)
     assert found["EXIT"][0] == pytest.approx(EXIT, abs=0.02)
-    lines = side_fixes.summary_lines([found], config)
+    lines = side_fixes.summary_lines([found], MEASURED)
     assert lines[0].startswith("ENTRY: median") and lines[1].startswith("EXIT: median")
+    every = side_fixes.near_expected(edges, config)              # not measured: every edge
+    assert len(every["ENTRY"]) == 2 and len(every["EXIT"]) == 2
+    assert side_fixes.summary_lines([every], config)[0].endswith("SIDE_EDGES_M has not measured")
     assert len(os.listdir(tmp_path / "out")) > 100
 
 
@@ -279,7 +343,7 @@ def test_display_draws_the_side_box():
 def test_edge_during_a_front_camera_stall_is_ignored():
     # straight_3: the front frames stop for 3 s; an edge then can't be
     # matched to the estimate, so it neither corrects nor reports.
-    tracker, seq = LocationTracker(config), 0
+    tracker, seq = LocationTracker(MEASURED), 0
     dashes = [0.70 + 0.115 * i for i in range(4)]
     for i in range(config.LOCATION_START_FRAMES + 3):
         seq += 1

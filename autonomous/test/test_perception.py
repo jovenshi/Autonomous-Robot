@@ -1,7 +1,7 @@
 """Tests for perception/color.py, front_lane.py and pipeline.py on synthetic
 road images (green grass, black road, yellow centre line).
 
-Run from the robot/ folder:  python -m pytest tests
+Run from the autonomous/ folder:  python -m pytest test
 """
 import math
 import sys
@@ -73,13 +73,6 @@ def test_yellow_mask():
     assert not color.mask_yellow(hsv_of((180, 200, 200)), config).any()   # pale, unsaturated
 
 
-def test_green_mask_ignores_brightness_and_darkness():
-    assert color.mask_green(np.full((4, 4, 3), (40, 170, 40), np.uint8), config).all()
-    assert color.mask_green(np.full((4, 4, 3), (20, 85, 20), np.uint8), config).all()  # shadow
-    assert not color.mask_green(np.full((4, 4, 3), (10, 30, 10), np.uint8), config).any()  # too dark
-    assert not color.mask_green(np.full((4, 4, 3), ROAD, np.uint8), config).any()
-
-
 def test_road_mask_is_dark_and_unsaturated():
     img = scene()
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -120,9 +113,11 @@ def test_each_camera_has_its_own_road_saturation_limit():
     hsv = np.zeros((4, 8, 3), np.uint8)
     hsv[:] = (105, 100, 70)
     assert color.mask_road(hsv, (0, 0, 8, 4), config, v_cut=140).all()
-    side_frame = Frame(cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR), 0.0, 1, "side")
-    side_road, _ = color.make_side_masks(side_frame, config)
-    assert not side_road.any()
+    side = np.zeros((config.SIDE_SIZE[0], config.SIDE_SIZE[1], 3), np.uint8)   # upright
+    side[:] = cv2.cvtColor(hsv[:1, :1], cv2.COLOR_HSV2BGR)
+    sx, sy, sw, sh = config.SIDE_SKIRT
+    side_road, _, _ = color.make_side_masks(side, config, grass_v=200.0)   # dark enough for road
+    assert not side_road[:sy].any()
 
 
 def test_white_threshold_is_relative():

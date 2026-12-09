@@ -1,7 +1,7 @@
 # 022: Road cut limits come from a survey of recordings
 
 - **Date:** 2026-12-01
-- **Status:** decided; amended by 028 (`ROAD_S_MAX` split per camera; the clamp checked in daylight)
+- **Status:** decided; amended by 028 (`ROAD_S_MAX` split per camera; the clamp checked in daylight) and 031 (the side camera has its own cut; the clamp is the front camera's)
 
 ## Decision
 

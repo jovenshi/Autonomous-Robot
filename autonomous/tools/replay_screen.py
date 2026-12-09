@@ -225,7 +225,8 @@ class Playback:
         if side_i >= 0 and side_i != self.side_index:
             side_frame = load_frame(os.path.join(self.rec_dir, "side"), self.side_rows[side_i],
                                     "side")
-            self.side, self.side_index = process_side_frame(side_frame, cfg), side_i
+            grass_v = self.side.grass_v if self.side is not None else None
+            self.side, self.side_index = process_side_frame(side_frame, cfg, grass_v), side_i
         self.row = self.log_row(self.t)
         speed = _f(self.row, "speed") or 0.0
         self.location = self.locator.update(self.front.location, speed, self.t, self.front.sign,
@@ -291,9 +292,13 @@ class Playback:
         if self.side is None:
             draw_no_data(img, "side camera" if self.side_rows else "no side camera")
             return img
-        img[:] = cv2.resize(self.side.view, size, interpolation=cv2.INTER_LINEAR)
-        scale = size[0] / self.side.view.shape[1]
-        draw_annotations(img, self.side.annotations, scale)
+        vh, vw = self.side.view.shape[:2]            # kept in shape, centred
+        scale = min(size[0] / vw, size[1] / vh)
+        fw, fh = int(vw * scale), int(vh * scale)
+        part = cv2.resize(self.side.view, (fw, fh), interpolation=cv2.INTER_LINEAR)
+        draw_annotations(part, self.side.annotations, scale)
+        x0, y0 = (size[0] - fw) // 2, (size[1] - fh) // 2
+        img[y0:y0 + fh, x0:x0 + fw] = part
         return img
 
     def _draw_telemetry(self, img):

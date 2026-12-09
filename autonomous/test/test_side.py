@@ -1,7 +1,8 @@
 """Side camera (docs/DESIGN.md, Side camera): the band, its edges as fixes
 in the LocationTracker, the measuring tool and the wiring in main. Real
 side frames from the new mount (run_20261201_210216 straight through a
-junction, run_20261208_221845 on its approach) and synthetic ones; no
+junction, run_20261208_221845 on its approach; tape_line_*: the robot
+placed with the cross line at taped distances) and synthetic ones; no
 camera needed."""
 import os
 import sys
@@ -18,7 +19,7 @@ import main  # noqa: E402
 from estimation.health import check_health  # noqa: E402
 from estimation.location import LocationTracker  # noqa: E402
 from estimation.location import band_edge  # noqa: E402
-from perception.side_surface import classify_surface, process_side_frame  # noqa: E402
+from perception.side_surface import axle_line_x, classify_surface, process_side_frame  # noqa: E402
 from robot_types import (AnnotationKind, Frame, HealthWarning, LocationEvidence,  # noqa: E402
                          SideResult, Surface)
 from test_intersection_quiz import make_quiz_system  # noqa: E402
@@ -117,8 +118,151 @@ def test_real_side_frames(name, surface, frac):
     assert result.surface == surface and result.road_frac == pytest.approx(frac, abs=0.03)
     assert (result.t, result.seq) == (1.0, 7)
     kinds = [a.kind for a in result.annotations]
-    assert kinds == [AnnotationKind.RECT, AnnotationKind.TEXT]
+    assert kinds[:2] == [AnnotationKind.RECT, AnnotationKind.TEXT]
     assert all(a.cam_id == "side" for a in result.annotations)
+
+
+@pytest.mark.parametrize("name,line_x", [
+    ("newmount_d1a_000311.jpg", None),    # s -1.00: no cross road
+    ("newmount_d1a_000385.jpg", 0.30),    # the run's own estimate of where the line is (s, negated)
+    ("newmount_d1a_000393.jpg", 0.24),
+    ("newmount_d1a_000411.jpg", 0.04),
+    ("newmount_d1a_000437.jpg", None),    # +0.29: the line is behind the view
+    ("newmount_r1_001400.jpg", None),     # floor beyond the mat
+    ("newmount_r1_001404.jpg", None),     # and a mat seam
+])
+def test_axle_line_on_real_side_frames(name, line_x):
+    # The run's estimate undercounts by 2-6 cm through the junction, so the
+    # line is truly 2-6 cm nearer than it puts it (1 cm allowed either side).
+    result = process_side_frame(Frame(cv2.imread(os.path.join(SIDE_DATA, name)), 1.0, 7, "side"), config)
+    if line_x is None:
+        assert result.axle_line_x_m is None
+    else:
+        assert line_x - 0.07 <= result.axle_line_x_m <= line_x + 0.01
+
+
+# ---------------------------------------------------------------- axle_line_x (synthetic)
+
+PALE_DASH_BGR = (120, 215, 230)        # H 26, S 122, V 230: a washed-out near dash
+DASH_PERIOD_M, DASH_LONG_M, DASH_WIDE_M = 0.115, 0.05, 0.0125
+
+
+def to_px(ground):
+    # (forward_m, lateral_m) points -> upright side px, through SIDE_GROUND_H.
+    inv = np.linalg.inv(np.asarray(config.SIDE_GROUND_H, np.float64))
+    pts = np.asarray(ground, np.float64).reshape(-1, 1, 2)
+    return cv2.perspectiveTransform(pts, inv).reshape(-1, 2)
+
+
+def fill_ground(img, corners, bgr):
+    cv2.fillPoly(img, [np.round(to_px(corners)).astype(np.int32)], bgr)
+
+
+def line_image(line_x, slope=0.0, first_m=0.21, count=5):
+    # An upright side frame of grass with the cross road at line_x ahead of
+    # the rear axle (forward = line_x + slope * lateral) and its dashes from
+    # first_m out, count of them.
+    img = upright_side_image(0.0)
+    at = lambda lat: line_x + slope * lat   # noqa: E731
+    fill_ground(img, [(at(0.1) - 0.15, 0.1), (at(0.1) + 0.15, 0.1),
+                      (at(1.0) + 0.15, 1.0), (at(1.0) - 0.15, 1.0)], ROAD_BGR)
+    for k in range(count):
+        near = first_m + k * DASH_PERIOD_M
+        far = near + DASH_LONG_M
+        half = DASH_WIDE_M / 2
+        fill_ground(img, [(at(near) - half, near), (at(near) + half, near),
+                          (at(far) + half, far), (at(far) - half, far)], PALE_DASH_BGR)
+    sx, sy, sw, sh = config.SIDE_SKIRT
+    img[sy:sy + sh, sx:sx + sw] = (200, 40, 20)
+    return img
+
+
+@pytest.mark.parametrize("line_x", [-0.10, 0.0, 0.05, 0.20])
+def test_axle_line_is_read_where_the_line_is(line_x):
+    got, notes = axle_line_x(line_image(line_x), config)
+    assert got == pytest.approx(line_x, abs=0.005)
+    assert notes[-1].kind == AnnotationKind.TEXT and notes[-1].cam_id == "side"
+
+
+def test_axle_line_is_the_mean_of_its_dashes_when_the_robot_is_not_square():
+    # Read where the dashes are, not carried in to lateral 0 (decision 034).
+    got, notes = axle_line_x(line_image(0.03, slope=0.05), config)
+    used = [n.pts[0] for n in notes if n.kind == AnnotationKind.POINT]
+    lateral = np.array([0.21 + k * DASH_PERIOD_M + DASH_LONG_M / 2 for k in range(5)])
+    assert len(used) == 5
+    assert got == pytest.approx(0.03 + 0.05 * lateral.mean(), abs=0.005)
+
+
+def test_tilted_line_is_not_read():
+    # The robot pivoting: the cross line well off square to it.
+    assert axle_line_x(line_image(0.03, slope=0.2), config) == (None, ())
+
+
+def test_grass_specks_close_together_are_not_a_line():
+    # Three blobs in line but 6 cm apart (a pale grass edge) against a line
+    # of three dashes: blobs closer than a dash is long are one dash.
+    img = line_image(0.10, first_m=0.21 + DASH_PERIOD_M, count=3)
+    for near in (0.30, 0.36, 0.42):
+        fill_ground(img, [(-0.05, near), (-0.0375, near), (-0.0375, near + 0.02), (-0.05, near + 0.02)],
+                      PALE_DASH_BGR)
+    got, _ = axle_line_x(img, config)
+    assert got == pytest.approx(0.10, abs=0.005)
+
+
+@pytest.mark.parametrize("name,tape", [
+    ("tape_line_p10.0cm.jpg", 0.10), ("tape_line_p05.0cm.jpg", 0.05),
+    ("tape_line_p00.0cm.jpg", 0.0), ("tape_line_m05.0cm.jpg", -0.05),
+    ("tape_line_m10.0cm.jpg", None),       # 10 cm behind: out of view
+])
+def test_axle_line_at_tape_spots(name, tape):
+    # The robot placed by hand, square on its road, the cross line's centre
+    # at a taped distance ahead of the rear axle (2026-12-09). Step 7's done
+    # criterion: within 1 cm.
+    frame = Frame(cv2.imread(os.path.join(SIDE_DATA, name)), 1.0, 7, "side")
+    got = process_side_frame(frame, config).axle_line_x_m
+    if tape is None:
+        assert got is None
+    else:
+        assert got == pytest.approx(tape, abs=0.01)
+
+
+def test_axle_line_needs_enough_dashes_in_line():
+    assert axle_line_x(upright_side_image(0.0), config) == (None, ())
+    got, _ = axle_line_x(line_image(0.05, count=2), config)
+    assert got is None
+
+
+def test_axle_line_needs_the_side_ground_fit():
+    assert axle_line_x(line_image(0.05), cfg_with(SIDE_GROUND_H=None)) == (None, ())
+
+
+def test_most_dashes_in_line_win_over_a_far_road():
+    # A second road's dashes further out (2 of them, off the cross line).
+    img = line_image(0.05)
+    for near in (0.50, 0.615):
+        fill_ground(img, [(0.30, near), (0.3125, near), (0.3125, near + 0.05), (0.30, near + 0.05)],
+                    PALE_DASH_BGR)
+    got, notes = axle_line_x(img, config)
+    assert got == pytest.approx(0.05, abs=0.005)
+    assert sum(n.kind == AnnotationKind.POINT for n in notes) == 5
+
+
+def test_pale_grass_is_not_a_dash():
+    # Grass of the dashes' hue and S 70, no brighter than the grass round it.
+    from perception.color import mask_side_yellow
+    img = upright_side_image(0.0)
+    img[60:200] = (130, 160, 165)                       # H 26, S 54-ish; pale grass
+    img[100:140, 40:120] = (115, 160, 165)              # H 26, S 77, V 165: a paler patch
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    assert hsv[120, 80, 1] >= config.SIDE_YELLOW_S_MIN
+    assert not mask_side_yellow(hsv, config).any()
+
+
+def test_side_result_carries_the_axle_line():
+    image = cv2.rotate(line_image(0.10), cv2.ROTATE_90_CLOCKWISE)
+    result = process_side_frame(Frame(image, 1.0, 7, "side"), config, GRASS_V)
+    assert result.axle_line_x_m == pytest.approx(0.10, abs=0.005)
+    assert any(a.kind == AnnotationKind.POINT for a in result.annotations)
 
 
 # ---------------------------------------------------------------- band edges

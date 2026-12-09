@@ -214,6 +214,7 @@ class SideResult:
     annotations: tuple[Annotation, ...] = ()
     road_frac: Optional[float] = None  # road fraction of SIDE_BOX (the location tracker's edges)
     grass_v: Optional[float] = None    # the band's grass brightness, passed to the next frame (color.side_v_cut)
+    axle_line_x_m: Optional[float] = None  # the cross road's yellow line ahead of the rear axle (m); None: not seen
 
 
 # ---------------------------------------------------------------- IMU

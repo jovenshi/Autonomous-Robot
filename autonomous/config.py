@@ -338,6 +338,26 @@ SIDE_GROUND_H = [
     [-0.000251374, 0.000146859, 5.398602547],
     [0.002061949, 0.115109487, 1.0],
 ]
+# axle_line_x (turn step 7, decision 034; docs/DESIGN.md, Side camera): the
+# cross road's yellow line in metres ahead of the rear axle. Dashes are
+# color.mask_side_yellow blobs whose ground centre is SIDE_AXLE_BAND_M out
+# and whose ground length is DASH_LEN_MIN_M-DASH_LEN_MAX_M. The line is the
+# straight line through the most of them (within SIDE_LINE_FIT_TOL_M, at
+# least SIDE_LINE_MIN_DASHES distinct dashes), and the reading is their mean
+# forward. Further out, other roads' lines are also in view: the most dashes
+# in line picks the cross road's own. TUNED 2026-12-09 on
+# tapedpass_20261208_230216 and the six side recordings: a reading only at
+# the junctions, none on the straights. Checked 2026-12-09 at tape spots
+# +10 / +5 / 0 / -5 cm: within 0.6 cm; no reading once the line is 6 cm or
+# more behind the axle (out of view).
+SIDE_YELLOW_S_MIN = 60          # S; the near dashes are pale (S 75-100), grass blobs 60-75 (dropped by the contrast)
+SIDE_YELLOW_HAT_PX = 31         # px; wider than a near dash (about 20 px), so a dash stands out of its ground
+SIDE_YELLOW_CONTRAST_V = 60     # V; dashes stand 130+ above the road, pale grass under 40 above the grass round it
+SIDE_AXLE_BAND_M = (0.20, 0.70) # m out (lateral) from the robot's centre: past the skirt, short of the floor beyond the mat
+SIDE_LINE_FIT_TOL_M = 0.02      # m; a dash within this (forward) of the line is on it
+SIDE_LINE_MIN_DASHES = 3        # dashes on the line for a reading (5 fit in the band; 3 when one is hidden or blurred)
+SIDE_LINE_MAX_TILT_DEG = 6.0    # deg; a line tilted more is not read (approaches: within 4; pivoting: 5-29, the reading then 8-26 cm out)
+SIDE_LINE_COLOUR = (65, 179, 227)  # BGR annotation colour of the dashes used and the reading
 # The band's road cut (perception/color.side_v_cut). The webcam keeps its
 # own auto exposure, so road V runs 60-133 and grass 155-215 between runs,
 # and a whole-view Otsu splits the white floor beyond the mat from the grass

@@ -20,6 +20,22 @@ def mask_yellow(hsv, cfg):
     return cv2.inRange(hsv, lower, upper)
 
 
+def mask_side_yellow(hsv, cfg):
+    # The cross road's dashes in the upright side view (axle_line_x): the
+    # yellow hue range with saturation at least SIDE_YELLOW_S_MIN, and at
+    # least SIDE_YELLOW_CONTRAST_V brighter than the darkest ground within
+    # SIDE_YELLOW_HAT_PX (a white top-hat on V). The near dashes are pale
+    # (tapedpass_20261208_230216: S 75-100), below YELLOW_S_MIN; pale grass
+    # has the same hue and S 60-75 but is not brighter than the grass
+    # around it. A top-hat, not a fixed V floor, because the webcam's
+    # auto exposure moves grass between V 140 and 215 from run to run.
+    hue = cv2.inRange(hsv, (cfg.YELLOW_H_MIN, cfg.SIDE_YELLOW_S_MIN, 0), (cfg.YELLOW_H_MAX, 255, 255))
+    size = cfg.SIDE_YELLOW_HAT_PX
+    hat = cv2.morphologyEx(hsv[:, :, 2], cv2.MORPH_TOPHAT,
+                           cv2.getStructuringElement(cv2.MORPH_RECT, (size, size)))
+    return cv2.bitwise_and(hue, cv2.inRange(hat, cfg.SIDE_YELLOW_CONTRAST_V, 255))
+
+
 def road_v_cut(hsv, roi, cfg):
     # The road's darkness threshold for this frame: Otsu on the region's V
     # channel, clamped to ROAD_V_T_MIN-ROAD_V_T_MAX.

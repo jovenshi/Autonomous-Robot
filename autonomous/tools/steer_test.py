@@ -5,7 +5,8 @@ lane filter stop relying on guesses: turn gain per speed, the steering
 deadband, the straight-line drift (motor trim), dead time and motor lag,
 and forward speed. The analysis is tools/steer_report.py.
 
-THE WHEELS MOVE. Clear floor: about 3 m ahead and 1 m either side. Stop
+THE WHEELS MOVE. On the course mats: about 1 m of mat ahead and room either
+side (the gamepad is not read: R1 does nothing). Stop
 main.py first (it owns the Sabertooth), then from the autonomous/ folder:
 
     python -m tools.steer_test
@@ -204,7 +205,7 @@ class SteerApp:
 
     def go(self, page, message=""):
         self.page, self.message = page, message
-        tip = {"welcome": "The wheels WILL move. Clear floor: about 3 m ahead, 1 m either side. "
+        tip = {"welcome": "The wheels WILL move. On the mats: about 1 m of mat ahead, room either side. "
                           "STOP on the screen, Space or Esc stops them at once; the Sabertooth "
                           "also stops by itself if this program dies.",
                "results": "Gain = how fast the robot turns per unit of steer. Trim = the steer "
@@ -277,7 +278,7 @@ class SteerApp:
         minutes = sum(r.seconds() for r in self.runs) / 60 + len(self.runs) * 0.4
         draw_text(img, "Steering response test", (20, 44), 30, TEXT, bold=True)
         y = draw_steps(img, [
-            "Robot on the floor with about 3 m clear ahead and 1 m either side; battery charged.",
+            "Robot on the course mats with about 1 m of mat ahead and room either side; battery charged.",
             "The wheels WILL move. STOP (or Space / Esc) stops them at once.",
             f"{len(self.runs)} runs, about {minutes:.0f} min: turning on the spot first, then "
             "for each speed a straight run and short left/right steers.",

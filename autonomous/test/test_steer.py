@@ -42,7 +42,8 @@ def make_cfg(tmp_path):
     return ns(CONTROL_HZ=100, DISPLAY_SIZE=(800, 480), CALIB_DIR=str(tmp_path / "calibration"),
               LOOP_LOG_DIR=str(tmp_path / "logs"), STEER_TRIM=None, STEER_DEADBAND=0.0,
               STEER_YAW_DPS_PER_UNIT=None, SPEED_MPS_PER_UNIT=None, MOTOR_DEAD_TIME_S=None,
-              MOTOR_LAG_S=None, CAMERA_LATENCY_S=None)
+              MOTOR_LAG_S=None, CAMERA_LATENCY_S=None,
+              STEER_TEST_SPEEDS=(0.3, 0.5, 0.7))   # the tool with several speeds; config tests 0.3 only
 
 
 # ---------------------------------------------------------------- mixer and controller

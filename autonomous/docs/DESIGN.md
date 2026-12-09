@@ -862,7 +862,7 @@ or the course; start values are marked; `None` means not measured.
 | --- | --- | --- |
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
-| `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED) | `turn_steer` |
+| `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
 | `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.26 m (true −0.18 assuming the 8 cm short estimate), 75°, 0.70 m (start values, decision 025) | left turn's two stages |
@@ -892,9 +892,9 @@ or the course; start values are marked; `None` means not measured.
 | `SABER_TIMEOUT_MS`, `SABER_STARTUP_WAIT_S`, `SABER_READ_TIMEOUT_S`, `SABER_HW_DEADBAND` | 200 ms, 2.0 s, 0.1 s, 5 | `open` |
 | `LEFT_CHANNEL`, `RIGHT_CHANNEL`, `LEFT_INVERT`, `RIGHT_INVERT` | 2, 1, True, True (confirmed on the bench) | `set` |
 | `STEER_GAIN`, `MOTOR_DEADBAND` | 1.0, 0.15 | `mix`, `set` |
-| `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND`, `STEER_DEADBAND_RAMP`, `STEER_TRIM` | MEASURED per speed; 0.063; 0.02; MEASURED | `mix`, sim |
+| `STEER_YAW_DPS_PER_UNIT`, `STEER_DEADBAND`, `STEER_DEADBAND_RAMP`, `STEER_TRIM` | MEASURED on the mats at 0 and 0.3; 0.063 (MEASURED on the floor; decision 032); 0.02; MEASURED on the mats | `mix`, sim |
 | `MOTOR_DEAD_TIME_S`, `MOTOR_LAG_S`, `CAMERA_LATENCY_S`, `PIVOT_DPS_PER_UNIT`, `PIVOT_LAG_S`, `PIVOT_MAX_DPS` | 0.054, 0.07 (MEASURED), None, 400°/s per unit, 0.12 s, 195°/s (FITTED to eight mat pivots, decision 026) | sim |
-| `SPEED_MPS_PER_UNIT` | 0.926 (MEASURED, steering test) | sim, steering tools, start values |
+| `SPEED_MPS_PER_UNIT` | 0.982 (MEASURED, steering test on the mats) | sim, steering tools, start values |
 | `STEER_TEST_*` | test plan | `tools/steer_test.py` |
 
 ### Display, operator, logs and vision worker
@@ -956,7 +956,7 @@ tool returns.
 4. Bench, wheels off the ground: steer + turns left, a left turn by hand raises
    yaw, channels and inverts, `MOTOR_DEADBAND`; kill the program and confirm the
    serial timeout stops the wheels.
-5. `imu_drift_test.py`; steering test on the floor; camera latency from a loop
+5. `imu_drift_test.py`; steering test on the course mats; camera latency from a loop
    log; `lane_sim` against a real 5 cm offset start.
 6. Kill the operator process while the robot runs on the stand: the loop must
    not notice.
@@ -1008,8 +1008,13 @@ square.
 ### Steering response test
 
 `tools/steer_test.py` measures how the robot really turns, guided on the
-display; `tools/steer_report.py` analyses it (`--apply` writes the values). The
-wheels move: clear floor about 3 m ahead and 1 m either side.
+display; `tools/steer_report.py` analyses it (`--apply` writes the values). It
+runs on the course mats: the robot skid-steers, so its turn response depends on
+the surface (on 2026-12-08 the floor gave a pivot gain of 368, the mats 328 the
+next day). It tests the speed the
+robot drives at, `STEER_TEST_SPEEDS` (0.3), plus pivots. The wheels move: about
+1 m of mat ahead and room either side; STOP, Space, Esc or Enter stops them (the
+gamepad is not read, so R1 does nothing here).
 
 | Screen | What happens |
 | --- | --- |
@@ -1027,6 +1032,12 @@ wheels move: clear floor about 3 m ahead and 1 m either side.
 | Drift → trim | `STEER_TRIM` |
 | Forward speed | `SPEED_MPS_PER_UNIT` |
 | Camera latency (loop log) | `CAMERA_LATENCY_S` |
+
+On the mats the turn rate rises along a curve with steer rather than a line (at
+speed 0.3: about 54 deg/s per unit at steer 0.05, 280 at 0.3), so the fitted
+deadband (0.092) overstates what small corrections need. `STEER_DEADBAND` and
+`TURN_MIN_STEER` therefore keep their floor values; APPLY is not used, the other
+values are written by hand (decision 032, BUILD_STATUS row 46).
 
 `mix()` adds the trim for the current speed and lifts non-zero steer by the
 deadband, blended over `STEER_DEADBAND_RAMP`, capped so a lane command at the

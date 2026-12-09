@@ -11,7 +11,7 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710; after turn step 6: 721.
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
@@ -25,6 +25,8 @@ lists only where the two differ; anything not listed matches.
   Closed in turn step 1: row 7. Closed in its own PR: row 42. Closed in turn step 2:
   rows 5, 6. Closed in turn step 3: row 4. Closed in P2c: row 43. Closed in its own PR: row 45. Closed in the status cleanup: rows 18-22, 38, 39. Closed in P4: rows 15, 33. Closed in P4b: row 1. Closed in the small rows: 16, 17, 24, 25, 41 fixed, 37 kept on purpose. Closed in its own PR: row 14. Closed in its own PR: row 44.
   "Not built" is a fifth category used here for designed states that raise.
+- **Side camera ground fit (turn step 6):** `SIDE_GROUND_H` measured
+  2026-12-09; the check board reads 2.9 mm average (limit 10 mm, decision 033).
 - **Biggest items:** the mat steering curve against a linear deadband (row 46); side fixes are on with edges measured
   on the new mount and the pivot point rechecked (row 1 fixed, decision 031).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`

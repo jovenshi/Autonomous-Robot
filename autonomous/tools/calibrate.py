@@ -1,12 +1,21 @@
-"""Front camera calibration from photos of a printed chessboard.
+"""Camera calibration from photos of a printed chessboard: the front camera's
+bands, and the side camera's ground fit.
 
-Usually run through the guided screen, tools/calib_ui.py, which takes the
-photos, enters the measured spots and calls these functions. The same steps
-work from the command line on photos you already have (run from autonomous/):
+The front is usually run through the guided screen, tools/calib_ui.py, which
+takes the photos, enters the measured spots and calls these functions. The
+same steps work from the command line on photos you already have (run from
+autonomous/):
 
     python -m tools.calibrate fit   calibration/front_20261025_140000 [--apply]
     python -m tools.calibrate check photo.png [--near-m 0.87 --lateral-m 0.05]
     python -m tools.calibrate lens  calibration/lens_20261025_150000 [--apply]
+
+The side camera (design doc, "Side camera calibration") from the command line
+only: one photo per CALIB_SIDE_POSITIONS spot, then the fit:
+
+    python -m tools.calibrate side capture 1 [--near-m 0.292 --lateral-m -0.078]
+    python -m tools.calibrate side capture 2 --folder calibration/side_20261209_140000
+    python -m tools.calibrate side fit calibration/side_20261209_140000 [--apply]
 
 --apply writes the results into config.py (config.py.bak keeps the old file).
 
@@ -33,6 +42,17 @@ Session folder (written by calib_ui.py; can be made by hand):
 
 Assumes the boards lie flat on the mat and the camera does not move between
 photos. Bands keep the rows of the current FRONT_BANDS unless --new-rows.
+
+A side session (side_...) is the same folder with upright side photos at
+SIDE_CAPTURE_SIZE (768 x 1024 upright: far boards are not found in the
+240 x 320 frames perception uses); their corners are scaled down to those
+frames for the fit. A side spot is measured as a
+front one, with the tape run out to the right along a mark of the rear-axle
+line (0 under the centreline) instead of forward: near_m is the tape reading
+at the board's nearest row of inner corners (the row closest to the robot),
+lateral_m how far the board's centre sits ahead (+) or behind (-) the tape.
+The fit maps upright side px to (forward_m, lateral_m) from the rear axle:
+SIDE_GROUND_H.
 """
 import argparse
 import csv
@@ -40,6 +60,7 @@ import datetime
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass, field
 
 import cv2
@@ -88,6 +109,21 @@ def order_grid(corners, pattern):
     if grid[:, 0, 0].mean() > grid[:, -1, 0].mean():   # column 0 is on the right
         grid = grid[:, ::-1]
     return np.ascontiguousarray(grid)
+
+
+def side_grid(grid):
+    # An order_grid grid from an upright side frame (ahead on the left, out
+    # from the robot up the image): rows already run out from the robot,
+    # nearest first; columns turned to run ahead, to match side_ground_points.
+    return np.ascontiguousarray(np.asarray(grid)[:, ::-1])
+
+
+def side_ground_points(rows, cols, near_m, square_m, ahead_m):
+    # (rows, cols, 2) of (forward_m, lateral_m) for a side board: rows run
+    # out from the robot from the tape reading near_m, columns run ahead
+    # around the board centre ahead_m. ground_points along the tape, its two
+    # axes swapped.
+    return np.ascontiguousarray(ground_points(rows, cols, near_m, square_m, ahead_m)[..., ::-1])
 
 
 def ground_points(rows, cols, near_m, square_m, lateral_m):
@@ -317,11 +353,12 @@ def new_session_dir(cfg, kind="front", root=None):
     return path
 
 
-def write_session_meta(folder, cfg, square_m=None, road_width_m=None):
+def write_session_meta(folder, cfg, square_m=None, road_width_m=None, frame_size=None):
+    # frame_size (width, height) of the photos; default FRONT_SIZE.
     meta = {"square_m": square_m if square_m is not None else cfg.CALIB_SQUARE_M,
             "pattern": list(cfg.CALIB_PATTERN),
             "road_width_m": road_width_m if road_width_m is not None else cfg.ROAD_WIDTH_M,
-            "frame_size": list(cfg.FRONT_SIZE),
+            "frame_size": list(frame_size or cfg.FRONT_SIZE),
             "created": datetime.datetime.now().isoformat(timespec="seconds")}
     with open(os.path.join(folder, SESSION_JSON), "w") as f:
         json.dump(meta, f, indent=2)
@@ -356,8 +393,9 @@ def write_positions(folder, rows):
     os.replace(tmp, os.path.join(folder, POSITIONS_CSV))
 
 
-def load_boards(folder, meta, rows, lane_size, lens=None):
+def load_boards(folder, meta, rows, lane_size, lens=None, side=False):
     # Board per positions.csv row; grid is None where the board wasn't found.
+    # side: upright side frames (side_grid, side_ground_points).
     pattern = tuple(meta["pattern"])
     boards = []
     for row in rows:
@@ -366,9 +404,12 @@ def load_boards(folder, meta, rows, lane_size, lens=None):
             raise FileNotFoundError(os.path.join(folder, row["image"]))
         board = Board(row["image"], row["near_m"], row["lateral_m"], row["role"])
         board.grid = detect_board(image, pattern, lane_size, lens)
+        if board.grid is not None and side:
+            board.grid = side_grid(board.grid)
         if board.grid is not None:
-            board.ground = ground_points(board.grid.shape[0], board.grid.shape[1], row["near_m"],
-                                         meta["square_m"], row["lateral_m"])
+            points = side_ground_points if side else ground_points
+            board.ground = points(board.grid.shape[0], board.grid.shape[1], row["near_m"],
+                                  meta["square_m"], row["lateral_m"])
         boards.append(board)
     return boards
 
@@ -382,10 +423,7 @@ def fit_session(folder, cfg, new_rows=False, top_row=None, bottom_row=None):
     lane_size = tuple(cfg.FRONT_LANE_SIZE)
     lens = lens_from_config(cfg)
     boards = load_boards(folder, meta, rows, lane_size, lens)
-    found_fit = [b for b in boards if b.role == "fit" and b.grid is not None]
-    if len(found_fit) < cfg.CALIB_MIN_FIT_BOARDS:
-        raise ValueError(f"{len(found_fit)} fit boards found; at least "
-                         f"{cfg.CALIB_MIN_FIT_BOARDS} are needed")
+    need_fit_boards(boards, cfg)
     H, rms = fit_boards(boards)
     gmap = GroundMap(H, lane_size, tuple(meta["frame_size"]), lens)
     coverage = coverage_rows(boards)
@@ -408,20 +446,31 @@ def fit_session(folder, cfg, new_rows=False, top_row=None, bottom_row=None):
     return result
 
 
+def need_fit_boards(boards, cfg):
+    # ValueError unless at least CALIB_MIN_FIT_BOARDS fit boards were found.
+    found_fit = [b for b in boards if b.role == "fit" and b.grid is not None]
+    if len(found_fit) < cfg.CALIB_MIN_FIT_BOARDS:
+        raise ValueError(f"{len(found_fit)} fit boards found; at least "
+                         f"{cfg.CALIB_MIN_FIT_BOARDS} are needed")
+
+
 def _board_summary(board):
     return {"name": board.name, "role": board.role, "near_m": board.near_m,
             "lateral_m": board.lateral_m, "found": board.grid is not None, **board.stats}
 
 
-def _check_summary(boards, cfg):
-    # The held-back board(s): error and PASS, plus the spot to tape.
+def _check_summary(boards, cfg, tol_m=None):
+    # The held-back board(s): error and PASS (mean error within tol_m,
+    # default CALIB_HOLDOUT_TOL_M), plus the spot to tape.
+    tol_m = cfg.CALIB_HOLDOUT_TOL_M if tol_m is None else tol_m
     checks = [b for b in boards if b["role"] == "check" and b["found"]]
     if not checks:
         return None
     worst = max(checks, key=lambda b: b["rms_m"])
     return {"name": worst["name"], "near_m": worst["near_m"], "lateral_m": worst["lateral_m"],
             "rms_m": worst["rms_m"], "max_m": worst["max_m"],
-            "passed": worst["rms_m"] <= cfg.CALIB_HOLDOUT_TOL_M}
+            "offset_fwd_m": worst["offset_fwd_m"], "offset_lat_m": worst["offset_lat_m"],
+            "tol_m": tol_m, "passed": worst["rms_m"] <= tol_m}
 
 
 def _save_result(folder, result, boards, bands, lane_size, lens):
@@ -446,8 +495,9 @@ def corrected_to_raw(grid, image_shape, lane_size, lens):
     return to_lane_px(raw.reshape(-1, 2), image_shape, lane_size).reshape(grid.shape)
 
 
-def draw_preview(lane_img, grids, bands):
-    # Corners of every board, band rows and band labels on the lane-size image.
+def draw_preview(lane_img, grids, bands, centre_line=True):
+    # Corners of every board, band rows and band labels on the lane-size
+    # image; centre_line: the image's centre column (the front camera's).
     img = lane_img.copy()
     for grid in grids:
         for x, y in np.asarray(grid).reshape(-1, 2):
@@ -457,50 +507,63 @@ def draw_preview(lane_img, grids, bands):
         cv2.rectangle(img, (0, y_top), (width - 1, y_bottom), (0, 255, 0), 1)
         cv2.putText(img, f"{forward_m * 100:.0f} cm", (4, y_bottom - 3),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.35, (0, 255, 0), 1, cv2.LINE_AA)
-    x_mid = int(round((width - 1) / 2))
-    cv2.line(img, (x_mid, 0), (x_mid, img.shape[0] - 1), (255, 255, 0), 1)
+    if centre_line:
+        x_mid = int(round((width - 1) / 2))
+        cv2.line(img, (x_mid, 0), (x_mid, img.shape[0] - 1), (255, 255, 0), 1)
     return img
 
 
 # ---------------------------------------------------------------- what the numbers mean
 
-def board_note(board, cfg):
+# Words for a miss (forward +, forward -, lateral +, lateral -): the front
+# camera looks ahead, the side camera out to the right.
+FRONT_WORDS = ("farther", "nearer", "right", "left")
+SIDE_WORDS = ("further ahead", "further back", "farther out", "nearer in")
+
+
+def board_note(board, cfg, words=FRONT_WORDS):
     # (level, short note) for one board: level 'ok', 'warn' or 'bad'.
     if not board["found"]:
         return "bad", "board not found: retake with the whole board in view"
     fwd, lat = board["offset_fwd_m"], board["offset_lat_m"]
     if max(abs(fwd), abs(lat)) >= cfg.CALIB_BOARD_OFFSET_WARN_M:
-        return "warn", _offset_hint(fwd, lat)
+        return "warn", _offset_hint(fwd, lat, words)
     if board["rms_m"] > cfg.CALIB_BOARD_RMS_WARN_M:
         return "warn", "fits poorly: is the board flat and square to the tape?"
     return "ok", "good"
 
 
-def _offset_hint(fwd, lat):
+def _offset_hint(fwd, lat, words=FRONT_WORDS):
     # The direction the board seems to sit from where it was entered.
-    return f"looks {direction(fwd, lat)} than entered: re-measure or retake"
+    return f"looks {direction(fwd, lat, words)} than entered: re-measure or retake"
 
 
-def direction(fwd, lat):
+def direction(fwd, lat, words=FRONT_WORDS):
     # A mean miss as words: "6 mm farther and 2 mm right" (the bigger part
     # first; a part under half the other is left out).
     parts = []
     if abs(fwd) >= abs(lat) / 2:
-        parts.append(f"{abs(fwd) * 1000:.0f} mm {'farther' if fwd > 0 else 'nearer'}")
+        parts.append(f"{abs(fwd) * 1000:.0f} mm {words[0] if fwd > 0 else words[1]}")
     if abs(lat) >= abs(fwd) / 2:
-        parts.append(f"{abs(lat) * 1000:.0f} mm {'right' if lat > 0 else 'left'}")
+        parts.append(f"{abs(lat) * 1000:.0f} mm {words[2] if lat > 0 else words[3]}")
     return " and ".join(parts)
+
+
+def board_lines(result, cfg, words=FRONT_WORDS):
+    # The fit's corner error, then one line per board with its note.
+    lines = [("info", f"{sum(b['found'] for b in result['boards'] if b['role'] == 'fit')} fit "
+                      f"boards, corner error {result['rms_m'] * 1000:.1f} mm RMS")]
+    for b in result["boards"]:
+        level, note = board_note(b, cfg, words)
+        err = f"{b['rms_m'] * 1000:.1f} mm" if b["found"] else "--"
+        lines.append((level, f"{b['name']} ({b['role']}, {b['near_m'] * 100:.1f} cm, "
+                             f"{b['lateral_m'] * 100:+.1f} cm): {err}, {note}"))
+    return lines
 
 
 def report_lines(result, cfg):
     # The fit result as (level, text) lines, for the console and the screen.
-    lines = [("info", f"{sum(b['found'] for b in result['boards'] if b['role'] == 'fit')} fit "
-                      f"boards, corner error {result['rms_m'] * 1000:.1f} mm RMS")]
-    for b in result["boards"]:
-        level, note = board_note(b, cfg)
-        err = f"{b['rms_m'] * 1000:.1f} mm" if b["found"] else "--"
-        lines.append((level, f"{b['name']} ({b['role']}, {b['near_m'] * 100:.1f} cm, "
-                             f"{b['lateral_m'] * 100:+.1f} cm): {err}, {note}"))
+    lines = board_lines(result, cfg)
     lines += _check_lines(result.get("check"), cfg)
     if result["extrapolated"]:
         nums = ", ".join(str(i + 1) for i in result["extrapolated"])
@@ -525,7 +588,7 @@ def _check_lines(check, cfg):
     level = "ok" if check["passed"] else "bad"
     return [(level, f"check photo: {check['rms_m'] * 1000:.1f} mm average, "
                     f"{check['max_m'] * 1000:.1f} mm worst (limit "
-                    f"{cfg.CALIB_HOLDOUT_TOL_M * 1000:.0f} mm): {verdict}")]
+                    f"{check['tol_m'] * 1000:.0f} mm): {verdict}")]
 
 
 def band_lines(result):
@@ -694,6 +757,131 @@ def lens_folder_corners(folder, pattern):
     return sets, size
 
 
+# ---------------------------------------------------------------- side camera (turn step 6)
+
+def side_view_size(cfg):
+    # (width, height) of the upright side frames perception works on.
+    w, h = cfg.SIDE_SIZE
+    return (h, w) if cfg.SIDE_ROTATE in ("cw", "ccw") else (w, h)
+
+
+def fit_side_session(folder, cfg):
+    # The side camera's ground fit: one homography from upright side px (the
+    # frames perception works on; the photos may be larger, as captured, and
+    # their corners are scaled down) to (forward_m, lateral_m) from the rear
+    # axle, each board scored as for the front. A result dict, also written
+    # to result.json with a preview.png.
+    meta, rows = read_session(folder)
+    size = side_view_size(cfg)
+    boards = load_boards(folder, meta, rows, size, side=True)
+    need_fit_boards(boards, cfg)
+    H, rms = fit_boards(boards)
+    result = {"folder": folder, "H": H.tolist(), "rms_m": rms, "frame_size": list(size),
+              "photo_size": meta["frame_size"], "boards": [_board_summary(b) for b in boards],
+              "square_m": meta["square_m"]}
+    result["check"] = _check_summary(result["boards"], cfg, cfg.CALIB_SIDE_HOLDOUT_TOL_M)
+    with open(os.path.join(folder, RESULT_JSON), "w") as f:
+        json.dump(result, f, indent=2)
+    first = next(b for b in boards if b.grid is not None)
+    image = cv2.resize(cv2.imread(os.path.join(folder, first.name), cv2.IMREAD_COLOR), size,
+                       interpolation=cv2.INTER_AREA)
+    cv2.imwrite(os.path.join(folder, PREVIEW_PNG), draw_side_preview(image, H, boards))
+    return result
+
+
+def draw_side_preview(image, H, boards):
+    # Every board's corners, and lines of equal forward distance (every
+    # 5 cm; the rear axle, 0, in yellow) across the lateral range the
+    # boards covered.
+    found = [b for b in boards if b.grid is not None]
+    img = draw_preview(image, [b.grid for b in found], [], centre_line=False)
+    lateral = np.concatenate([b.ground[..., 1].ravel() for b in found])
+    lats = np.linspace(lateral.min(), lateral.max(), 20)
+    H_inv = np.linalg.inv(H)
+    for forward_cm in range(-15, 20, 5):
+        ground = np.stack([np.full_like(lats, forward_cm / 100.0), lats], axis=1)
+        px = np.round(image_to_ground(H_inv, ground)).astype(np.int32)
+        colour = (0, 255, 255) if forward_cm == 0 else (255, 255, 0)
+        cv2.polylines(img, [px.reshape(-1, 1, 2)], False, colour, 1, cv2.LINE_AA)
+        cv2.putText(img, f"{forward_cm:+d}", tuple(int(v) for v in px[-1]),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.3, colour, 1, cv2.LINE_AA)
+    return img
+
+
+def side_report_lines(result, cfg):
+    # The side fit as (level, text) lines; a failed check says which way it reads.
+    lines = board_lines(result, cfg, SIDE_WORDS) + _check_lines(result.get("check"), cfg)
+    check = result.get("check")
+    if check is not None and not check["passed"]:
+        lines.append(("info", "the check board reads "
+                              f"{direction(check['offset_fwd_m'], check['offset_lat_m'], SIDE_WORDS)}"
+                              " than entered"))
+    return lines
+
+
+def side_expected_corners(cfg, near_m, lateral_m):
+    # Where a board at this side spot should appear (upright side px of
+    # side_view_size, (N, 2) in the front's corner order), from the saved
+    # SIDE_GROUND_H; None before the first side fit.
+    if cfg.SIDE_GROUND_H is None:
+        return None
+    rows, cols = cfg.CALIB_PATTERN[1], cfg.CALIB_PATTERN[0]
+    ground = side_ground_points(rows, cols, near_m, cfg.CALIB_SQUARE_M, lateral_m)
+    return image_to_ground(np.linalg.inv(np.array(cfg.SIDE_GROUND_H, np.float64)), ground)
+
+
+def side_config_values(result):
+    # The config.py value the side fit writes.
+    return {"SIDE_GROUND_H": [[round(v, 9) for v in row] for row in result["H"]]}
+
+
+def grab_side_frame(cfg):
+    # One upright side frame at SIDE_CAPTURE_SIZE (the whole sensor, not
+    # shrunk: far boards are only found at this size), after CAM_WARMUP_S of
+    # frames so the webcam's own auto exposure has settled.
+    from hal.camera import UsbSource
+    from perception.side_surface import upright
+    source = UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_CAPTURE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
+                       cfg.SIDE_CAPTURE_SIZE)
+    source.open()
+    try:
+        image, end = None, time.monotonic() + cfg.CAM_WARMUP_S
+        while time.monotonic() < end:
+            frame = source.read()
+            image = frame if frame is not None else image
+    finally:
+        source.close()
+    if image is None:
+        raise ValueError("no frame from the side camera")
+    return upright(image, cfg)
+
+
+def capture_side(cfg, spot, folder=None, near_m=None, lateral_m=None, image=None):
+    # A board photo at CALIB_SIDE_POSITIONS[spot - 1] into a side session
+    # (a new folder when folder is None); near_m / lateral_m: where the board
+    # really is, if not on the listed spot. Kept as board_NN.png in
+    # positions.csv only when the whole board is found (a retake of the spot
+    # replaces it); otherwise saved as board_NN_notfound.png to look at.
+    # image: an upright frame (default: grab one). Returns (folder, row, found).
+    listed_near, listed_lat, role = cfg.CALIB_SIDE_POSITIONS[spot - 1]
+    image = grab_side_frame(cfg) if image is None else image
+    if folder is None:
+        folder = new_session_dir(cfg, "side")
+        write_session_meta(folder, cfg, frame_size=(image.shape[1], image.shape[0]))
+    meta, rows = read_session(folder)
+    name = f"board_{spot:02d}.png"
+    row = {"image": name, "near_m": listed_near if near_m is None else near_m,
+           "lateral_m": listed_lat if lateral_m is None else lateral_m, "role": role}
+    found = find_board_corners(image, meta["pattern"]) is not None
+    if not found:
+        cv2.imwrite(os.path.join(folder, name.replace(".png", "_notfound.png")), image)
+        return folder, row, False
+    cv2.imwrite(os.path.join(folder, name), image)
+    rows = sorted([r for r in rows if r["image"] != name] + [row], key=lambda r: r["image"])
+    write_positions(folder, rows)
+    return folder, row, True
+
+
 # ---------------------------------------------------------------- command line
 
 def parse_args(argv=None):
@@ -714,6 +902,18 @@ def parse_args(argv=None):
     lens = sub.add_parser("lens", help="lens distortion from a folder of angled board photos")
     lens.add_argument("folder")
     lens.add_argument("--apply", action="store_true", help="write the results into config.py")
+    side = sub.add_parser("side", help="side camera ground fit (SIDE_GROUND_H)")
+    side_sub = side.add_subparsers(dest="side_command", required=True)
+    capture = side_sub.add_parser("capture", help="one board photo at a CALIB_SIDE_POSITIONS spot")
+    capture.add_argument("spot", type=int, help="spot number in CALIB_SIDE_POSITIONS, from 1")
+    capture.add_argument("--folder", default=None, help="side session to add to (default: a new one)")
+    capture.add_argument("--near-m", type=float, default=None,
+                         help="tape reading (m) at the nearest inner-corner row, if not the spot's")
+    capture.add_argument("--lateral-m", type=float, default=None,
+                         help="board centre, m ahead (+) of the tape, if not the spot's")
+    side_fit = side_sub.add_parser("fit", help="fit SIDE_GROUND_H from a side session folder")
+    side_fit.add_argument("folder")
+    side_fit.add_argument("--apply", action="store_true", help="write the result into config.py")
     return p.parse_args(argv)
 
 
@@ -747,21 +947,50 @@ def run_lens(args, cfg):
     return lens_config_values(lens)
 
 
+def run_check(args, cfg):
+    image = cv2.imread(args.image, cv2.IMREAD_COLOR)
+    if image is None:
+        raise SystemExit(f"Cannot read {args.image}")
+    errors = check_photo(image, cfg, args.near_m, args.lateral_m)
+    print_lines(check_lines(errors, cfg))
+    from tools.calib_status import record_check
+    record_check(cfg, errors["passed"], errors["rms_m"], "check")
+
+
+def run_side_capture(args, cfg, image=None):
+    folder, row, found = capture_side(cfg, args.spot, args.folder, args.near_m, args.lateral_m,
+                                      image)
+    where = f"near_m {row['near_m']:.3f}, lateral_m {row['lateral_m']:+.3f}, {row['role']}"
+    if found:
+        print_lines([("ok", f"spot {args.spot}: board found, kept as {row['image']} ({where})")])
+    else:
+        print_lines([("bad", f"spot {args.spot}: board not found ({where}); the whole board must "
+                             "be in view, clear of the robot: slide it and retake")])
+    left = [i + 1 for i in range(len(cfg.CALIB_SIDE_POSITIONS))
+            if not os.path.exists(os.path.join(folder, f"board_{i + 1:02d}.png"))]
+    print(f"\nSession: {folder}\nSpots still to take: {left or 'none'}")
+    if args.folder is None:
+        print(f"Add --folder {folder} to the next captures")
+
+
+def run_side_fit(args, cfg):
+    result = fit_side_session(args.folder, cfg)
+    print_lines(side_report_lines(result, cfg))
+    print(f"\nPreview: {os.path.join(args.folder, PREVIEW_PNG)}")
+    return side_config_values(result)
+
+
 def main(argv=None):
     from tools.config_writer import config_path, write_values
 
     args = parse_args(argv)
     try:
         if args.command == "check":
-            image = cv2.imread(args.image, cv2.IMREAD_COLOR)
-            if image is None:
-                raise SystemExit(f"Cannot read {args.image}")
-            errors = check_photo(image, config, args.near_m, args.lateral_m)
-            print_lines(check_lines(errors, config))
-            from tools.calib_status import record_check
-            record_check(config, errors["passed"], errors["rms_m"], "check")
-            return
-        values = run_fit(args, config) if args.command == "fit" else run_lens(args, config)
+            return run_check(args, config)
+        if args.command == "side" and args.side_command == "capture":
+            return run_side_capture(args, config)
+        runners = {"fit": run_fit, "lens": run_lens, "side": run_side_fit}
+        values = runners[args.command](args, config)
     except ValueError as e:
         raise SystemExit(f"Calibration stopped: {e}")
     if args.apply:

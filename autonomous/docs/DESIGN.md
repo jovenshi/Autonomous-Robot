@@ -455,7 +455,7 @@ ENTRY and one EXIT and nothing on the straights (decision 031).
 | --- | --- | --- |
 | Junction opening | The box's road fraction rising (ENTRY edge) | −0.258 m (P4b) |
 | Far side of the cross road | Road fraction falling (EXIT edge) | +0.086 m (P4b) |
-| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle | Planned (turn steps 6-8) |
+| Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle, through `SIDE_GROUND_H` | Ground fit: turn step 6; the line and the assist planned (steps 7-8) |
 | Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
 
 **Measuring the edges:** place the robot by hand with its rear axle on tape
@@ -722,12 +722,17 @@ step.
    - Tests: off = baseline; on = finishes within `TURN_HANDOFF_DEG` with a
      confident front lane.
    - Done when: course trials compare baseline and (a).
-6. **Side-camera ground calibration.** Needs P4.
-   - Files: `tools/calibrate.py` (a side command), `tools/calib_ui.py` if
-     wanted, `config.py`.
-   - Config: `SIDE_GROUND_H` **(proposed)**, `SIDE_CAM_X_M` measured.
-   - Tests: synthetic board images as for the front fit.
-   - Done when: a held-out board spot reads within a stated tolerance.
+6. **Side-camera ground calibration** (decision 033). Needs P4.
+   - Files: `tools/calibrate.py` (`side capture`, `side fit`),
+     `tools/side_calib_ui.py` (guided screen), `tools/calib_ui.py` (hooks),
+     `tools/menu.py` (SIDE CALIB tile), `config.py`.
+   - Config: `SIDE_GROUND_H`, `CALIB_SIDE_POSITIONS`,
+     `CALIB_SIDE_HOLDOUT_TOL_M` = 0.01 m. The fit counts forward from the
+     rear axle itself, so the camera's own position isn't needed.
+   - Tests: synthetic board images from a virtual side camera, as for the
+     front fit.
+   - Done when: the held-out board spot reads within 1 cm (mean corner
+     error), see Side camera calibration.
 7. **`axle_line_x`.**
    - Files: `perception/side_surface.py`, `robot_types.SideResult`.
    - Types: `SideResult.axle_line_x_m` **(proposed)**.
@@ -786,7 +791,7 @@ or the course; start values are marked; `None` means not measured.
 | `SIDE_CAM_DEVICE`, `SIDE_CAM_FOURCC` | by-id path, "MJPG" (YUYV gives 3 fps) | `UsbSource` |
 | `SIDE_SIZE`, `SIDE_CAPTURE_SIZE` | (320, 240) as the webcam gives it (240 × 320 upright), (1024, 768) (whole sensor, 18.5 fps) | `UsbSource` |
 | `SIDE_ROTATE`, `SIDE_SKIRT` | "ccw"; (0, 210, 240, 110) in upright px | `upright`, `make_side_masks` |
-| `SIDE_CAM_X_M` | None; about +0.04 m ahead of the rear axle, to measure | assist (b) |
+| `SIDE_GROUND_H` | MEASURED (`calibrate side fit`): upright side px → (forward_m, lateral_m) from the rear axle; None until fitted | `axle_line_x` (turn step 7) |
 | `SIDE_CAM_ENABLED`, `SIDE_CAM_FPS_MIN` | True, 15 fps | `main`, health |
 | `MIN_LINE_PX`, `LINE_WINDOW_PX`, `ROAD_COL_FRAC`, `ROAD_GAP_MAX_PX`, `ROAD_LINE_GAP_PX`, `FRONT_FIT_RMS_MAX_M` | 30, 10, 0.5, 8, 25, 0.03 | front lane |
 | `LANE_SEARCH_M`, `LANE_SEARCH_MAX_AGE_S`, `LANE_SEARCH_MIN_CONF` | 0.06 m, 0.2 s, 0.5 | `LaneTracker` |
@@ -928,7 +933,7 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 | `tools/replay.py` (`--save`, `--screen`) | Front perception → fusion → lane drive → mix, signs and location on a recording; `--screen` runs `tools/replay_screen.py` on the 7" display with loop-log telemetry |
 | `tools/tune_colors.py` (`--survey`, `--check`) | Guided colour tuning on the display (yellow, road, PAUSE red); APPLY writes `config.py`. Taps don't set the road's dark cut limits; `--survey` prints the raw Otsu cut over recordings, how often `ROAD_V_T_MIN`/`MAX` clip it, and the lane found. `--check` is the colour check (live, or on recordings): the share of the road `ROAD_S_MAX` turns away, the road's saturation, lane conf and the exposure lock |
 | `tools/compare_cuts.py` | Fixed 146, raw Otsu and the `ROAD_V_T_MIN`-`MAX` clamp compared per recording (lane found, lane conf p10 / p50, crossing and flare cue frames) and the false cues on `test/data/seam/`; prints only |
-| `tools/calibrate.py`, `tools/calib_ui.py` | Front camera calibration (below) |
+| `tools/calibrate.py`, `tools/calib_ui.py`, `tools/side_calib_ui.py` | Front camera calibration; the side camera's ground fit (`side_calib_ui`, `calibrate.py side`) (below) |
 | `tools/config_writer.py` | Writes named values into `config.py` (backup `config.py.bak`) |
 | `tools/steer_test.py`, `tools/steer_report.py` | Steering response test (below) |
 | `tools/lane_sim.py` | Closed-loop lane-following sim with the measured response |
@@ -940,9 +945,9 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 | `tools/calib_status.py`, `tools/guide_draw.py`, `tools/recording.py`, `tools/ui_demo.py`, `tools/make_board.py` | Shared helpers, demo packets, the printable calibration board |
 
 **Tools menu** (`python -m tools.menu`): DRIVE, CAMERA CHECK, CALIBRATE,
-STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS, COLOUR CHECK. The tile that
-needs doing is outlined (camera check older than `CALIB_CHECK_MAX_AGE_H`, or
-the steering test not yet run). Screen tools take the display over; terminal
+SIDE CALIB, STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS, COLOUR CHECK. The tile that
+needs doing is outlined (camera check older than `CALIB_CHECK_MAX_AGE_H`, no
+side ground fit yet, or the steering test not yet run). Screen tools take the display over; terminal
 tools keep the menu with a STOP button. The menu re-reads `config.py` when a
 tool returns.
 
@@ -961,7 +966,7 @@ tool returns.
 6. Kill the operator process while the robot runs on the stand: the loop must
    not notice.
 7. Side camera: check the live view, measure the edges with a tape
-   (`side_fixes --tape`).
+   (`side_fixes --tape`), then the ground fit (SIDE CALIB).
 8. Junctions: QUIZ_INTERSECTION on the mat; then DRIVE with each sign and the
    turn trials (Turn service, Test and evidence plan).
 9. Profile on the Pi against the budgets in Processes and threads.
@@ -1004,6 +1009,76 @@ square.
 | `CALIB_BOARD_RMS_WARN_M`, `CALIB_BOARD_OFFSET_WARN_M`, `CALIB_HOLDOUT_TOL_M`, `CALIB_CHECK_TOL_M` | 0.003, 0.004, 0.005, 0.005 m | hints, PASS |
 | `CALIB_CHECK_NEAR_M`, `CALIB_CHECK_LATERAL_M`, `CALIB_CHECK_MAX_AGE_H` | None (retake the check photo), None, 12 h | pre-session check |
 | `CALIB_LENS_*` | ratio 2.0, 12 photos, 7 cells, 40 px, 0.8 px, 1.0 mm | lens step |
+
+### Side camera calibration
+
+The same board fits one homography for the side camera (turn step 6,
+decision 033): upright side px, as side perception sees them (240 × 320),
+to (forward_m, lateral_m) from the rear axle. `axle_line_x` (step 7) reads
+the crossing road's yellow line through it. `tools/side_calib_ui.py` guides
+it on the display (menu tile SIDE CALIB); `tools/calibrate.py side` does the
+maths and runs from the command line.
+
+The photos are taken at `SIDE_CAPTURE_SIZE` (768 × 1024 upright, the whole
+sensor, not shrunk): a board 42-53 cm out isn't found in the 240 × 320
+frames at all. Their corners are scaled down to the 240 × 320 frames for the
+fit. The live view searches a half-size frame (the fast search misses far
+boards; the full one takes about 0.4 s a frame at full size with no board).
+
+What the camera sees, from the first board (about): 20-24 cm along the robot
+close in (about −2 to +20 cm from the rear axle), 31 cm at 36 cm out, 43 cm
+at 52 cm out. Close in, the letter-size board fits only centred about 8 cm
+ahead; the last 2-3 cm to the axle there are reached by the fit, not by a
+board.
+
+`SIDE_GROUND_H` is MEASURED (2026-12-09, `calibration/side_20261209_171647`,
+on the floor): the check board reads 2.9 mm average, 5.1 mm worst (limit
+10 mm). Each fit board against a fit without it: 3.0-3.8 mm close in (29 and
+36 cm, centre +6 / +8 cm), 5.6 mm at 36 cm, +12 cm, 7.0-8.7 mm at 42 cm, with
+no consistent offset: the lens's bend, largest towards the edges of the view,
+which one homography can't follow. Under the 10 mm target, so no side lens
+step.
+
+**Setup:** robot on a straight, square to the road; mark the rear-axle line
+on the mat out to the right and lay a tape measure along it, 0 under the
+centreline: the front's tape, turned to the right. Each board is placed and
+measured as for the front: long side along the robot, square to the tape;
+`near_m` is the tape reading at its nearest row of inner corners (the row
+closest to the robot), `lateral_m` how far its centre sits ahead (+) or
+behind (−) the tape. The fit takes the board's orientation from the photo.
+
+| Screen | What happens |
+| --- | --- |
+| WELCOME | Checklist; square size |
+| PLACE | Live upright side view with the found board in green (and, once `SIDE_GROUND_H` is set, where the spot should appear in purple), beside a top-down map: the tape with its readings and every spot's board (this one amber, done ones green), its nearest inner row drawn thick |
+| CONFIRM | Enter where the board really is (tape reading at the nearest row, centre ahead of the tape); KEEP or RETAKE |
+| RESULTS | Each board's error against a fit made without it, with a hint; the check photo's PASS/FAIL; VIEW (the preview); APPLY |
+| APPLIED | What was written and the check verdict |
+
+It is `calib_ui`'s `CalibApp` with the side camera (`SideLiveBoard`: the
+webcam's frames turned upright) and the side spots, wording, fit and APPLY
+(`SideCalibApp`); `--resume F` carries on a session or refits it.
+
+- Without the display: `python -m tools.calibrate side capture N [--folder F]
+  [--near-m X --lateral-m Y]` takes one full-size upright frame (after `CAM_WARMUP_S`, so the
+  webcam's auto exposure settles) for spot N of `CALIB_SIDE_POSITIONS`,
+  with the real spot if the board isn't on the listed one. It keeps the
+  photo only if the whole board is found clear of the robot; a retake of the
+  spot replaces it.
+- `python -m tools.calibrate side fit F [--apply]` scores each fit board
+  against a fit made without it (the hint says ahead / back / out / in), the
+  check board against the full fit (PASS: mean error within
+  `CALIB_SIDE_HOLDOUT_TOL_M`), and draws `preview.png`: every board's corners
+  and lines of equal forward distance every 5 cm, the rear axle in yellow.
+  APPLY writes `SIDE_GROUND_H`.
+- No lens correction: a lens step for the side camera is added only if the
+  boards near the edge of the view fit much worse than the central ones.
+
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29, 36 and 42 cm on the tape, centres +0.03 to +0.14 m ahead) and 1 check spot (33 cm, +0.09 m) | `side_calib_ui`, `side capture` |
+| `CALIB_SIDE_HOLDOUT_TOL_M` | 0.01 m (the pivot lands 0-1.4 cm from the centre today) | `side fit` PASS |
+| `CALIB_SQUARE_M`, `CALIB_PATTERN`, `CALIB_MIN_FIT_BOARDS`, `CALIB_BOARD_*_WARN_M` | shared with the front | detection, fit, hints |
 
 ### Steering response test
 
@@ -1048,8 +1123,8 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 
 - [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
   sign (decision 004). Today: `DEFAULT_ACTION`.
-- [ ] **Side camera:** `SIDE_CAM_X_M` for turn step 6.
-  Whether the right drive wheel shows at the rear edge of the view.
+- [ ] **Side camera:** whether the right drive wheel shows at the rear edge
+  of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.
 - [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if

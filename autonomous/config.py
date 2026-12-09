@@ -48,8 +48,6 @@ FRONT_BANDS = [
     (217, 233, 0.6608, 140, 0.001087),
 ]
 
-SIDE_CAM_X_M = None             # MEASURED: m; + = ahead of the rear axle. For assist (b) and
-                                # side-camera calibration; not used yet
 MIN_LINE_PX = 30                # pixels per band
 LINE_WINDOW_PX = 10             # px (lane size); yellow is only counted this close to its densest column
 ROAD_COL_FRAC = 0.5             # a band column counts as road if this fraction of its rows is road
@@ -73,8 +71,12 @@ FRONT_GROUND_H = [
     [0.038363215, -0.00181753, -5.873573708],
     [0.000894854, 0.15182491, 1.0],
 ]
-FRONT_CAM_MATRIX = None         # MEASURED (lens step, optional): 3 x 3, FRONT_SIZE pixels
-FRONT_DIST_COEFFS = None        # MEASURED (lens step, optional): OpenCV distortion coefficients
+FRONT_CAM_MATRIX = [
+    [954.823649, 0.0, 308.210528],
+    [0.0, 958.079389, 244.134417],
+    [0.0, 0.0, 1.0],
+]
+FRONT_DIST_COEFFS = [-0.09618032, 1.931113, -0.00017002, -0.00429906, -7.76626041] # MEASURED (lens step, optional): OpenCV distortion coefficients
 
 # ---------------------------------------------------------------- calibration (tools/calib_ui.py)
 
@@ -99,6 +101,23 @@ CALIB_POSITIONS = (
 CALIB_BOARD_RMS_WARN_M = 0.003  # m; a board fitting worse than this is flagged
 CALIB_BOARD_OFFSET_WARN_M = 0.004   # m; a board's mean miss this large suggests a mis-measured spot
 CALIB_HOLDOUT_TOL_M = 0.005     # m; mean error on the held-back photo for a PASS
+# Side camera spots (tools/side_calib_ui.py, calibrate.py side capture),
+# measured as the front's with the tape run out to the right along the
+# rear-axle mark (0 under the centreline): (near_m: tape reading at the
+# board's nearest row of inner corners; lateral_m: board centre, m ahead (+)
+# or behind (-) the tape; role). The board lies long side along the robot.
+# Chosen 2026-12-09 from what the camera sees (from one board, about): the
+# view is 20-24 cm along the robot close in (about -2 to +20 cm from the rear
+# axle), 31 cm at 36 cm out, 43 cm at 52 cm out. So close in the board fits
+# only centred about 8 cm ahead; further out there is room either side.
+# At 50 cm a board centred on the axle ran off the rear edge and its rows
+# were flattened to about 25 px at full size (2026-12-09): no 50 cm row.
+CALIB_SIDE_POSITIONS = (
+    (0.29, 0.08, "fit"), (0.42, 0.03, "fit"), (0.42, 0.14, "fit"),
+    (0.36, 0.06, "fit"), (0.36, 0.12, "fit"),
+    (0.33, 0.09, "check"),
+)
+CALIB_SIDE_HOLDOUT_TOL_M = 0.01 # m; mean error on the side check photo for a PASS (the pivot lands 0-1.4 cm from the centre)
 CALIB_CHECK_TOL_M = 0.005       # m; mean error for the pre-session check to PASS
 CALIB_CHECK_MAX_AGE_H = 12      # h; an older PASS shows as "not checked" in the start-up checks
 CALIB_LENS_EDGE_RATIO = 2.0     # edge boards fitting this much worse than centre ones -> lens hint
@@ -310,6 +329,15 @@ SIDE_CAM_ENABLED = True         # start the side camera if it opens (main.py car
 SIDE_ROTATE = "ccw"             # "cw", "ccw" or None: how each side frame is turned upright
 SIDE_SKIRT = (0, 210, 240, 110) # (x, y, w, h) in rotated px: the robot's own parts (blue block, cable)
 SIDE_BOX = (0, 150, 240, 40)    # (x, y, w, h) in rotated px: the band, above the skirt
+# MEASURED by tools/calibrate.py side fit --apply (turn step 6; docs/DESIGN.md,
+# Side camera calibration): upright side px -> (forward_m, lateral_m) from the
+# rear axle, lateral + = right. 2026-12-09, calibration/side_20261209_171647:
+# check board 2.9 mm average (5.1 worst); fit boards 3.0-8.7 mm (decision 033).
+SIDE_GROUND_H = [
+    [-0.019592997, 0.010310099, 2.357947331],
+    [-0.000251374, 0.000146859, 5.398602547],
+    [0.002061949, 0.115109487, 1.0],
+]
 # The band's road cut (perception/color.side_v_cut). The webcam keeps its
 # own auto exposure, so road V runs 60-133 and grass 155-215 between runs,
 # and a whole-view Otsu splits the white floor beyond the mat from the grass

@@ -1,6 +1,7 @@
 """Location evidence from the front camera and the LocationTracker
 (docs/DESIGN.md, Location service). Synthetic junction images drawn in ground coordinates
 through FRONT_BANDS, so the true distances are known. No robot needed."""
+import functools
 import math
 import os
 import sys
@@ -51,7 +52,18 @@ def junction_scene(s, lateral=0.0, yaw_deg=0.0, junction=True, seam_row=None, cf
     # Full-size BGR frame of the course seen with the rear axle at s (m from
     # the junction centre along the road), lateral offset (m, + right) and
     # yaw (deg, + right). The junction is a plus with rounded corners; both
-    # centre lines are dashed and run through it.
+    # centre lines are dashed and run through it. Drawn once per pose and
+    # copied: closed-loop runs see the same pose for every loop the robot
+    # holds still. The key carries the config values the drawing reads, as
+    # tests patch them.
+    view = (tuple(cfg.FRONT_LANE_SIZE), tuple(tuple(b) for b in cfg.FRONT_BANDS), tuple(cfg.FRONT_SIZE))
+    return _draw_junction(s, lateral, yaw_deg, junction, seam_row, view).copy()
+
+
+@functools.lru_cache(maxsize=32)
+def _draw_junction(s, lateral, yaw_deg, junction, seam_row, view):
+    lane_size, bands, size = view
+    cfg = types.SimpleNamespace(FRONT_LANE_SIZE=lane_size, FRONT_BANDS=bands, FRONT_SIZE=size)
     f, l = ground_grid(cfg)
     yaw = math.radians(yaw_deg)
     u = s + f * math.cos(yaw) - l * math.sin(yaw)         # along our road

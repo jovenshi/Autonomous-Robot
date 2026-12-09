@@ -324,9 +324,13 @@ SIDE_EDGE_FRAC = 0.5            # the band's road fraction crossing this is an e
 # Rear-axle s at the band's edges: ENTRY (rising: the cross road coming
 # into the band) and EXIT (falling: the far side's grass coming in). None =
 # not measured on this mount: the edge is neither used nor reported, and
-# main.py says so at start. MEASURED with a tape: python -m tools.side_fixes
-# RECORDING --tape START (docs/DESIGN.md, Side camera).
-SIDE_EDGES_M = {"ENTRY": None, "EXIT": None}
+# main.py says so at start. MEASURED 2026-12-08 (P4b) with the robot placed
+# by hand on tape marks (rear axle, junction centre = 0), the band read live
+# at each: ENTRY between -0.275 (0.43 road) and -0.25 (0.53 / 0.54), two
+# placements -0.257 / -0.259; EXIT between +0.05 and +0.075, three
+# placements +0.066 / +0.090 / +0.086 (median). The robot's own estimate on
+# six drives agrees: medians -0.251 / +0.090 (tools/side_fixes.py).
+SIDE_EDGES_M = {"ENTRY": -0.258, "EXIT": 0.086}
 # On: each measured edge resets s once per pass (the dashes undercount 2-6 cm
 # through the junction: truth_1, truth_2). Off: the tracker still reports how
 # far off the estimate was at each edge (terminal, loop log, display).
@@ -376,7 +380,10 @@ RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's va
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
 TURN_ANGLE_DEG = 90             # deg
-TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018)
+TURN_PIVOT_S_M = -0.08          # m; the advance ends at s >= this. MEASURED 2026-12-05, two left turns on the mat (logs/run_20261205_172233, 172352): at 0.0 the pivot began at estimated s +0.01 / +0.00 with the rear axle 8 cm past the centre (tape) both times, and the front swing knocked over the far-left sign (decision 018).
+                                # Rechecked 2026-12-08 with the P4b side edges, two right turns (logs/run_20261208_232729, 232831):
+                                # the lane's lateral error at the handoff puts the pivot 0.0 / 1.3 cm before the centre (old edges:
+                                # 1.4 / 2.5 cm past, 221734 / 222149), so it stays
 TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE zone to the centre) at the slower measured 0.235 m/s plus a margin (decision 007)
 # Left turns in two stages (decision 025): advance to TURN_LEFT_PIVOT1_S_M, pivot to
 # road_yaw + TURN_LEFT_PIVOT1_DEG, drive TURN_LEFT_DIAGONAL_M along that heading

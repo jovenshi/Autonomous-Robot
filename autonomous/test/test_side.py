@@ -134,6 +134,7 @@ def test_band_edge_is_interpolated_between_frames():
 # ---------------------------------------------------------------- tracker
 
 MEASURED = cfg_with(SIDE_EDGES_M={"ENTRY": -0.25, "EXIT": 0.12})   # example values
+UNMEASURED = cfg_with(SIDE_EDGES_M={"ENTRY": None, "EXIT": None})
 OFF = cfg_with(SIDE_FIXES_ENABLED=False, SIDE_EDGES_M=MEASURED.SIDE_EDGES_M)
 ENTRY, EXIT = MEASURED.SIDE_EDGES_M["ENTRY"], MEASURED.SIDE_EDGES_M["EXIT"]
 STEP = 0.01                                   # m per front frame, 0.1 s apart
@@ -203,13 +204,12 @@ def test_edge_far_from_the_estimate_is_ignored():
 
 
 def test_unmeasured_edges_are_neither_used_nor_reported():
-    assert config.SIDE_EDGES_M == {"ENTRY": None, "EXIT": None}   # P4: until the tape
-    tracker, true = drive_through(config, ENTRY - 0.10, ENTRY - 0.14, ENTRY, 0.9, 15)
+    tracker, true = drive_through(UNMEASURED, ENTRY - 0.10, ENTRY - 0.14, ENTRY, 0.9, 15)
     obs = tracker.get()
     assert obs.side_edge == "" and obs.side_error_m is None
     assert -obs.dist_to_centre_m == pytest.approx(true - 0.04, abs=0.006)   # not corrected
-    assert main.unmeasured_side_edges(config) == ["ENTRY", "EXIT"]
-    assert main.unmeasured_side_edges(MEASURED) == []
+    assert main.unmeasured_side_edges(UNMEASURED) == ["ENTRY", "EXIT"]
+    assert main.unmeasured_side_edges(config) == []                       # P4b measured them
 
 
 def test_no_edge_without_a_pass_or_with_repeated_frames():
@@ -258,9 +258,9 @@ def test_side_fixes_tool_measures_the_edges(tmp_path):
     assert found["EXIT"][0] == pytest.approx(EXIT, abs=0.02)
     lines = side_fixes.summary_lines([found], MEASURED)
     assert lines[0].startswith("ENTRY: median") and lines[1].startswith("EXIT: median")
-    every = side_fixes.near_expected(edges, config)              # not measured: every edge
+    every = side_fixes.near_expected(edges, UNMEASURED)          # not measured: every edge
     assert len(every["ENTRY"]) == 2 and len(every["EXIT"]) == 2
-    assert side_fixes.summary_lines([every], config)[0].endswith("SIDE_EDGES_M has not measured")
+    assert side_fixes.summary_lines([every], UNMEASURED)[0].endswith("SIDE_EDGES_M has not measured")
     assert len(os.listdir(tmp_path / "out")) > 100
 
 

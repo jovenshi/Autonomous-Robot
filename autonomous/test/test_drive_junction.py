@@ -551,16 +551,6 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     return states, phases, poses, sys_
 
 
-@pytest.mark.parametrize("sign", [SignType.LEFT, SignType.RIGHT])
-def test_after_a_turn_the_robot_drives_on_and_does_not_turn_again(sign):
-    # The handoff comes near s = 0, still in the same pass (TURN / EXITING
-    # zones): DRIVE must not APPROACH and DECIDE that junction a second time.
-    states, _, poses, sys_ = run_turn(sign, drive_on_s=2.0)
-    assert states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE, State.LANE_FOLLOW]
-    x, y, _ = poses[-1]
-    assert math.hypot(x, y) > 0.3                             # it drove away along the new road
-
-
 # ---------------------------------------------------------------- assist (a), turn step 5
 
 def lined_up(now, heading_deg=2.0, conf=0.9):
@@ -624,7 +614,11 @@ def test_assist_turns_onto_the_new_road_sooner(sign, direction, monkeypatch):
     # Closed loop: with the assist the last pivot ends on the camera's view of
     # the new line, before the baseline would settle, and REACQUIRE hands
     # over to lane following; the robot then drives on without turning again.
+    # The baseline (no assist) is checked the same way: the handoff comes near
+    # s = 0, still in the same pass (TURN / EXITING zones), and DRIVE must not
+    # APPROACH and DECIDE that junction a second time.
     base_states, _, base_poses, _ = run_turn(sign, drive_on_s=2.0)
+    assert math.hypot(*base_poses[-1][:2]) > 0.3              # it drove away along the new road
     monkeypatch.setattr(config, "TURN_FRONT_ASSIST_ENABLED", True)
     states, _, poses, sys_ = run_turn(sign, drive_on_s=2.0)
     assert states == base_states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE,

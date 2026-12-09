@@ -25,6 +25,8 @@ lists only where the two differ; anything not listed matches.
   Closed in turn step 1: row 7. Closed in its own PR: row 42. Closed in turn step 2:
   rows 5, 6. Closed in turn step 3: row 4. Closed in P2c: row 43. Closed in its own PR: row 45. Closed in the status cleanup: rows 18-22, 38, 39. Closed in P4: rows 15, 33. Closed in P4b: row 1. Closed in the small rows: 16, 17, 24, 25, 41 fixed, 37 kept on purpose. Closed in its own PR: row 14. Closed in its own PR: row 44.
   "Not built" is a fifth category used here for designed states that raise.
+- **Side camera ground fit (turn step 6):** `SIDE_GROUND_H` measured
+  2026-12-09; the check board reads 2.9 mm average (limit 10 mm, decision 033).
 - **Biggest items:** the mat steering curve against a linear deadband (row 46); side fixes are on with edges measured
   on the new mount and the pivot point rechecked (row 1 fixed, decision 031).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`

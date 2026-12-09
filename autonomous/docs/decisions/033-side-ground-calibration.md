@@ -72,4 +72,10 @@
   `test/test_side_calib_ui.py`, `test/test_tools_menu.py`.
 - DESIGN.md: turn step 6, Side camera, Side camera calibration, the
   configuration table, the tools table and menu, open questions.
-- Still to measure: `SIDE_GROUND_H` on the robot.
+- Measured 2026-12-09 (`calibration/side_20261209_171647`, robot and boards on
+  the floor): check board 2.9 mm average, 5.1 mm worst: PASS (10 mm). Fit
+  boards against a fit without each: 3.8, 3.0, 5.6 mm (29 and 36 cm out),
+  8.7, 7.0 mm (42 cm); no board shows a consistent offset, so the misses are
+  the lens's bend towards the edges of the view, not mis-measured spots. The
+  front's 3 mm warning flags them; under the 10 mm target, so no side lens
+  step. Applied as `SIDE_GROUND_H`.

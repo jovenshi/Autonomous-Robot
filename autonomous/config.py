@@ -331,8 +331,13 @@ SIDE_SKIRT = (0, 210, 240, 110) # (x, y, w, h) in rotated px: the robot's own pa
 SIDE_BOX = (0, 150, 240, 40)    # (x, y, w, h) in rotated px: the band, above the skirt
 # MEASURED by tools/calibrate.py side fit --apply (turn step 6; docs/DESIGN.md,
 # Side camera calibration): upright side px -> (forward_m, lateral_m) from the
-# rear axle, lateral + = right. None until the boards are photographed.
-SIDE_GROUND_H = None
+# rear axle, lateral + = right. 2026-12-09, calibration/side_20261209_171647:
+# check board 2.9 mm average (5.1 worst); fit boards 3.0-8.7 mm (decision 033).
+SIDE_GROUND_H = [
+    [-0.019592997, 0.010310099, 2.357947331],
+    [-0.000251374, 0.000146859, 5.398602547],
+    [0.002061949, 0.115109487, 1.0],
+]
 # The band's road cut (perception/color.side_v_cut). The webcam keeps its
 # own auto exposure, so road V runs 60-133 and grass 155-215 between runs,
 # and a whole-view Otsu splits the white floor beyond the mat from the grass

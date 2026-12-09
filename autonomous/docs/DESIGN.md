@@ -1031,6 +1031,14 @@ at 52 cm out. Close in, the letter-size board fits only centred about 8 cm
 ahead; the last 2-3 cm to the axle there are reached by the fit, not by a
 board.
 
+`SIDE_GROUND_H` is MEASURED (2026-12-09, `calibration/side_20261209_171647`,
+on the floor): the check board reads 2.9 mm average, 5.1 mm worst (limit
+10 mm). Each fit board against a fit without it: 3.0-3.8 mm close in (29 and
+36 cm, centre +6 / +8 cm), 5.6 mm at 36 cm, +12 cm, 7.0-8.7 mm at 42 cm, with
+no consistent offset: the lens's bend, largest towards the edges of the view,
+which one homography can't follow. Under the 10 mm target, so no side lens
+step.
+
 **Setup:** robot on a straight, square to the road; mark the rear-axle line
 on the mat out to the right and lay a tape measure along it, 0 under the
 centreline: the front's tape, turned to the right. Each board is placed and

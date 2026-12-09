@@ -73,8 +73,12 @@ FRONT_GROUND_H = [
     [0.038363215, -0.00181753, -5.873573708],
     [0.000894854, 0.15182491, 1.0],
 ]
-FRONT_CAM_MATRIX = None         # MEASURED (lens step, optional): 3 x 3, FRONT_SIZE pixels
-FRONT_DIST_COEFFS = None        # MEASURED (lens step, optional): OpenCV distortion coefficients
+FRONT_CAM_MATRIX = [
+    [954.823649, 0.0, 308.210528],
+    [0.0, 958.079389, 244.134417],
+    [0.0, 0.0, 1.0],
+]
+FRONT_DIST_COEFFS = [-0.09618032, 1.931113, -0.00017002, -0.00429906, -7.76626041] # MEASURED (lens step, optional): OpenCV distortion coefficients
 
 # ---------------------------------------------------------------- calibration (tools/calib_ui.py)
 

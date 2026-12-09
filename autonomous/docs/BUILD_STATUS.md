@@ -25,7 +25,8 @@ lists only where the two differ; anything not listed matches.
   Closed in turn step 1: row 7. Closed in its own PR: row 42. Closed in turn step 2:
   rows 5, 6. Closed in turn step 3: row 4. Closed in P2c: row 43.
   "Not built" is a fifth category used here for designed states that raise.
-- **Biggest items:** side fixes are on with old-mount values (row 1).
+- **Biggest items:** side fixes are on with old-mount values (row 1), kept until after
+  the December 15 demo (decision 029).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`
   (room light, driving through one junction) and `tapedpass_20261205_160504`
   (pushed through a junction, about 2 s at -0.50, -0.30, -0.10, 0.00 and
@@ -41,7 +42,7 @@ nothing reaches it, or it only served a dropped design item.
 
 | # | file:line | Design item or rule | What's wrong | Severity | Suggested fix |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `config.py:289` | Location service: side fixes | `SIDE_FIXES_ENABLED = True`, with `SIDE_BOX` and `SIDE_EDGES_M` (-0.25, +0.12) measured on the old side mount. On the new mount the band's edges fall at other s, and each accepted edge moves s by up to `SIDE_FIX_GATE_M` (0.10 m) | bug | Phase 3: mark the edges unmeasured; the tracker turns side fixes off with a log line until they are measured again |
+| 1 | `config.py:321` | Location service: side fixes | `SIDE_FIXES_ENABLED = True`, with `SIDE_BOX` and `SIDE_EDGES_M` (-0.25, +0.12) measured on the old side mount. On the new mount the edges fire at repeatable points (36 fixes in the December loop logs, 2-9 cm each, often in TURN's advance), and `TURN_PIVOT_S_M` was measured on the mat with them | bug, kept until after the demo (decision 029) | P4: mark the edges unmeasured (side fixes off with a log line), re-measure them with a tape (`tools/side_fixes.py --tape`), then `TURN_PIVOT_S_M` on the mat |
 | 2 | `config.py:145-146`, `tools/tune_colors.py:157-158` | "The black-road threshold is recomputed every frame" (Otsu, clamped) | `ROAD_V_T_MIN = ROAD_V_T_MAX = 146` fixes the cut. `tune_colors` writes equal values when the road and not-road taps overlap. The side camera then reads grass as road | bug, **fixed** (P2) | Otsu clamped to 60-170, from the `tune_colors --survey` of the test-room recordings (raw Otsu 64-192). The top is held at 170 by the side camera's test frames, which are synthetic (grass V 175); recheck on the daylight recordings (P2c, decision 023: `tools/compare_cuts.py`), and split the clamp per camera in P4 if the front's Otsu goes above 170. `tune_colors` no longer sets the limits from taps: overlapping taps are reported, not written (decision 022) |
 | 3 | `test/test_side.py:55-65` | Test before merging | 3 cases fail (truth_2 frames 423, 523, 808: road fraction 0.70 / 0.68 / 0.75, expected 0 / 0.21 / 0) because of row 2 | bug, **fixed** (P2) | They pass with the adaptive cut; the xfail marks are removed. P4 replaces the frames with ones from the new mount |
 | 4 | `behavior/state_machine.py:136-138`, `control/command.py:35` | Course: missing or stale heading data is a defined fault | Only a *stale* IMU sample stops CROSS. A missing IMU (`imu is None`) or `valid = False` is not a fault: CROSS then drives with steer 0 | bug, **fixed** (turn step 3) | `_check_safety` stops TURN and CROSS with "IMU invalid" on a missing IMU or `valid = False`, and "IMU data stale" as before (decision 019); a test for each, in every turn phase |

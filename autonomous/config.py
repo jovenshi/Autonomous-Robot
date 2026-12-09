@@ -396,7 +396,7 @@ TURN_LEFT_DIAGONAL_M = 0.70     # m along the first pivot's heading, to the new 
 TURN_DIAGONAL_MAX_S = 5.0       # s; a diagonal timed longer than this (implausible speed) -> SAFE_STOP. Nominal 2.5 s at 0.93 m/s per unit, 3.0 s on the fallback
 TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.235 m/s at 0.3); the diagonal's speed when no fresh learned one. 2026-12-05 the mat gave 0.92-0.96
 TURN_KP = 0.008                 # steer per deg; 0.02 (full steer beyond 50 deg) overshot 3-16 deg on the mat, 2026-12-05 (decision 026)
-TURN_MIN_STEER = 0.053          # steer
+TURN_MIN_STEER = 0.053          # steer; MEASURED on the floor 2026-11-15, kept over the mat test's 0.077 (decision 032)
 TURN_MAX_STEER = 0.3            # steer; the pivot's cap (was 1.0). With TURN_KP 0.008: about 4 deg overshoot, no swing back, on the fitted pivot model (decision 026)
 TURN_TOL_DEG = 3                # deg
 TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the pivot is done (start value, decision 017)
@@ -450,29 +450,31 @@ MOTOR_DEADBAND = 0.15           # 0-1; software lift so small commands still mov
 # ---------------------------------------------------------------- steering response (tools/steer_test.py)
 # MEASURED by the steering test and written there on APPLY. Per-speed values
 # are {speed: value} dicts (speed 0-1), interpolated between speeds.
-STEER_YAW_DPS_PER_UNIT = {0.0: 297.0, 0.3: 397.41, 0.5: 205.26, 0.7: 106.3} # MEASURED: {speed: deg/s per unit steer}; sim and gain choice
-STEER_DEADBAND = 0.063          # MEASURED: steer the robot needs before it turns while driving; mix()
+STEER_YAW_DPS_PER_UNIT = {0.0: 327.94, 0.3: 375.1} # MEASURED on the mats 2026-12-09: {speed: deg/s per unit steer}; sim and gain choice
+STEER_DEADBAND = 0.063          # MEASURED on the floor 2026-11-15: steer the robot needs before it turns while driving; mix(). Kept over the mat test's 0.092 (decision 032)
 STEER_DEADBAND_RAMP = 0.02      # steer over which the deadband lift is blended in (no twitch at 0)
-STEER_TRIM = {0.3: -0.0031, 0.5: 0.0083, 0.7: 0.0305} # MEASURED: {speed: steer that drives straight}; mix()
-MOTOR_DEAD_TIME_S = 0.054       # MEASURED: s from command to first movement; sim
-MOTOR_LAG_S = 0.07              # MEASURED: s, first-order time constant of the yaw response; sim
+STEER_TRIM = {0.3: 0.0022}      # MEASURED on the mats 2026-12-09: {speed: steer that drives straight}; mix()
+MOTOR_DEAD_TIME_S = 0.055       # MEASURED on the mats 2026-12-09: s from command to first movement; sim
+MOTOR_LAG_S = 0.08              # MEASURED on the mats 2026-12-09: s, first-order time constant of the yaw response; sim
 PIVOT_DPS_PER_UNIT = 400        # FITTED: deg/s per unit steer in a pivot (speed 0); sim. None = STEER_YAW_DPS_PER_UNIT's 0.0 entry
 PIVOT_LAG_S = 0.12              # FITTED: s, yaw response lag in a pivot (speed 0); sim
 PIVOT_MAX_DPS = 195             # FITTED: deg/s, the pivot's yaw rate where the wheels saturate; sim
 # The three above: fitted with the measured dead time (MOTOR_DEAD_TIME_S) to eight
 # mat pivots (decision 026): four at TURN_KP 0.02 on 2026-12-05 (logs/run_20261205_172233,
 # 172352, 173114, 182123) and four at the 026 gains on 2026-12-08 (run_20261208_155134,
-# 155520, 155658, 160226). The gain is above the steering test's 297 (pivots from rest);
+# 155520, 155658, 160226). The gain is above the steering test's 328 (pivots from rest);
 # mat pivots start from the advance with the wheels rolling. The model overstates the
 # 026 pivots' overshoot (3.5 against 1.7-2.6 deg) and doesn't reproduce the old ones'
 # long swing-backs.
 CAMERA_LATENCY_S = None         # MEASURED: s from motion to the lane estimate in the loop; sim
-SPEED_MPS_PER_UNIT = 0.926      # MEASURED: forward m/s per unit of speed command; sim, lane filter
-STEER_TEST_SPEEDS = (0.3, 0.5, 0.7)        # driving speeds tested (speed 0 = pivot is always tested)
+SPEED_MPS_PER_UNIT = 0.982      # MEASURED on the mats 2026-12-09: forward m/s per unit of speed command; sim, lane filter
+STEER_TEST_SPEEDS = (0.3,)      # driving speeds tested (speed 0 = pivot is always tested); 0.3 only: the robot drives at 0.3 (CRUISE_SPEED) and the test fits on the mats
 STEER_TEST_STEERS = (0.05, 0.1, 0.2, 0.3)  # steer sizes; each is run left then right
 STEER_TEST_LEAD_S = 0.7         # s straight before each steer pair (baseline)
 STEER_TEST_HOLD_S = 1.2         # s per steer step
-STEER_TEST_SETTLE_S = 0.5       # s stopped between pivot steps
+STEER_TEST_SETTLE_S = 0.5       # s stopped between pivot steps, at least
+STEER_TEST_SETTLED_DPS = 1.0    # deg/s; a stop lasts until the yaw rate stays under this for the baseline window (start value)
+STEER_TEST_SETTLE_MAX_S = 3.0   # s; a stop that hasn't settled by then is marked unsettled and its step is dropped (start value)
 STEER_TEST_STEADY_S = 0.5       # s at the end of a step averaged as its steady yaw rate
 STEER_TEST_STRAIGHT_S = 3.0     # s of each straight run (speed and trim)
 STEER_TEST_MOVE_DPS = 5.0       # deg/s; a step turning less than this is inside the deadband

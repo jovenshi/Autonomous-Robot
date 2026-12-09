@@ -5,7 +5,8 @@ lane filter stop relying on guesses: turn gain per speed, the steering
 deadband, the straight-line drift (motor trim), dead time and motor lag,
 and forward speed. The analysis is tools/steer_report.py.
 
-THE WHEELS MOVE. Clear floor: about 3 m ahead and 1 m either side. Stop
+THE WHEELS MOVE. On the course mats: about 1 m of mat ahead and room either
+side (the gamepad is not read: R1 does nothing). Stop
 main.py first (it owns the Sabertooth), then from the autonomous/ folder:
 
     python -m tools.steer_test
@@ -133,6 +134,8 @@ class Runner:
                        "t0": self.clock()}
                 self.current = seg
                 self._hold(speed, steer, seg["t0"] + seconds)
+                if kind == "settle" and not self.reason:
+                    seg["settled"] = self._settle(seg["t0"])
                 seg["t1"] = self.clock()
                 self.current = None
                 self.segments.append(seg)
@@ -155,6 +158,23 @@ class Runner:
             if self.on_tick is not None:
                 self.on_tick()
             self.sleep(period)
+
+    def _settle(self, t0):
+        # Stays stopped until the yaw rate has been under STEER_TEST_SETTLED_DPS
+        # for the report's baseline window (the robot still turning back from
+        # the last pivot step made each step's change read high: BUILD_STATUS
+        # row 44). False if it hasn't by STEER_TEST_SETTLE_MAX_S.
+        window, period = steer_report.BASELINE_S, 1.0 / self.cfg.CONTROL_HZ
+        while not self.reason:
+            now = self.clock()
+            recent = self.imu_log.since(now - window)
+            if (recent and recent[0][0] <= now - 0.8 * window
+                    and all(abs(rate) < self.cfg.STEER_TEST_SETTLED_DPS for _, rate, _ in recent)):
+                return True
+            if now - t0 >= self.cfg.STEER_TEST_SETTLE_MAX_S:
+                return False
+            self._hold(0.0, 0.0, now + period)
+        return False
 
     def _imu_problem(self):
         sample = self.imu_log.latest()
@@ -185,7 +205,7 @@ class SteerApp:
 
     def go(self, page, message=""):
         self.page, self.message = page, message
-        tip = {"welcome": "The wheels WILL move. Clear floor: about 3 m ahead, 1 m either side. "
+        tip = {"welcome": "The wheels WILL move. On the mats: about 1 m of mat ahead, room either side. "
                           "STOP on the screen, Space or Esc stops them at once; the Sabertooth "
                           "also stops by itself if this program dies.",
                "results": "Gain = how fast the robot turns per unit of steer. Trim = the steer "
@@ -258,7 +278,7 @@ class SteerApp:
         minutes = sum(r.seconds() for r in self.runs) / 60 + len(self.runs) * 0.4
         draw_text(img, "Steering response test", (20, 44), 30, TEXT, bold=True)
         y = draw_steps(img, [
-            "Robot on the floor with about 3 m clear ahead and 1 m either side; battery charged.",
+            "Robot on the course mats with about 1 m of mat ahead and room either side; battery charged.",
             "The wheels WILL move. STOP (or Space / Esc) stops them at once.",
             f"{len(self.runs)} runs, about {minutes:.0f} min: turning on the spot first, then "
             "for each speed a straight run and short left/right steers.",

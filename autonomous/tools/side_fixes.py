@@ -98,12 +98,14 @@ def tape_track(rec_dir, cfg, start, skip=()):
 
 def side_edges(rec_dir, track, cfg, save_dir=None):
     # [(edge name, s)] for every band crossing while the track is known.
+    # Every side frame goes through, so the band's grass reference follows
+    # the run as on the robot; edges count only while the track is known.
     ts, ss = track
-    prev, edges = None, []
+    prev, edges, result = None, [], None
     for frame in iter_frames(os.path.join(rec_dir, "side"), 1, skip_missing=True):
+        result = process_side_frame(frame, cfg, result.grass_v if result is not None else None)
         if ts.size == 0 or not ts[0] <= frame.t <= ts[-1]:
             continue
-        result = process_side_frame(frame, cfg)
         if save_dir is not None:
             save_fix_picture(save_dir, frame, result, float(np.interp(frame.t, ts, ss)))
         cur = (frame.t, result.road_frac)
@@ -116,7 +118,7 @@ def side_edges(rec_dir, track, cfg, save_dir=None):
 
 def save_fix_picture(save_dir, frame, result, s):
     os.makedirs(save_dir, exist_ok=True)
-    img = frame.image.copy()
+    img = result.view.copy()
     draw_annotations(img, result.annotations)
     cv2.putText(img, f"s {s:+.3f}", (4, img.shape[0] - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
                 (0, 0, 255), 1, cv2.LINE_AA)
@@ -124,11 +126,12 @@ def save_fix_picture(save_dir, frame, result, s):
 
 
 def near_expected(edges, cfg):
-    # The edges within SIDE_FIX_GATE_M of SIDE_EDGES_M: {name: [s, ...]}.
+    # The edges within SIDE_FIX_GATE_M of SIDE_EDGES_M, or every edge of
+    # one not measured yet (None): {name: [s, ...]}.
     out = {}
     for name, s in edges:
         expected = cfg.SIDE_EDGES_M.get(name)
-        if expected is not None and abs(s - expected) <= cfg.SIDE_FIX_GATE_M:
+        if expected is None or abs(s - expected) <= cfg.SIDE_FIX_GATE_M:
             out.setdefault(name, []).append(s)
     return out
 
@@ -138,11 +141,12 @@ def summary_lines(per_recording, cfg):
     lines = []
     for name, expected in cfg.SIDE_EDGES_M.items():
         values = [s for found in per_recording for s in found.get(name, [])[:1]]
+        has = "not measured" if expected is None else f"{expected:+.2f}"
         if not values:
-            lines.append(f"{name}: not seen near {expected:+.2f}")
+            lines.append(f"{name}: not seen" + ("" if expected is None else f" near {expected:+.2f}"))
             continue
         lines.append(f"{name}: median {np.median(values):+.3f} m over {len(values)} recordings "
-                     f"({min(values):+.3f} to {max(values):+.3f}); SIDE_EDGES_M has {expected:+.2f}")
+                     f"({min(values):+.3f} to {max(values):+.3f}); SIDE_EDGES_M has {has}")
     return lines
 
 

@@ -22,7 +22,9 @@ frames either side of it, and the estimate at that time between the front
 frames around it (_s_at), so neither camera's frame rate nor the time since
 the edge counts. The difference is the estimate's error there; with
 SIDE_FIXES_ENABLED it is added to s, otherwise it is only reported
-(LocationObs.side_edge / side_error_m). Each edge is used once per pass, and
+(LocationObs.side_edge / side_error_m). An edge with no value in
+SIDE_EDGES_M (not measured on this mount) is neither used nor reported.
+Each edge is used once per pass, and
 one further than SIDE_FIX_GATE_M from the estimate is ignored (a mat seam or
 a shadow crossing the band).
 
@@ -172,10 +174,11 @@ class LocationTracker:
         # SIDE_FIXES_ENABLED, corrects s by it (see the docstring).
         if edge is None or self.s is None or edge[0] in self._side_used:
             return
+        expected = self.cfg.SIDE_EDGES_M[edge[0]]
         then = self._s_at(edge[1])
-        if then is None:
+        if expected is None or then is None:           # not measured on this mount
             return
-        error = self.cfg.SIDE_EDGES_M[edge[0]] - then
+        error = expected - then
         if abs(error) > self.cfg.SIDE_FIX_GATE_M:
             return
         self._side_used.add(edge[0])

@@ -206,13 +206,14 @@ class FrontResult:
 
 @dataclass(frozen=True)
 class SideResult:
-    view: np.ndarray                   # 320 x 240 image for the display
+    view: np.ndarray                   # the upright frame (240 x 320), skirt greyed, for the display
     mean_v: float
     t: float
     seq: int
     surface: Optional[Surface] = None  # in SIDE_BOX; None when mixed
     annotations: tuple[Annotation, ...] = ()
     road_frac: Optional[float] = None  # road fraction of SIDE_BOX (the location tracker's edges)
+    grass_v: Optional[float] = None    # the band's grass brightness, passed to the next frame (color.side_v_cut)
 
 
 # ---------------------------------------------------------------- IMU

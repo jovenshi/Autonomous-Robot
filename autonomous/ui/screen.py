@@ -149,8 +149,10 @@ class Screen:
         draw_sign_panel(main, (cx0 + cw - pw - GAP, h - ph - 2 * GAP, pw, ph),
                         self.front.view if self.front is not None else None,
                         self._fresh_sign(), packet.sign_vote, self.cfg)
-        iw = int(w * INSET_FRAC)
-        ih = iw * 3 // 4
+        ih = int(w * INSET_FRAC) * 3 // 4
+        iw = ih * 4 // 3
+        if self.side is not None:                  # the upright side view is taller than wide
+            iw = ih * self.side.view.shape[1] // self.side.view.shape[0]
         x0 = w - iw - GAP
         main[GAP:GAP + ih, x0:x0 + iw] = self._camera_image("side", (iw, ih))
         cv2.rectangle(main, (x0 - 1, GAP - 1), (x0 + iw, GAP + ih), LINE, 1)

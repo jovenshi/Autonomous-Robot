@@ -20,15 +20,6 @@ def mask_yellow(hsv, cfg):
     return cv2.inRange(hsv, lower, upper)
 
 
-def mask_green(img, cfg):
-    # Green chromaticity G / (R+G+B) above GREEN_CHROM_MIN, ignoring pixels
-    # too dark to judge. Written without division: G > k * (R+G+B).
-    total = img.sum(axis=2, dtype=np.int32)
-    green = img[:, :, 1].astype(np.int32)
-    passed = (green > cfg.GREEN_CHROM_MIN * total) & (total >= cfg.DARK_SUM_MIN)
-    return passed.astype(np.uint8) * 255
-
-
 def road_v_cut(hsv, roi, cfg):
     # The road's darkness threshold for this frame: Otsu on the region's V
     # channel, clamped to ROAD_V_T_MIN-ROAD_V_T_MAX.
@@ -137,9 +128,34 @@ def make_front_masks(frame, cfg, with_signs=False):
     )
 
 
-def make_side_masks(frame, cfg):
-    # Same for the side camera: returns (road, green).
-    hsv = cv2.cvtColor(frame.image, cv2.COLOR_BGR2HSV)
-    height, width = frame.image.shape[:2]
-    road = mask_road(hsv, (0, 0, width, height), cfg, drop_green=False, s_max=cfg.SIDE_ROAD_S_MAX)
-    return road, mask_green(frame.image, cfg)
+def side_v_cut(v_band, grass_v, cfg):
+    # The side band's road cut and the grass reference for the next frame
+    # (config.py, Side camera). Otsu on the band alone: two-toned (class
+    # means SIDE_TWO_TONE_GAP_V apart or more) -> its cut, and the light
+    # class is the grass. One tone (all grass or all road) -> road only if
+    # darker than SIDE_GRASS_REL x the grass reference; a band that isn't
+    # is grass and becomes the reference. grass_v None (the first frame):
+    # the band's own median is taken as grass.
+    otsu, _ = cv2.threshold(v_band, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    dark, light = v_band[v_band <= otsu], v_band[v_band > otsu]
+    if dark.size and light.size and light.mean() - dark.mean() >= cfg.SIDE_TWO_TONE_GAP_V:
+        return int(otsu), float(light.mean())
+    median = float(np.median(v_band))
+    grass_v = median if grass_v is None else grass_v
+    cut = int(cfg.SIDE_GRASS_REL * grass_v)
+    return cut, (median if median > cut else grass_v)
+
+
+def make_side_masks(image, cfg, grass_v=None):
+    # The upright side frame -> (road mask, mean V, grass reference): road
+    # is dark (side_v_cut) and at most SIDE_ROAD_S_MAX saturated; the skirt
+    # (SIDE_SKIRT) is never road and is left out of the mean V.
+    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+    x, y, w, h = cfg.SIDE_BOX
+    cut, grass_v = side_v_cut(np.ascontiguousarray(hsv[y:y + h, x:x + w, 2]), grass_v, cfg)
+    road = mask_road(hsv, None, cfg, v_cut=cut, drop_green=False, s_max=cfg.SIDE_ROAD_S_MAX)
+    sx, sy, sw, sh = cfg.SIDE_SKIRT
+    road[sy:sy + sh, sx:sx + sw] = 0
+    shown = np.ones(hsv.shape[:2], bool)
+    shown[sy:sy + sh, sx:sx + sw] = False
+    return road, float(hsv[:, :, 2][shown].mean()), grass_v

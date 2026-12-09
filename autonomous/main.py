@@ -208,10 +208,13 @@ def _build_side_camera(cfg, slot, recorder=None):
     source = UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
                        cfg.SIDE_CAPTURE_SIZE)
 
+    last = [None]                                  # the last result: its grass_v feeds the next frame
+
     def process(frame):
         if recorder is not None:
             recorder.side(frame)
-        return process_side_frame(frame, cfg)
+        last[0] = process_side_frame(frame, cfg, last[0].grass_v if last[0] is not None else None)
+        return last[0]
 
     stream = CameraStream(source, process, slot, "side", cfg)
     try:
@@ -477,6 +480,11 @@ def _report(sys, state, lane, imu, road_yaw, warnings, now, vote=None, location=
         sys.last_status_t = now
 
 
+def unmeasured_side_edges(cfg):
+    # The side edges with no value in SIDE_EDGES_M: neither used nor reported.
+    return [name for name, s in cfg.SIDE_EDGES_M.items() if s is None]
+
+
 def _report_side_check(sys, location):
     # One terminal line per side camera edge measured in a pass.
     if location is None or not location.side_edge:
@@ -574,6 +582,9 @@ def main():
     system = None
     try:
         print(startup_line(config))
+        if unmeasured_side_edges(config):
+            print(f"Side fixes off: {', '.join(unmeasured_side_edges(config))} not measured on this mount "
+                  "(python -m tools.side_fixes RECORDING --tape START)")
         system = build_system(config)
         print("Ready. Enter = START, s + Enter = STOP, r + Enter = RECORD and START, Ctrl-C = quit")
         print("Modes: 1 + Enter = drive, 2 + Enter = intersection quiz, 3 + Enter = sign quiz")

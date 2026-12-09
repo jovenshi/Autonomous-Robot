@@ -136,11 +136,12 @@ with the robot on the road; it fails when `ROAD_S_MAX` turns away more than
 `COLOUR_CHECK_REJECT_MAX` of the road (a lock as blue as those of 2026-12-08:
 little margin left), and prints what the lock took. Each lock
 is also printed at start-up, on the loop log's first line and in each front
-recording's `meta.json`. The road's dark cut is recomputed every frame between
+recording's `meta.json`. The front camera's road cut is recomputed every frame between
 limits set from an Otsu survey of recordings (`tools/tune_colors.py --survey`,
 `tools/compare_cuts.py`), in room light and in daylight (P2c, decision 028): in
 daylight only sun glare straight into the lens takes it above the top, and the
-lane found there without the clamp is wrong. The white threshold is relative to the frame; colours are
+lane found there without the clamp is wrong. The side camera's band has its
+own cut, judged against the grass (Side camera, decision 031). The white threshold is relative to the frame; colours are
 tuned from taps (`tools/tune_colors.py`).
 
 | Sensor | What goes wrong | How the design handles it | Warning |
@@ -153,9 +154,9 @@ tuned from taps (`tools/tune_colors.py`).
 | Front camera | Gaps between dashes | Road-edge midpoint per band | — |
 | Front camera | Stray yellow (crossing line, signs, yellowish grass) | Search window around the last fit, outlier-resistant fit; junction cues count only yellow on road | — |
 | Front camera | Mat seams and washed-out road read as a junction | Flare needs several widened strips, a normal-width base (`FLARE_BASE_MIN_M`-`FLARE_BASE_MAX_M`); green is never front-camera road | — |
-| Side camera | Washed-out webcam colours (grass fails the green test) | The surface box is judged by the road mask alone | — |
-| Side camera | Auto exposure only (manual settings unconfirmed), gain 0 | Brightness not judged; fps monitored against its own minimum | CAM_FPS_LOW |
-| Side camera | The robot's skirt fills part of the view **(planned)** | A skirt region excluded from masks, the box and brightness | — |
+| Side camera | Washed-out webcam colours (grass fails any green test) | The surface box is judged by darkness and saturation alone | — |
+| Side camera | Auto exposure only (manual settings unconfirmed), gain 0: road V 60-133 and grass 155-215 between runs; the white floor beyond the mat pulls the grass down | The band's cut comes from the band alone, with a grass reference carried between frames (`side_v_cut`); brightness not judged; fps monitored against its own minimum | CAM_FPS_LOW |
+| Side camera | The robot's own parts (a blue block, a cable) fill the bottom of the upright view | `SIDE_SKIRT`: never road, left out of `mean_v`, greyed on the view | — |
 | Vision worker | Slow or dead | Control loop carries on; location holds | VISION_STALE |
 | Drive | Unequal motors, slip, scrub | Closed-loop lane control; turns closed on yaw; measured trim and deadband in `mix` | — |
 | Drive | Program crash or cable fault | Sabertooth serial timeout; `shutdown` stops the motors first | MOTOR_SERIAL_ERROR |
@@ -182,7 +183,7 @@ junction centre.
 | `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
 | `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
 | `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq` | front thread → front slot |
-| `SideResult` | `view`, `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`; **(planned)** `axle_line_x_m` (crossing line ahead of the rear axle, m) | `process_side_frame` → location tracker, display, log |
+| `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame); **(planned)** `axle_line_x_m` (crossing line ahead of the rear axle, m) | `process_side_frame` → location tracker, display, log |
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
 | `RoadYaw` | `yaw_deg`, `t_anchor`, `valid` | `RoadYawTracker` → behaviour, controllers, display |
@@ -238,7 +239,7 @@ autonomous/
 | --- | --- |
 | `CameraStream(source, process_fn, slot, name, cfg)`: `start`, `stop`, `fps`, `_loop` | One camera thread: read → stamp `t`, `seq` → `process_fn` → slot; a frame whose processing raises is skipped and counted |
 | `CsiSource(cam_num, size, cfg)`: `open`, `read`, `get_exposure`, `get_colour`, `set_exposure`, `close` | Picamera2, `queue=False`, focus locked at `FRONT_LENS_POSITION` |
-| `UsbSource(device_path, size, fourcc, cfg, capture_size)`: same six (`get_colour` is empty) | V4L2 by path, one-frame buffer, auto exposure; a larger capture is shrunk to `size` (INTER_AREA). **(planned, Phase 3)** the frame is rotated back to the robot's orientation in one place |
+| `UsbSource(device_path, size, fourcc, cfg, capture_size)`: same six (`get_colour` is empty) | V4L2 by path, one-frame buffer, auto exposure; a larger capture is shrunk to `size` (INTER_AREA). Frames stay as the webcam gives them (recordings too); side perception turns them upright |
 | `ExposureControl(source, name, cfg)`: `lock_after_warmup`, `manage_step`, `lock_info` | `EXPOSURE_MODE` 'locked' / 'managed' / 'auto'; front camera only. `lock_info` records what the lock took (auto-exposure's exposure and gain before the cap, the values set, the brightness, colour gains, colour temperature, lux, digital gain); printed at start-up, on the loop log's first line (`lock_<key>=<value>`) and in each front recording's `meta.json` (`exposure_lock`) |
 | `ImuReader(slot, drift_request, cfg)`: `start`, `close`, `read_raw` | BNO055 in IMUPLUS; first good heading = yaw 0; plausibility and sanity gates; drift measured while `drift_request` is set (after `IMU_DRIFT_SETTLE_S`, windows of `IMU_STILL_S`) |
 | `SabertoothDriver(port, baud, address, cfg)`: `open`, `set`, `stop`, `close` | Packetized serial; `open` waits `SABER_STARTUP_WAIT_S`, sets the serial timeout (command 14) and the stored deadband (command 17); `set` sends both motors every loop; latches `serial_error` |
@@ -262,7 +263,8 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | `roi_brightness(hsv, roi)` | Mean V |
 | `front_lane_roi(cfg, w, h)` | Rows covered by `FRONT_BANDS` |
 | `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; white and red only for sign frames |
-| `make_side_masks(frame, cfg)` | The side frame's road mask and mean V; **(planned)** with the skirt region excluded |
+| `side_v_cut(v_band, grass_v, cfg)` | The side band's road cut and the grass reference for the next frame: Otsu on the band; two-toned (class means `SIDE_TWO_TONE_GAP_V` apart or more) → its cut, the light class is the grass; one tone → road only if darker than `SIDE_GRASS_REL` × the reference (None on the first frame: the band's median) |
+| `make_side_masks(image, cfg, grass_v=None)` | The upright side frame → (road mask, mean V, grass reference): dark by `side_v_cut`, saturation up to `SIDE_ROAD_S_MAX`; `SIDE_SKIRT` never road and left out of the mean V |
 
 ### perception/pipeline.py and worker.py
 
@@ -323,7 +325,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `classify_surface(road_mask, cfg)` | Road fraction of `SIDE_BOX`; ROAD at ≥ `SIDE_ROAD_MIN_FRAC`, GRASS at ≤ `SIDE_GRASS_MAX_FRAC`, mixed between |
-| `process_side_frame(frame, cfg)` | Side thread entry → `SideResult` with the box drawn in its class colour; **(planned)** the skirt region drawn greyed out |
+| `process_side_frame(frame, cfg, grass_v=None)` | Side thread entry: turns the frame upright (`upright`, `SIDE_ROTATE`) → `SideResult` with the skirt greyed and the box drawn in its class colour; the caller passes the last result's `grass_v` (`main`, the replay screen, `tools/side_fixes.py`) |
 | **(planned, turn step 7)** `axle_line_x` | The crossing road's yellow line in the side view, through the side ground calibration, as m ahead of the rear axle |
 
 ### estimation/
@@ -393,15 +395,14 @@ line, which is the junction centre (decision 007).
 5. Else s holds.
 
 **Side camera edges:** the side box's road fraction crossing `SIDE_EDGE_FRAC`
-upwards (ENTRY: the corner's grass leaving the view) and downwards (EXIT: the
-far side's grass returning) is compared with the estimate at that moment
+upwards (ENTRY: the cross road coming into the band) and downwards (EXIT: the
+far side's grass coming in) is compared with the estimate at that moment
 (interpolated between front frames); with `SIDE_FIXES_ENABLED` the difference
-corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. On the new
-mount `SIDE_EDGES_M` still holds the old mount's values, but the ENTRY and EXIT
-edges fire at repeatable points (36 fixes in the December loop logs, 2-9 cm
-each), and the turns were tuned on the mat with them, so side fixes stay on
-until after the December 15 demo (decision 029). In P4 they are re-measured
-with a tape, and `TURN_PIVOT_S_M` with them.
+corrects s, once per edge per pass, within `SIDE_FIX_GATE_M`. An edge with no
+value in `SIDE_EDGES_M` is neither used nor reported, and `main.py` says so at
+start. Until they are measured with a tape on the new mount (P4b), both are
+None: the side fixes are off, and `TURN_PIVOT_S_M` is measured again with them
+(decision 031).
 
 **Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
 fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
@@ -433,29 +434,35 @@ and TURN zones on, so a zone skipped by a fix still triggers them.
 ## Side camera
 
 The camera sits on its side on the back-right of the battery (decision 001).
-In its frames (recordings since 2026-12-01) the robot's forward direction is up
-the image and the view out to the right runs left to right. A part of the robot
-(a blue block today; its colour may change) and a cable fill the left of the
-frame (about x 0-105, y 75-215 of 320 × 240), and a light area beyond the mat
-shows at the right (about x 225 on). On a straight it sees grass beyond the
-road edge.
+`process_side_frame` turns each frame upright first (`SIDE_ROTATE` "ccw"),
+so ahead is on the left, the near ground at the bottom and the floor beyond
+the mat along the top; the frames everything after it sees are 240 × 320.
+Recordings keep the webcam's own frames, so every recording replays the
+same way. A part of the robot (a blue block today; its colour may change) and
+a cable fill the bottom: `SIDE_SKIRT` (0, 210, 240, 110). On a straight the
+band sees grass beyond the road edge.
+
+`SIDE_BOX` (0, 150, 240, 40) is a band through the grass along the robot, just
+above the skirt. Coming into a junction the cross road slides into it from
+the left; past the cross road the far side's grass follows. Its road cut
+(`side_v_cut`) is worked out on the band alone, because the webcam keeps its
+own auto exposure and a cut over the whole view splits the white floor beyond
+the mat from the grass (false road on the straights of 4 of the 6 new-mount
+recordings). With a grass reference carried between frames, all six give one
+ENTRY and one EXIT and nothing on the straights (decision 031).
 
 | Job | How | Status |
 | --- | --- | --- |
-| Junction opening | The box's road fraction rising (ENTRY edge) | Box and edges to re-measure (Phase 3) |
+| Junction opening | The box's road fraction rising (ENTRY edge) | Found on every new-mount recording; `SIDE_EDGES_M` to measure with a tape (P4b) |
 | Far side of the cross road | Road fraction falling (EXIT edge) | Same |
 | Pivot point | `axle_line_x`: the crossing line's distance ahead of the rear axle | Planned (turn steps 6-8) |
 | Right-turn check | A RIGHT vote with no opening seen → stop | Dropped for the baseline; possible later option (decision 011) |
 
-**(planned, Phase 3)**
-
-- One rotation brings each frame back so the image's horizontal axis runs along
-  the robot.
-- One config region marks the skirt, which is excluded from the road mask, the
-  box's road fraction and `mean_v`, and drawn greyed out on the side view.
-- `SIDE_BOX` moves into the visible grass, level with the rear axle.
-- `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` and `SIDE_CAM_X_M` are unmeasured until
-  re-measured (`tools/side_fixes.py --tape`, a tape on the mat).
+**Measuring the edges (P4b):** record a pass with `python -m tools.record
+--side`, pushing the robot by hand and holding it still at tape spots every
+`SIDE_TAPE_STEP_M` from a measured start; `python -m tools.side_fixes
+RECORDING --tape START` prints the s of each edge. While `SIDE_EDGES_M` is
+None the tool takes every edge it finds.
 
 ## Run modes and the behaviour state machine
 
@@ -660,7 +667,8 @@ step.
 | P2b | Colour lock under changing daylight (decisions 021, 027) | `hal/exposure.py`, `hal/camera.py`, `loop_log.py`, `run_recorder.py`, `tools/tune_colors.py` (`--check`), `tools/menu.py`, `config.py` | Each lock's values logged (start-up, loop log, `meta.json`); the colour check fails on the 2026-12-08 runs that missed their sign and passes the runs that worked. Later, from logged locks in room light and daylight: fixed colour gains, if the check fails often. `ROAD_S_MAX` widened in P2c |
 | P2c | Road clamp and road saturation rechecked in daylight (decisions 022, 023, 028) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`, `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `COLOUR_CHECK_REJECT_MAX`), `perception/color.py` | `tools.compare_cuts` and `tools.tune_colors --survey` on the daylight recordings: the clamp holds (only sun glare goes above 170); `ROAD_S_MAX` swept on every December recording and split per camera, front 110; the numbers in `config.py` and decision 028 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
-| P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off; old-mount `truth_2` test frames replaced with new-mount ones; whether the side camera uses an adaptive road cut at all (on a straight it usually sees no road, so Otsu may call grass road and fake an ENTRY edge), and a clamp of its own if the side camera needs one (decision 022); `SIDE_ROAD_S_MAX` retuned for the new mount (decision 028) |
+| P4 | Side camera for the new mount (decisions 029, 031) | `perception/side_surface.py`, `perception/color.py`, `robot_types.SideResult`, `config.py`, `main.py`, `ui/screen.py`, `tools/replay_screen.py`, `tools/side_fixes.py`, `test_side.py` | Frames turned upright in side perception; `SIDE_SKIRT`; `SIDE_BOX` in the grass; the band's own cut with a grass reference (`side_v_cut`) instead of the clamped whole-view Otsu; edges None (side fixes off, said at start); new-mount test frames; `SIDE_ROAD_S_MAX` checked (road S at most 69); one ENTRY and one EXIT on each of the six new-mount recordings |
+| P4b | Side edges and the pivot point measured on the new mount (decision 029) | `config.py` (`SIDE_EDGES_M`, `TURN_PIVOT_S_M`) | Two tape passes (`tools/side_fixes.py --tape`) agree within 2 cm; then `TURN_PIVOT_S_M` re-measured on the mat with the side fixes on, as in decision 018 |
 
 **Turn steps:**
 
@@ -772,7 +780,8 @@ or the course; start values are marked; `None` means not measured.
 | `FRONT_GROUND_H`, `FRONT_CAM_MATRIX`, `FRONT_DIST_COEFFS` | MEASURED; lens values optional (None) | calibration check |
 | `ROAD_WIDTH_M` | 0.305 m (MEASURED) | bands |
 | `SIDE_CAM_DEVICE`, `SIDE_CAM_FOURCC` | by-id path, "MJPG" (YUYV gives 3 fps) | `UsbSource` |
-| `SIDE_SIZE`, `SIDE_CAPTURE_SIZE` | (320, 240), (1024, 768) (whole sensor, 18.5 fps) | `UsbSource` |
+| `SIDE_SIZE`, `SIDE_CAPTURE_SIZE` | (320, 240) as the webcam gives it (240 × 320 upright), (1024, 768) (whole sensor, 18.5 fps) | `UsbSource` |
+| `SIDE_ROTATE`, `SIDE_SKIRT` | "ccw"; (0, 210, 240, 110) in upright px | `upright`, `make_side_masks` |
 | `SIDE_CAM_X_M` | None; about +0.04 m ahead of the rear axle, to measure | assist (b) |
 | `SIDE_CAM_ENABLED`, `SIDE_CAM_FPS_MIN` | True, 15 fps | `main`, health |
 | `MIN_LINE_PX`, `LINE_WINDOW_PX`, `ROAD_COL_FRAC`, `ROAD_GAP_MAX_PX`, `ROAD_LINE_GAP_PX`, `FRONT_FIT_RMS_MAX_M` | 30, 10, 0.5, 8, 25, 0.03 | front lane |
@@ -788,13 +797,12 @@ or the course; start values are marked; `None` means not measured.
 | `USB_AUTO_EXPOSURE_AUTO`/`MANUAL`, `USB_EXPOSURE_UNIT_US`, `USB_LOCK_EXPOSURE_US`, `USB_LOCK_GAIN` | 3 / 1, 100, None, None (CONFIRM on the bench) | `UsbSource` |
 | `DARK_WARN_V`, `BRIGHT_WARN_V` | 40, 220 | health |
 | `YELLOW_H_MIN`/`MAX`, `YELLOW_S_MIN`, `YELLOW_V_MIN` | 18/31, 110, 70 (MEASURED, test lighting) | `mask_yellow` |
-| `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 110 (front, TUNED by a sweep of the December recordings, decision 028), 90 (side; P4), 60, 170 (limits from the Otsu survey of the test-room recordings, raw Otsu 64-192, and rechecked on the daylight recordings, where only sun glare goes above 170; top held at 170 by the side camera's synthetic test frames) | `mask_road` |
+| `ROAD_S_MAX`, `SIDE_ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 110 (front, TUNED by a sweep of the December recordings, decision 028), 90 (side; checked on the new mount in P4: road S at most 69), 60, 170 (limits from the Otsu survey of the test-room recordings, raw Otsu 64-192, and rechecked on the daylight recordings, where only sun glare goes above 170; top held at 170 by the side camera's synthetic test frames) | `mask_road` |
 | `COLOUR_CHECK_FRAMES`, `COLOUR_CHECK_REJECT_MAX` | 30, 0.3 (start value at `ROAD_S_MAX` 110: normal locks 0-13%, the bluest locks seen 38-73%) | `tools/tune_colors.py --check` |
 | `ROAD_GREEN_H_MIN`/`MAX`, `ROAD_GREEN_S_MIN` | 35/75, 30 (MEASURED) | `mask_road` (front) |
 | `DASH_LAB_B_MIN` | 145 (MEASURED) | `mask_dash` |
 | `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | `mask_white` |
 | `RED_H_LOW_MAX`, `RED_H_HIGH_MIN`, `RED_S_MIN` | 3, 170, 121 (TUNED) | `mask_red` |
-| `GREEN_CHROM_MIN`, `DARK_SUM_MIN` | 0.40, 90 | `mask_green` (kept only if the new mount uses it: Phase 3) |
 
 ### Junction cues and location
 
@@ -810,12 +818,12 @@ or the course; start values are marked; `None` means not measured.
 | `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES`, `LOCATION_SPEED_STALE_S` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30, 5.0 s | `LocationTracker` |
 | `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
 | `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference |
-| `SIDE_BOX` | (0, 100, 320, 40) in `SIDE_SIZE` px; to re-measure for the new mount (Phase 3) | `classify_surface` |
+| `SIDE_BOX` | (0, 150, 240, 40) in upright px (P4, decision 031) | `classify_surface`, `side_v_cut` |
+| `SIDE_TWO_TONE_GAP_V`, `SIDE_GRASS_REL` | 70, 0.75 (TUNED on the six new-mount recordings) | `side_v_cut` |
 | `SIDE_ROAD_MIN_FRAC`, `SIDE_GRASS_MAX_FRAC`, `SIDE_EDGE_FRAC` | 0.6, 0.2, 0.5 | side box classes, edges |
-| `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | Old mount values; unmeasured for the new mount (Phase 3) | side fixes |
-| `SIDE_FIXES_ENABLED`, `SIDE_EDGE_MAX_GAP_S`, `SIDE_CHECK_OK_CM` | True (off while unmeasured, Phase 3), 0.1 s, 3.0 cm | side fixes, display |
+| `SIDE_EDGES_M`, `SIDE_FIX_GATE_M` | None / None until measured with a tape (P4b), 0.10 m | side fixes |
+| `SIDE_FIXES_ENABLED`, `SIDE_EDGE_MAX_GAP_S`, `SIDE_CHECK_OK_CM` | True (an edge that is None is still off), 0.1 s, 3.0 cm | side fixes, display |
 | `SIDE_TAPE_STEP_M`, `SIDE_TAPE_STILL_M`, `SIDE_TAPE_HOLD_S` | 0.10, 0.005 m, 1.5 s | `tools/side_fixes.py --tape` |
-| **(planned)** skirt region | about the left 25% of the raw image (Phase 3) | side masks |
 
 ### Signs
 
@@ -1025,8 +1033,8 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 
 - [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
   sign (decision 004). Today: `DEFAULT_ACTION`.
-- [ ] **Side camera (Phase 3):** where the frame is rotated, the skirt region,
-  `SIDE_BOX`; `SIDE_EDGES_M`, `SIDE_FIX_GATE_M`, `SIDE_CAM_X_M` to measure.
+- [ ] **Side camera:** `SIDE_EDGES_M` to measure with a tape (P4b);
+  `SIDE_CAM_X_M` for turn step 6.
   Whether the right drive wheel shows at the rear edge of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.

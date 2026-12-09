@@ -13,6 +13,12 @@ manage_step(result.mean_v, exposure_hold.is_set()) after each processed frame.
 manage_step also records each frame's brightness, which becomes the target
 when EXPOSURE_TARGET_V is None.
 
+lock_info keeps what the lock took (auto-exposure's own values before the
+cap, the values set, the brightness then, and the source's white balance and
+light estimate from get_colour), so runs in different light can be compared:
+main.py prints it and writes it to the loop log's first line and each
+recording's meta.json (lock_text formats it).
+
 Gain is treated as a multiplier (exposure x gain ~ brightness), as libcamera's
 AnalogueGain is. Webcam gain may use a different scale; see config.py.
 """
@@ -28,6 +34,7 @@ class ExposureControl:
         self.gain = None
         self.target_v = cfg.EXPOSURE_TARGET_V
         self.locked = False
+        self.lock_info = None                # dict, set by lock_after_warmup
         self._last_mean_v = None
         self._frames = 0
 
@@ -37,7 +44,9 @@ class ExposureControl:
         if self.cfg.EXPOSURE_MODE == "auto":
             return
         time.sleep(self.cfg.CAM_WARMUP_S)
-        exposure_us, gain = self.source.get_exposure()
+        ae_exposure_us, ae_gain = self.source.get_exposure()
+        colour = self.source.get_colour()
+        exposure_us, gain = ae_exposure_us, ae_gain
         if not readback_ok(exposure_us, gain):
             exposure_us, gain = self._fallback_values(exposure_us, gain)
             if exposure_us is None:
@@ -48,6 +57,10 @@ class ExposureControl:
         if self.target_v is None:
             self.target_v = self._last_mean_v
         self.locked = True
+        self.lock_info = {"ae_exposure_us": ae_exposure_us, "ae_gain": ae_gain,
+                          "exposure_us": exposure_us, "gain": gain,
+                          "mean_v": self._last_mean_v, **colour}
+        print(f"Exposure '{self.name}' locked: {lock_text(self.lock_info)}")
 
     def manage_step(self, mean_v, hold):
         # Called by the camera thread once per frame with that frame's brightness.
@@ -77,6 +90,18 @@ class ExposureControl:
         print(f"Exposure '{self.name}': readback unusable ({exposure_us}, {gain}); "
               f"using fixed {fixed_us} us, gain {fixed_gain}")
         return fixed_us, fixed_gain
+
+
+def lock_text(info, prefix=""):
+    # "key=value ..." with no spaces inside a value, e.g. for the loop log's
+    # first line: floats to 4 significant figures, sequences joined by "/".
+    def fmt(value):
+        if isinstance(value, (list, tuple)):
+            return "/".join(fmt(v) for v in value)
+        if isinstance(value, float):
+            return f"{value:.4g}"
+        return str(value)
+    return " ".join(f"{prefix}{key}={fmt(value)}" for key, value in info.items())
 
 
 def readback_ok(exposure_us, gain):

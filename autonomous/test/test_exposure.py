@@ -12,16 +12,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from hal import exposure
-from hal.exposure import ExposureControl, cap_exposure, nudge, readback_ok
+from hal.exposure import ExposureControl, cap_exposure, lock_text, nudge, readback_ok
+
+COLOUR = {"colour_gains": [1.9, 1.6], "colour_temp_k": 4500, "lux": 210.5, "digital_gain": 1.0}
 
 
 class FakeSource:
-    def __init__(self, exposure_us=8000, gain=2.0):
+    def __init__(self, exposure_us=8000, gain=2.0, colour=None):
         self.readback = (exposure_us, gain)
+        self.colour = COLOUR if colour is None else colour
         self.set_calls = []
 
     def get_exposure(self):
         return self.readback
+
+    def get_colour(self):
+        return dict(self.colour)
 
     def set_exposure(self, exposure_us, gain):
         self.set_calls.append((exposure_us, gain))
@@ -101,6 +107,36 @@ def test_lock_caps_long_exposure(monkeypatch):
     ctrl, src = make(monkeypatch, "locked", FakeSource(30000, 1.0))
     ctrl.lock_after_warmup()
     assert src.set_calls == [(10000, 3.0)]
+
+
+def test_lock_info_records_what_the_lock_took(monkeypatch, capsys):
+    # Auto-exposure's own values before the cap, the values set, the
+    # brightness at lock time and the white balance; printed once.
+    ctrl, _ = make(monkeypatch, "locked", FakeSource(30000, 1.0))
+    ctrl.manage_step(120.0, hold=False)
+    ctrl.lock_after_warmup()
+    assert ctrl.lock_info == {"ae_exposure_us": 30000, "ae_gain": 1.0, "exposure_us": 10000,
+                              "gain": 3.0, "mean_v": 120.0, **COLOUR}
+    assert "Exposure 'front' locked: ae_exposure_us=30000" in capsys.readouterr().out
+
+
+def test_no_lock_info_without_a_lock(monkeypatch):
+    ctrl, _ = make(monkeypatch, "auto")
+    ctrl.lock_after_warmup()
+    assert ctrl.lock_info is None
+
+
+def test_lock_info_of_a_source_without_white_balance(monkeypatch):
+    ctrl, _ = make(monkeypatch, "locked", FakeSource(colour={}))
+    ctrl.lock_after_warmup()
+    assert ctrl.lock_info == {"ae_exposure_us": 8000, "ae_gain": 2.0, "exposure_us": 8000,
+                              "gain": 2.0, "mean_v": None}
+
+
+def test_lock_text_has_no_spaces_inside_values():
+    text = lock_text({"gain": 2.89265537, "colour_gains": [1.9, 1.625], "lux": None,
+                      "exposure_us": 9982}, "lock_")
+    assert text == "lock_gain=2.893 lock_colour_gains=1.9/1.625 lock_lux=None lock_exposure_us=9982"
 
 
 def test_configured_target_is_kept(monkeypatch):

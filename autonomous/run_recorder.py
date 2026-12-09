@@ -5,6 +5,8 @@ the tools/record.py format (front frames, side frames in side/), so
 tools/replay.py and the tuning tools read it as any other recording.
 meta.json also names the mode (QUIZ_INTERSECTION, ...) and the loop log of this run: frame t and the
 loop log's t are both time.monotonic(), so every frame matches its loop rows.
+The front camera's meta.json also holds exposure_lock: what its exposure lock
+took (hal/exposure.py, ExposureControl.lock_info).
 
 The camera threads call front() and side() with every frame; they only hand
 the frame to a RecordingWriter queue (never blocking: frames are skipped and
@@ -29,6 +31,7 @@ class RunRecorder:
         self.writer_factory = writer_factory
         self.clock = clock
         self.loop_log_path = None          # set by main once the loop log is open
+        self.exposure_lock = None          # front ExposureControl.lock_info, set by main
         self._lock = threading.Lock()      # camera threads vs start/stop
         self._front = None                 # RecordingWriter while recording
         self._side = None
@@ -127,4 +130,6 @@ class RunRecorder:
         meta["mode"] = mode_name
         meta["loop_log"] = self.loop_log_path
         meta["source"] = "main.py"
+        if camera == "front" and self.exposure_lock is not None:
+            meta["exposure_lock"] = self.exposure_lock
         return meta

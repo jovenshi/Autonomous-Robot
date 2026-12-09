@@ -44,6 +44,22 @@ def test_file_named_by_start_time_with_gains_then_header(tmp_path):
     assert tuple(rows[0]) == COLUMNS
 
 
+def test_first_line_carries_the_exposure_lock(tmp_path):
+    # The lock's values follow the gains as more NAME=value items, so every
+    # reader of the first line (weave_report.read_log) still parses it.
+    from tools.weave_report import read_log
+    lock = {"exposure_us": 9982, "gain": 2.89265537, "colour_gains": [1.9, 1.6], "lux": None}
+    log = LoopLog(str(tmp_path), config, start=START, lock=lock)
+    log.write(1.0, State.IDLE, lane(), imu(), DriveCmd(speed=0.0, steer=0.0))
+    log.close()
+    first, rows = read(log.path)
+    assert first.endswith(f" CRUISE_SPEED={config.CRUISE_SPEED} lock_exposure_us=9982 "
+                          "lock_gain=2.893 lock_colour_gains=1.9/1.6 lock_lux=None")
+    gains, log_rows = read_log(log.path)
+    assert gains["lock_gain"] == "2.893" and gains["KH"] == str(config.KH)
+    assert len(log_rows) == 1 and log_rows[0]["state"] == "IDLE"
+
+
 def test_rows_hold_the_loop_values(tmp_path):
     log = LoopLog(str(tmp_path), config, start=START)
     log.write(12.3456789, State.LANE_FOLLOW, lane(), imu(), DriveCmd(speed=0.7, steer=-0.125))

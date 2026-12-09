@@ -144,8 +144,9 @@ def build_system(cfg):
 
     commands = queue.Queue()
     _start_keyboard(commands)
-    loop_log = _open_loop_log(cfg)
+    loop_log = _open_loop_log(cfg, front_exposure.lock_info)
     recorder.loop_log_path = loop_log.path if loop_log is not None else None
+    recorder.exposure_lock = front_exposure.lock_info
     return System(
         cfg=cfg, front_slot=front_slot, signs_enabled=signs_enabled,
         exposure_hold=exposure_hold, front_cam=front_cam, front_exposure=front_exposure,
@@ -160,10 +161,11 @@ def build_system(cfg):
     )
 
 
-def _open_loop_log(cfg):
+def _open_loop_log(cfg, lock=None):
+    # lock: the front camera's ExposureControl.lock_info, for the log's first line.
     if not cfg.LOOP_LOG_ENABLED:
         return None
-    log = LoopLog(os.path.join(_HERE, cfg.LOOP_LOG_DIR), cfg)
+    log = LoopLog(os.path.join(_HERE, cfg.LOOP_LOG_DIR), cfg, lock=lock)
     print(f"Logging each loop to {log.path}")
     return log
 

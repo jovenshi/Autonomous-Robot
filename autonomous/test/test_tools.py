@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from robot_types import Frame
-from test_perception import BANDS, CX, H, W, scene
+from test_perception import BANDS, CX, H, ROAD, W, scene
 from tools import config_writer, record, replay, tune_colors
 from tools.recording import RecordingWriter, iter_frames, read_index, read_meta
 
@@ -430,6 +430,50 @@ def test_survey_reports_raw_otsu_clipping_and_lane(tmp_path, capsys):
     tune_colors.main(["--survey", str(tmp_path / "rec")])
     out = capsys.readouterr().out
     assert "rec" in out and "raw Otsu" in out
+
+
+# ---------------------------------------------------------------- colour check
+
+def tinted_frame(road_bgr):
+    # scene_frame with its road painted road_bgr.
+    img = scene_frame().image.copy()
+    img[(img == ROAD).all(axis=2)] = road_bgr
+    return Frame(img, 0.0, 1, "front")
+
+
+def test_colour_check_passes_a_grey_road_and_fails_a_blue_one(monkeypatch, capsys):
+    monkeypatch.setattr(config, "FRONT_BANDS", BANDS)
+    grey = tune_colors.road_colour_check([scene_frame()] * 3, config)
+    assert grey["rejected"] == 0.0 and grey["frames"] == 3 and grey["conf"] > 0.5
+    # Dark and blue (H about 105, S about 170): what a bluer lock does to the road.
+    blue = tune_colors.road_colour_check([tinted_frame((90, 50, 30))] * 3, config)
+    assert blue["rejected"] == 1.0 and blue["road_s"] > config.ROAD_S_MAX
+    assert tune_colors.print_colour_check("grey", grey, config)
+    assert not tune_colors.print_colour_check("blue", blue, config, {"gain": 2.89})
+    out = capsys.readouterr().out
+    assert "grey: colour OK" in out and "blue: colour FAILED" in out
+    assert "blue: exposure lock gain=2.89" in out
+
+
+def test_live_colour_check_takes_distinct_frames(monkeypatch):
+    # The camera thread may hand out the same frame twice: it counts once.
+    monkeypatch.setattr(config, "COLOUR_CHECK_FRAMES", 3)
+    seqs = iter([1, 1, 2, 2, 2, 3, 4])
+
+    class Live:
+        def latest(self):
+            return Frame(None, 0.0, next(seqs), "front")
+
+    assert [f.seq for f in tune_colors.live_check_frames(Live(), config)] == [1, 2, 3]
+
+
+def test_colour_check_on_recordings_reads_the_first_frames(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(config, "FRONT_BANDS", BANDS)
+    monkeypatch.setattr(config, "COLOUR_CHECK_FRAMES", 2)
+    make_recording(tmp_path / "rec", [0, 10, 20])
+    tune_colors.main(["--check", str(tmp_path / "rec")])
+    out = capsys.readouterr().out
+    assert "rec: 2 frames" in out and "rec: colour OK" in out
 
 
 def test_compare_cuts_reports_lane_and_cues_per_cut(tmp_path, capsys):

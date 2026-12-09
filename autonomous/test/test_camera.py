@@ -163,6 +163,10 @@ def test_usb_exposure_round_trip(usb):
     assert usb.get_exposure() == (5000, 10)
 
 
+def test_usb_reports_no_colour(usb):
+    assert usb.get_colour() == {}
+
+
 def test_usb_wide_capture_is_shrunk(monkeypatch):
     class Wide(FakeCapture):
         def read(self):
@@ -197,7 +201,8 @@ class FakeRequest:
         return np.zeros((480, 640, 3), np.uint8)
 
     def get_metadata(self):
-        return {"ExposureTime": 8000, "AnalogueGain": 2.0, "ColourGains": (1.5, 1.8)}
+        return {"ExposureTime": 8000, "AnalogueGain": 2.0, "ColourGains": (1.5, 1.8),
+                "ColourTemperature": 4100, "Lux": 180.0}
 
     def release(self):
         self.owner.released += 1
@@ -264,6 +269,15 @@ def test_csi_read_releases_request_and_keeps_metadata(csi):
     assert img.shape == (480, 640, 3)
     assert csi.picam2.released == 1
     assert csi.get_exposure() == (8000, 2.0)
+
+
+def test_csi_colour_from_metadata(csi):
+    # Keys the camera doesn't report (here DigitalGain) come back as None.
+    assert csi.get_colour() == {"colour_gains": None, "colour_temp_k": None,
+                                "lux": None, "digital_gain": None}      # no frame yet
+    csi.read()
+    assert csi.get_colour() == {"colour_gains": [1.5, 1.8], "colour_temp_k": 4100,
+                                "lux": 180.0, "digital_gain": None}
 
 
 def test_csi_set_exposure_freezes_white_balance(csi):

@@ -64,6 +64,8 @@ def tools_list(cfg):
         Tool("lens", "LENS STEP", "optional", ["-m", "tools.calib_ui", "--lens"], True),
         Tool("colours", "TUNE COLOURS", "when the light changes, 3 min",
              ["-m", "tools.tune_colors"], True),
+        Tool("colour_check", "COLOUR CHECK", "new light, 5 s, terminal",
+             ["-m", "tools.tune_colors", "--check"], False),
     ]
 
 

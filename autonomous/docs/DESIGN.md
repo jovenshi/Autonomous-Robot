@@ -111,8 +111,10 @@ dead worker only raises `VISION_STALE`.
 - Vectorised OpenCV and NumPy only; no per-pixel Python loops.
 - Newest value wins; nothing queues.
 - USB: one-frame buffer, continuous reads, opened by `/dev/v4l/by-id/…`.
-- Front exposure off auto (`EXPOSURE_MODE`): locked after warm-up, or managed
-  in small steps on plain road; which one is settled under daylight (P2b).
+- Front exposure and white balance off auto (`EXPOSURE_MODE`): locked after
+  warm-up, or exposure managed in small steps on plain road. The colour lock
+  matters more than the exposure (decision 027); a manual colour check is run in
+  new lighting (P2b).
 
 ## Sensor errors and how the design handles them
 
@@ -121,13 +123,21 @@ still (IDLE, STOP_HOLD) and subtracted; `road_yaw` re-anchored on straights; a
 turn uses the IMU for a few seconds only.
 
 **Lighting, layer by layer:** the course has room lights and daylight from
-windows, which changes during a run (decision 021). Exposure is off auto on the
-front camera ('locked' or 'managed', compared under changing daylight in plan
-step P2b); hue, saturation and ratio tests; the road threshold recomputed every
-frame between limits set from an Otsu survey of recordings
-(`tools/tune_colors.py --survey`, `tools/compare_cuts.py`): room light so far,
-rechecked in daylight in plan step P2c (decision 023); the white threshold
-relative to the frame; colours tuned from taps (`tools/tune_colors.py`).
+windows, which changes during a run (decision 021). Exposure and white balance
+are off auto on the front camera, locked after warm-up. The masks don't depend
+on brightness (hue, saturation and ratio tests, a per-frame road cut), but they
+do depend on the colour lock: a bluer one makes the blue-grey road more
+saturated than `ROAD_S_MAX`, the road mask loses it, the flare comes late and the
+sign is missed (decision 027). So in new lighting the colour check
+(`python -m tools.tune_colors --check`, COLOUR CHECK in the tools menu) is run
+with the robot on the road; it fails when `ROAD_S_MAX` turns away more than
+`COLOUR_CHECK_REJECT_MAX` of the road, and prints what the lock took. Each lock
+is also printed at start-up, on the loop log's first line and in each front
+recording's `meta.json`. The road's dark cut is recomputed every frame between
+limits set from an Otsu survey of recordings (`tools/tune_colors.py --survey`,
+`tools/compare_cuts.py`): room light so far, rechecked in daylight in plan step
+P2c (decision 023). The white threshold is relative to the frame; colours are
+tuned from taps (`tools/tune_colors.py`).
 
 | Sensor | What goes wrong | How the design handles it | Warning |
 | --- | --- | --- | --- |
@@ -135,7 +145,7 @@ relative to the frame; colours tuned from taps (`tools/tune_colors.py`).
 | IMU | Motor fields on the magnetometer | IMUPLUS mode | — |
 | IMU | Spikes or failed reads | Plausibility gate holds the last good value; `valid=False` after `IMU_MAX_REJECTS`; IMU-steered states stop on a missing, invalid or stale IMU (turn service) | IMU_INVALID |
 | IMU | Gyro not calibrated at power-up | IDLE waits for `calib_gyro` = 3, or `IMU_CALIB_WAIT_S` | IMU_NOT_CALIBRATED |
-| Front camera | Light changes, glare | Hue/saturation/ratio tests, per-frame road threshold, locked exposure | CAM_TOO_DARK, CAM_TOO_BRIGHT, LANE_CONF_LOW |
+| Front camera | Light changes, glare; a colour lock that makes the road too saturated | Hue/saturation/ratio tests, per-frame road threshold, locked exposure and white balance; the colour check in new lighting (`tune_colors --check`) | CAM_TOO_DARK, CAM_TOO_BRIGHT, LANE_CONF_LOW |
 | Front camera | Gaps between dashes | Road-edge midpoint per band | — |
 | Front camera | Stray yellow (crossing line, signs, yellowish grass) | Search window around the last fit, outlier-resistant fit; junction cues count only yellow on road | — |
 | Front camera | Mat seams and washed-out road read as a junction | Flare needs several widened strips, a normal-width base (`FLARE_BASE_MIN_M`-`FLARE_BASE_MAX_M`); green is never front-camera road | — |
@@ -223,9 +233,9 @@ autonomous/
 | Function | Job |
 | --- | --- |
 | `CameraStream(source, process_fn, slot, name, cfg)`: `start`, `stop`, `fps`, `_loop` | One camera thread: read → stamp `t`, `seq` → `process_fn` → slot; a frame whose processing raises is skipped and counted |
-| `CsiSource(cam_num, size, cfg)`: `open`, `read`, `get_exposure`, `set_exposure`, `close` | Picamera2, `queue=False`, focus locked at `FRONT_LENS_POSITION` |
-| `UsbSource(device_path, size, fourcc, cfg, capture_size)`: same five | V4L2 by path, one-frame buffer, auto exposure; a larger capture is shrunk to `size` (INTER_AREA). **(planned, Phase 3)** the frame is rotated back to the robot's orientation in one place |
-| `ExposureControl(source, name, cfg)`: `lock_after_warmup`, `manage_step` | `EXPOSURE_MODE` 'locked' / 'managed' / 'auto'; front camera only |
+| `CsiSource(cam_num, size, cfg)`: `open`, `read`, `get_exposure`, `get_colour`, `set_exposure`, `close` | Picamera2, `queue=False`, focus locked at `FRONT_LENS_POSITION` |
+| `UsbSource(device_path, size, fourcc, cfg, capture_size)`: same six (`get_colour` is empty) | V4L2 by path, one-frame buffer, auto exposure; a larger capture is shrunk to `size` (INTER_AREA). **(planned, Phase 3)** the frame is rotated back to the robot's orientation in one place |
+| `ExposureControl(source, name, cfg)`: `lock_after_warmup`, `manage_step`, `lock_info` | `EXPOSURE_MODE` 'locked' / 'managed' / 'auto'; front camera only. `lock_info` records what the lock took (auto-exposure's exposure and gain before the cap, the values set, the brightness, colour gains, colour temperature, lux, digital gain); printed at start-up, on the loop log's first line (`lock_<key>=<value>`) and in each front recording's `meta.json` (`exposure_lock`) |
 | `ImuReader(slot, drift_request, cfg)`: `start`, `close`, `read_raw` | BNO055 in IMUPLUS; first good heading = yaw 0; plausibility and sanity gates; drift measured while `drift_request` is set (after `IMU_DRIFT_SETTLE_S`, windows of `IMU_STILL_S`) |
 | `SabertoothDriver(port, baud, address, cfg)`: `open`, `set`, `stop`, `close` | Packetized serial; `open` waits `SABER_STARTUP_WAIT_S`, sets the serial timeout (command 14) and the stored deadband (command 17); `set` sends both motors every loop; latches `serial_error` |
 | `SharedFrame`: `create`, `attach`, `handle`, `publish`, `wait`, `read`, `close` | Shared-memory frame plus the lane's fitted line, for the vision worker |
@@ -630,7 +640,7 @@ step.
 | --- | --- | --- | --- |
 | P1 | Cleanup: dead code and duplicates (decisions 013, 015) | approved list | Tests pass; old loop logs and recordings still load (replay, `steer_report` latency) |
 | P2 | Adaptive road cut back (decisions 014, 021, 022, 023) | `config.py`, `tools/tune_colors.py`, `tools/compare_cuts.py`, `perception/color.py` | Lane, flare and seam results hold with a real clamp gap on the test-room recordings, new room-light recordings and `test/data/seam/`; 146 removed |
-| P2b | Exposure mode under changing daylight (decision 021) | `config.EXPOSURE_MODE`, `hal/exposure.py` (no change expected) | 'locked' and 'managed' compared on back-to-back runs as the daylight changes (frame brightness, exposure and gain from the run recordings, lane conf from the loop log); the winner set in `config.py` |
+| P2b | Colour lock under changing daylight (decisions 021, 027) | `hal/exposure.py`, `hal/camera.py`, `loop_log.py`, `run_recorder.py`, `tools/tune_colors.py` (`--check`), `tools/menu.py`, `config.py` | Each lock's values logged (start-up, loop log, `meta.json`); the colour check fails on the 2026-12-08 runs that missed their sign and passes the runs that worked. Later, from logged locks in room light and daylight: fixed colour gains, or `ROAD_S_MAX` widened (P2c), if the check fails often |
 | P2c | Road clamp rechecked in daylight (decisions 022, 023) | `config.py` (`ROAD_V_T_MIN`, `ROAD_V_T_MAX`) | `tools.compare_cuts` and `tools.tune_colors --survey` run on daylight recordings; if the front's Otsu goes above 170 and the lane is lost, the clamp widened or split per camera in P4; the numbers in `config.py` and decision 022 |
 | P3 | STOP on R1 and the display's `s` key, Cross and Space START only; STOP locks out hand driving; recovery decided once in `step` (decisions 012, 016) | `config.PS5_BUTTONS`, `ui/gamepad.py`, `ui/screen.py`, `main.py` help text, `control/manual.py`, `behavior/state_machine.py`, `control/command.py` | `test_operator`, `test_record_manual`, `test_state_machine` cover each |
 | P4 | Side camera for the new mount (Phase 3 of this work) | `hal/camera.py` or `perception/side_surface.py`, `config.py`, `test_side.py` | Rotation, skirt region, `SIDE_BOX`, unmeasured edges with side fixes off; old-mount `truth_2` test frames replaced with new-mount ones; whether the side camera uses an adaptive road cut at all (on a straight it usually sees no road, so Otsu may call grass road and fake an ENTRY edge), and a clamp of its own if the front's Otsu goes above 170 in daylight (decision 022) |
@@ -762,6 +772,7 @@ or the course; start values are marked; `None` means not measured.
 | `DARK_WARN_V`, `BRIGHT_WARN_V` | 40, 220 | health |
 | `YELLOW_H_MIN`/`MAX`, `YELLOW_S_MIN`, `YELLOW_V_MIN` | 18/31, 110, 70 (MEASURED, test lighting) | `mask_yellow` |
 | `ROAD_S_MAX`, `ROAD_V_T_MIN`, `ROAD_V_T_MAX` | 90, 60, 170 (S TUNED; limits from the Otsu survey of the test-room recordings, raw Otsu 64-192; top held at 170 by the side camera's synthetic test frames; recheck on the daylight recordings) | `mask_road` |
+| `COLOUR_CHECK_FRAMES`, `COLOUR_CHECK_REJECT_MAX` | 30, 0.85 (start value: the runs that missed their sign 96-97%, the worst that worked 87%) | `tools/tune_colors.py --check` |
 | `ROAD_GREEN_H_MIN`/`MAX`, `ROAD_GREEN_S_MIN` | 35/75, 30 (MEASURED) | `mask_road` (front) |
 | `DASH_LAB_B_MIN` | 145 (MEASURED) | `mask_dash` |
 | `WHITE_S_MAX`, `WHITE_V_REL`, `WHITE_V_PCT` | 50, 0.8, 95 | `mask_white` |
@@ -885,7 +896,7 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 | --- | --- |
 | `tools/record.py` (`--side`) | Record the front camera (and the side camera on the same clock) |
 | `tools/replay.py` (`--save`, `--screen`) | Front perception → fusion → lane drive → mix, signs and location on a recording; `--screen` runs `tools/replay_screen.py` on the 7" display with loop-log telemetry |
-| `tools/tune_colors.py` (`--survey`) | Guided colour tuning on the display (yellow, road, PAUSE red); APPLY writes `config.py`. Taps don't set the road's dark cut limits; `--survey` prints the raw Otsu cut over recordings, how often `ROAD_V_T_MIN`/`MAX` clip it, and the lane found |
+| `tools/tune_colors.py` (`--survey`, `--check`) | Guided colour tuning on the display (yellow, road, PAUSE red); APPLY writes `config.py`. Taps don't set the road's dark cut limits; `--survey` prints the raw Otsu cut over recordings, how often `ROAD_V_T_MIN`/`MAX` clip it, and the lane found. `--check` is the colour check (live, or on recordings): the share of the road `ROAD_S_MAX` turns away, the road's saturation, lane conf and the exposure lock |
 | `tools/compare_cuts.py` | Fixed 146, raw Otsu and the `ROAD_V_T_MIN`-`MAX` clamp compared per recording (lane found, lane conf p10 / p50, crossing and flare cue frames) and the false cues on `test/data/seam/`; prints only |
 | `tools/calibrate.py`, `tools/calib_ui.py` | Front camera calibration (below) |
 | `tools/config_writer.py` | Writes named values into `config.py` (backup `config.py.bak`) |
@@ -899,7 +910,7 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 | `tools/calib_status.py`, `tools/guide_draw.py`, `tools/recording.py`, `tools/ui_demo.py`, `tools/make_board.py` | Shared helpers, demo packets, the printable calibration board |
 
 **Tools menu** (`python -m tools.menu`): DRIVE, CAMERA CHECK, CALIBRATE,
-STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS. The tile that
+STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS, COLOUR CHECK. The tile that
 needs doing is outlined (camera check older than `CALIB_CHECK_MAX_AGE_H`, or
 the steering test not yet run). Screen tools take the display over; terminal
 tools keep the menu with a STOP button. The menu re-reads `config.py` when a
@@ -908,7 +919,7 @@ tool returns.
 **Order of testing on the robot**
 
 1. Record the course in room light and in daylight; tune colours on the
-   recordings; compare exposure modes under changing daylight (P2b).
+   recordings; run the colour check in each new light (P2b).
 2. Front camera: board session (`calib_ui`), then the camera check before every
    session.
 3. Signs: collect, sort, train, check held-out accuracy.

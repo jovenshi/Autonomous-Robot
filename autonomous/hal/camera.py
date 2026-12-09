@@ -5,8 +5,8 @@ CameraStream runs one camera in its own thread:
 The newest result overwrites the older one; nothing queues.
 
 CsiSource (Picamera2, front) and UsbSource (OpenCV V4L2, side) expose the same
-five methods, so CameraStream never knows which one it has:
-    open(), read(), get_exposure(), set_exposure(exposure_us, gain), close()
+six methods, so CameraStream never knows which one it has:
+    open(), read(), get_exposure(), get_colour(), set_exposure(exposure_us, gain), close()
 
 Both sources start with auto-exposure on, so hal/exposure.py can let it
 settle and then lock it with set_exposure().
@@ -135,6 +135,17 @@ class CsiSource:
         md = self._metadata
         return md.get("ExposureTime"), md.get("AnalogueGain")
 
+    def get_colour(self):
+        # White balance and light estimate from the newest frame's metadata,
+        # for the exposure lock's record: colour gains (red, blue), colour
+        # temperature (K), lux and digital gain; None where not reported.
+        md = self._metadata
+        gains = md.get("ColourGains")
+        return {"colour_gains": list(gains) if gains is not None else None,
+                "colour_temp_k": md.get("ColourTemperature"),
+                "lux": md.get("Lux"),
+                "digital_gain": md.get("DigitalGain")}
+
     def set_exposure(self, exposure_us, gain):
         # Manual exposure; auto-exposure and auto white balance off.
         # White balance is frozen at the newest frame's colour gains.
@@ -214,6 +225,10 @@ class UsbSource:
             exposure = self.cap.get(cv2.CAP_PROP_EXPOSURE)
             gain = self.cap.get(cv2.CAP_PROP_GAIN)
         return exposure * self.cfg.USB_EXPOSURE_UNIT_US, gain
+
+    def get_colour(self):
+        # The webcam's white balance isn't read back: nothing to record.
+        return {}
 
     def set_exposure(self, exposure_us, gain):
         # Manual exposure; auto-exposure and auto white balance off.

@@ -1,7 +1,7 @@
 # 021: The course has daylight from windows
 
 - **Date:** 2026-11-30
-- **Status:** decided
+- **Status:** decided; P2b amended by 027 (the colour lock, not the exposure mode)
 
 ## Decision
 

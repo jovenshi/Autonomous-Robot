@@ -311,6 +311,16 @@ def test_real_recording_is_replayable(tmp_path):
     meta = read_meta(path)
     assert meta["mode"] == "DRIVE" and meta["loop_log"] == "logs/run.csv"
     assert json.load(open(os.path.join(path, "meta.json")))["camera"] == "front"
+    assert "exposure_lock" not in meta              # main.py never locked
+
+
+def test_front_meta_holds_the_exposure_lock(tmp_path):
+    recorder = RunRecorder(str(tmp_path), config)
+    recorder.exposure_lock = {"exposure_us": 9982, "gain": 2.89, "colour_gains": [1.9, 1.6]}
+    path = recorder.start("DRIVE", with_side=True)
+    recorder.close()
+    assert read_meta(path)["exposure_lock"] == recorder.exposure_lock
+    assert "exposure_lock" not in read_meta(os.path.join(path, "side"))
 
 
 # ---------------------------------------------------------------- hand driving in main

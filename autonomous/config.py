@@ -139,6 +139,12 @@ YELLOW_H_MAX = 31
 YELLOW_S_MIN = 110
 YELLOW_V_MIN = 70
 ROAD_S_MAX = 90
+# Colour check (python -m tools.tune_colors --check): run in new lighting.
+COLOUR_CHECK_FRAMES = 30        # frames checked (1 s at CAM_FPS)
+COLOUR_CHECK_REJECT_MAX = 0.85  # share of the dark, not green lane region ROAD_S_MAX turns away; over it the check fails.
+# Start value from the first 30 frames of each recording (2026-12-01 to 12-08): the two runs that
+# missed their sign (run_20261208_155850, 155916, bluer lock) 96-97%; run_20261201_211613 87% (pass
+# started late, -1.05 m); every other run that worked 0-83%. Recheck when new lighting is recorded.
 # The road's dark cut is Otsu on the lane region's V each frame, clamped to
 # ROAD_V_T_MIN-ROAD_V_T_MAX (perception/color.road_v_cut). Set from the Otsu
 # survey (python -m tools.tune_colors --survey) of the test-room recordings

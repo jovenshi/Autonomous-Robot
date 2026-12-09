@@ -6,6 +6,8 @@ Stop main.py first (it owns the camera), then from the autonomous/ folder:
     python -m tools.tune_colors                                  # live camera
     python -m tools.tune_colors recordings/front_20261011_140000 # a recording
     python -m tools.tune_colors --survey recordings/run_A recordings/run_B
+    python -m tools.tune_colors --check                          # colour check, live
+    python -m tools.tune_colors --check recordings/run_A         # ... or on recordings
 
 or tap TUNE COLOURS in tools/menu.py. Put the robot on the course where it
 sees the yellow line and the road, as it does when driving.
@@ -33,6 +35,15 @@ along the bottom: tap a value, then -/+. The tint shows where the test
 passes, worked out by the real perception/color.py code; MASK shows the bare
 mask, where speckle is easier to see. A step without taps keeps its values.
 
+--check (no display) is the colour check to run in new lighting, with the
+robot on the road as for a run: over COLOUR_CHECK_FRAMES frames it prints
+how much of the road ROAD_S_MAX turns away as too colourful, the road's
+median saturation and lane conf; live, also what the exposure lock took.
+A lock with a bluer white balance makes the blue-grey road more saturated
+and the road mask loses it: the junction flare comes late and the sign is
+missed (2026-12-08, BUILD_STATUS row 43). Over COLOUR_CHECK_REJECT_MAX the
+check fails: close the blinds or restart for a fresh lock, then check again.
+
 The live camera's exposure is locked after CAM_WARMUP_S, as main.py does,
 so the view looks like what the robot sees when driving.
 
@@ -43,6 +54,7 @@ values in the terminal.
 The white mask (WHITE_*) is not tuned here: nothing uses it any more.
 """
 import argparse
+import itertools
 import os
 import sys
 import time
@@ -56,6 +68,7 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import config  # noqa: E402
+from hal.exposure import lock_text  # noqa: E402
 from perception.color import (front_lane_roi, make_front_masks, mask_red,  # noqa: E402
                               mask_road, mask_yellow, road_v_cut)
 from perception.front_lane import LaneTracker, process_front_lane  # noqa: E402
@@ -268,6 +281,57 @@ def print_survey(rows, cfg):
     every = np.concatenate([r["otsu"] for r in rows])
     print(f"All frames: raw Otsu {every.min()}-{every.max()}. Set the limits in config.py by hand "
           "(see the note there on the side camera's limit).")
+
+
+def road_colour_check(frames, cfg):
+    # Over front frames: {rejected (share of the lane region's dark, not
+    # green pixels that ROAD_S_MAX turns away), road_s (their median
+    # saturation), conf (median lane conf), frames}.
+    any_s = config_with({"ROAD_S_MAX": 255}, cfg)
+    rejected, road_s, conf, tracker = [], [], [], LaneTracker()
+    for frame in frames:
+        masks = make_front_masks(frame, cfg)
+        h, w = masks.hsv.shape[:2]
+        roi = front_lane_roi(cfg, w, h)
+        x, y, rw, rh = roi
+        v_cut = road_v_cut(masks.hsv, roi, cfg)
+        dark = mask_road(masks.hsv, roi, any_s, v_cut)[y:y + rh, x:x + rw] > 0
+        road = mask_road(masks.hsv, roi, cfg, v_cut)[y:y + rh, x:x + rw] > 0
+        if dark.any():
+            rejected.append(1.0 - road[dark].sum() / dark.sum())
+            road_s.append(float(np.median(masks.hsv[y:y + rh, x:x + rw, 1][dark])))
+        conf.append(process_front_lane(masks, cfg, frame.t, frame.seq, tracker).conf)
+    if not conf:
+        raise SystemExit(f"[{TAG}] No frames to check")
+    median = (lambda v: float(np.median(v)) if v else float("nan"))
+    return {"rejected": median(rejected), "road_s": median(road_s), "conf": median(conf),
+            "frames": len(conf)}
+
+
+def print_colour_check(name, result, cfg, lock=None):
+    # One check's lines; returns whether it passed.
+    ok = result["rejected"] <= cfg.COLOUR_CHECK_REJECT_MAX
+    if lock is not None:
+        print(f"{name}: exposure lock {lock_text(lock)}")
+    print(f"{name}: {result['frames']} frames, road turned away as too colourful "
+          f"{result['rejected']:.0%} (limit {cfg.COLOUR_CHECK_REJECT_MAX:.0%}), road saturation "
+          f"{result['road_s']:.0f} (ROAD_S_MAX {cfg.ROAD_S_MAX}), lane conf {result['conf']:.2f}")
+    print(f"{name}: " + ("colour OK" if ok else
+                         "colour FAILED: the road is too colourful for the road mask. Close the "
+                         "blinds or restart for a fresh lock, then check again"))
+    return ok
+
+
+def live_check_frames(frames, cfg):
+    # The next COLOUR_CHECK_FRAMES distinct frames from a started LiveFrames.
+    out, last_seq = [], None
+    while len(out) < cfg.COLOUR_CHECK_FRAMES:
+        frame = frames.latest()
+        if frame is not None and frame.seq != last_seq:
+            out.append(frame)
+            last_seq = frame.seq
+        time.sleep(0.005)
+    return out
 
 
 # ---------------------------------------------------------------- frame sources
@@ -756,9 +820,18 @@ def main(argv=None):
                                                 "(default: the live front camera)")
     p.add_argument("--survey", nargs="+", metavar="RECORDING",
                    help="no display: print the raw Otsu road cut over these recordings")
+    p.add_argument("--check", nargs="*", metavar="RECORDING",
+                   help="no display: the colour check, live (no recordings) or on the first "
+                        "COLOUR_CHECK_FRAMES frames of each recording")
     args = p.parse_args(argv)
     if args.survey:
         print_survey(survey_road_cut(args.survey, config), config)
+        return
+    if args.check:
+        for rec in args.check:
+            frames = itertools.islice(iter_frames(rec, skip_missing=True), config.COLOUR_CHECK_FRAMES)
+            print_colour_check(os.path.basename(os.path.normpath(rec)),
+                               road_colour_check(frames, config), config)
         return
     if args.recording:
         frames = RecordingFrames(args.recording)
@@ -775,6 +848,13 @@ def main(argv=None):
                 pass
             raise SystemExit(f"[{TAG}] The camera did not open ({e}). Is main.py or another "
                              "camera program still running?")
+    if args.check is not None:
+        try:
+            print_colour_check("live", road_colour_check(live_check_frames(frames, config), config),
+                               config, frames.exposure.lock_info)
+        finally:
+            frames.stop()
+        return
     app = TuneApp(config, frames)
     try:
         if not run(app, config):

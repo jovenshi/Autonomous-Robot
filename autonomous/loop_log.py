@@ -1,7 +1,9 @@
 """Per-loop CSV log, for comparing tuning runs (e.g. KD_YAW on vs off).
 
 One file per run in LOOP_LOG_DIR, named by start time. Line 1 is a comment
-with the gains in use, line 2 the column names, then one row per control
+with the gains in use and, when the front camera locked its exposure, the
+lock's values (lock_exposure_us=..., lock_colour_gains=red/blue, ...: see
+hal/exposure.py), line 2 the column names, then one row per control
 loop. Rows go through Python's file buffer with no flush per row, so the
 control loop never waits on the SD card; close() (called by shutdown)
 flushes the rest.
@@ -24,6 +26,8 @@ import csv
 import datetime
 import os
 
+from hal.exposure import lock_text
+
 COLUMNS = ("t", "state", "lateral_err_m", "heading_err_rad", "lane_conf",
            "yaw_deg", "yaw_rate_dps", "imu_valid", "steer", "speed",
            "mode", "zone", "s", "loc_source", "sign", "side_surface", "side_edge", "side_err_m",
@@ -31,9 +35,11 @@ COLUMNS = ("t", "state", "lateral_err_m", "heading_err_rad", "lane_conf",
 GAINS = ("KD_YAW", "KP_LAT", "KH", "CRUISE_SPEED")
 
 
-def gains_line(cfg):
-    # "# KD_YAW=0.004 KP_LAT=4.0 KH=0.8 CRUISE_SPEED=0.7"
-    return "# " + " ".join(f"{name}={getattr(cfg, name)}" for name in GAINS)
+def gains_line(cfg, lock=None):
+    # "# KD_YAW=0.004 KP_LAT=4.0 KH=0.8 CRUISE_SPEED=0.7", then lock (the
+    # front ExposureControl.lock_info, or None) as lock_<key>=<value> items.
+    line = "# " + " ".join(f"{name}={getattr(cfg, name)}" for name in GAINS)
+    return line + (" " + lock_text(lock, "lock_") if lock else "")
 
 
 def read_loop_log(path, t0=float("-inf"), t1=float("inf")):
@@ -58,13 +64,14 @@ def read_loop_log(path, t0=float("-inf"), t1=float("inf")):
 
 
 class LoopLog:
-    def __init__(self, directory, cfg, start=None):
+    def __init__(self, directory, cfg, start=None, lock=None):
         # start: datetime used for the file name; now by default.
+        # lock: the front camera's ExposureControl.lock_info, or None.
         start = start or datetime.datetime.now()
         os.makedirs(directory, exist_ok=True)
         self.path = os.path.join(directory, start.strftime("run_%Y%m%d_%H%M%S.csv"))
         self._file = open(self.path, "w", newline="")
-        self._file.write(gains_line(cfg) + "\n")
+        self._file.write(gains_line(cfg, lock) + "\n")
         self._writer = csv.writer(self._file)
         self._writer.writerow(COLUMNS)
 

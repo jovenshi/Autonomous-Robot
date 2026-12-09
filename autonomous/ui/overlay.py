@@ -2,10 +2,6 @@
 lives here, so the robot's display and tools/replay.py can show identical
 debug views.
 
-TODO: tools/debug_draw.py is to be replaced by this module in a follow-up
-task (tools/replay.py switches to draw_front_overlay; tools/tune_colors.py has).
-replay already draws sign annotations with draw_annotations.
-
 Geometry comes in processed-image pixels (the 320 x 240 view each camera
 result carries, from the same frame the observations were measured on).
 The screen enlarges the view first and passes scale (display px per view
@@ -125,6 +121,16 @@ def draw_sign_panel(img, rect, view, sign, vote, cfg):
     for i, (name, score) in enumerate(scores):
         draw_text(img, f"{name.lower()}  {score:+.2f}", (tx, y + 46 + i * 15), 12,
                   TEXT if i == 0 else MUTED)
+
+
+def draw_lines(img, lines, scale=1.0):
+    # Status text lines down the top-left corner (the tools' readouts), each
+    # on a darkened strip so it reads on any background.
+    size, step = int(STRIP_TEXT * scale), int((STRIP_TEXT + 4) * scale)
+    for i, text in enumerate(lines):
+        top = i * step
+        img[top:top + step, :] = (img[top:top + step, :] * 0.4).astype(img.dtype)
+        draw_text(img, text, (int(4 * scale), top + step - int(4 * scale)), size, TEXT)
 
 
 def mark_stale(img, age_s):

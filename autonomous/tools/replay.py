@@ -53,9 +53,8 @@ from perception.front_lane import LaneTracker
 from perception.pipeline import process_front_frame
 from perception.signs import crop_sign, normalise_crop, open_sign_model, process_signs, sign_label
 from robot_types import State
-from tools.debug_draw import draw_lane, lane_text, put_lines
 from tools.recording import iter_frames
-from ui.overlay import draw_annotations
+from ui.overlay import draw_annotations, draw_front_overlay, draw_lines
 
 WINDOW = "replay"
 
@@ -128,23 +127,25 @@ def sign_panel(sign, crop, size, cfg):
     lines = [f"sign: {sign_label(sign.sign, cfg)}" if crop is not None else "no candidate"]
     lines += [f"{name.lower():<9}{score:+6.2f}"
               for name, score in sorted(sign.scores, key=lambda item: -item[1])]
-    return put_lines(panel, lines)
+    draw_lines(panel, lines)
+    return panel
 
 
 def compose(result, drive, motor, cfg, sign=None, crop=None, loc=None):
     # The picture for one frame: lane drawing with the location and sign
     # annotations, and the sign panel beside it. Twice the view size.
-    img = draw_lane(result.view, result.lane, cfg.FRONT_BANDS)
+    img = result.view.copy()
+    draw_front_overlay(img, result)                    # centreline, lane, lateral / heading / conf
     if result.location is not None:
         draw_annotations(img, result.location.annotations)
     if sign is not None:
         draw_annotations(img, sign.annotations)
-    lines = lane_text(result.lane) + [f"steer {drive.steer:+.2f}  speed {drive.speed:.2f}",
-                                      f"L {motor.left:+.2f}  R {motor.right:+.2f}"]
+    lines = [f"steer {drive.steer:+.2f}  speed {drive.speed:.2f}",
+             f"L {motor.left:+.2f}  R {motor.right:+.2f}"]
     if loc is not None:
         lines.append(f"s {'--' if loc.dist_to_centre_m is None else f'{-loc.dist_to_centre_m:+.2f}'}"
                      f"  {loc.zone.name}")
-    img = put_lines(img, lines)
+    draw_lines(img, lines)
     if sign is not None:
         img = np.hstack([img, sign_panel(sign, crop, img.shape[0], cfg)])
     return cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST)

@@ -18,12 +18,12 @@ lists only where the two differ; anything not listed matches.
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 8 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
   (row 41 added in P1, row 42 in turn step 1, row 43 in turn step 2, rows 44 and 45 in their own PRs).
-  **Open now:** 1 bug, 0 not built, 1 rule breach, 0 naming, 0 dead code.
+  **Open now:** 1 bug, 0 not built, 0 rule breaches, 0 naming, 0 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
   kept on purpose (decision 012). Closed with the cruise speed change: row 40.
   Closed in turn step 1: row 7. Closed in its own PR: row 42. Closed in turn step 2:
-  rows 5, 6. Closed in turn step 3: row 4. Closed in P2c: row 43. Closed in its own PR: row 45. Closed in the status cleanup: rows 18-22, 38, 39. Closed in P4: rows 15, 33. Closed in P4b: row 1. Closed in the small rows: 16, 17, 24, 25, 41 fixed, 37 kept on purpose.
+  rows 5, 6. Closed in turn step 3: row 4. Closed in P2c: row 43. Closed in its own PR: row 45. Closed in the status cleanup: rows 18-22, 38, 39. Closed in P4: rows 15, 33. Closed in P4b: row 1. Closed in the small rows: 16, 17, 24, 25, 41 fixed, 37 kept on purpose. Closed in its own PR: row 14.
   "Not built" is a fifth category used here for designed states that raise.
 - **Biggest items:** the steering-test bias (row 44); side fixes are on with edges measured
   on the new mount and the pivot point rechecked (row 1 fixed, decision 031).
@@ -55,7 +55,7 @@ nothing reaches it, or it only served a dropped design item.
 | 11 | `control/manual.py:17`, `ui/gamepad.py:23`, `ui/panels.py:27` | No duplicate variables | `MANUAL_STATES`, `START_STATES`, `HAND_STATES` are the same tuple (IDLE, SAFE_STOP) three times | rule breach, **fixed** (P1) | One `WAITING_STATES` in `robot_types.py`, imported |
 | 12 | `tools/replay.py:228`, `tools/replay_screen.py:616` | No duplicate helpers | Two `open_model` functions doing the same thing (load the sign model, or None with a note) | rule breach, **fixed** (P1) | One `perception/signs.open_sign_model` for these and `main._open_sign_model`; each caller passes its own message |
 | 13 | `tools/replay_screen.py:76`, `tools/steer_report.py:318` | No duplicate helpers | Two `read_loop_log` functions that both parse the loop-log CSV and skip `#` lines | rule breach, **fixed** (P1) | One `loop_log.read_loop_log`; `steer_report.latency_columns` picks its columns from it |
-| 14 | `tools/replay.py:56` (`tools/debug_draw.py`) | One drawing module (`ui/overlay.py`) shared by display and replay | Replay still draws the lane with the stop-gap `debug_draw.py` | rule breach | Move lane drawing to `ui/overlay.py`, delete `debug_draw.py` |
+| 14 | `tools/replay.py:56` (`tools/debug_draw.py`) | One drawing module (`ui/overlay.py`) shared by display and replay | Replay still draws the lane with the stop-gap `debug_draw.py` | rule breach, **fixed** (row 14) | Replay draws with `ui/overlay.draw_front_overlay` and `draw_lines` (the tools' readout lines, moved there); `debug_draw.py` deleted (owner's go) |
 | 15 | `perception/side_surface.py:46` | Colour work in `color.py`; masks made once per frame | `_mean_v` converts the side frame to HSV a second time (`make_side_masks` already did) | rule breach, **fixed** (P4) | `make_side_masks` returns `mean_v` (with the skirt left out); `_mean_v` is gone |
 | 16 | core functions with no direct test: `estimation/road_yaw.py:24` `off_road_deg`, `behavior/state_machine.py:257` `set_hand_driven`, `estimation/health.py:52` `fps_min`, `perception/color.py:64, 88, 103` (`mask_dash`, `mask_dark_lines`, `roi_brightness`; `road_v_cut` has had its own test since P2), `perception/front_lane.py:86, 111` (`band_to_ground`, `fit_rms`), `perception/signs.py:153` `make_hog`, `ui/overlay.py:102, 121` | Test before merging | Each is covered only through its callers. About 120 public functions in `tools/` are named in no test either (most in `calibrate.py`, `steer_report.py`, `guide_draw.py`, `replay_screen.py`) | rule breach (minor), **fixed** (small rows) | `test/test_core_functions.py` tests each core one directly; the tools are tested as they change |
 | 17 | `behavior/state_machine.py:168`, `robot_types.py:261` | Names say what they mean | `turn_point_ready` means "reached the TURN zone" but `_pass_target` uses it to mean "past the junction" (it is reached only after the APPROACH and CROSS zones are ruled out) | naming, **fixed** (small rows) | `_pass_target` now tests the zone too: CONTINUE with `turn_point_ready` is past the junction (the flag's name is right: it means the TURN zone was reached) |

@@ -120,14 +120,33 @@ def test_side_resume_goes_to_the_next_spot(cfg, capsys):
     finish_fit(again)
 
 
-def test_live_board_turns_frames_upright(cfg):
-    upright = side_board_image(*SIDE_SPOTS[1][:2])
+def test_live_board_turns_full_size_frames_upright(cfg):
+    upright = side_board_image(*SIDE_SPOTS[1][:2], scale=3.2)
     raw = cv2.rotate(upright, cv2.ROTATE_90_CLOCKWISE)  # as the webcam, mounted on its side, gives it
     live = side_calib_ui.SideLiveBoard.__new__(side_calib_ui.SideLiveBoard)
     live.cfg = cfg
     view = live._detect(types.SimpleNamespace(image=raw, t=1.0))
-    assert view.image.shape == (320, 240, 3) and np.array_equal(view.image, upright)
-    assert view.corners is not None
+    assert view.image.shape == (1024, 768, 3) and np.array_equal(view.image, upright)
+    full = calibrate.find_board_corners(upright, cfg.CALIB_PATTERN)  # what CAPTURE finds
+    assert np.abs(view.corners - full).max() < 2.0    # px; the half-size search, scaled back
+
+
+def test_full_size_session_draws_the_outline_in_photo_px(cfg):
+    cam = FakeCamera(cfg)
+    app = side_calib_ui.SideCalibApp(cfg, cam)
+    cam.show(side_board_image(*SIDE_SPOTS[0][:2], scale=3.2))
+    app.press("start")
+    assert calibrate.read_session(app.folder)[0]["frame_size"] == [768, 1024]
+    for near, ahead, _ in SIDE_SPOTS:
+        cam.show(side_board_image(near, ahead, scale=3.2))
+        app.press("capture")
+        app.press("keep")
+    finish_fit(app)
+    assert app.result["check"]["passed"]
+    app.press("apply")
+    app.go("place")
+    drawn(app)
+    assert app.live_fit[0] == pytest.approx(480 / 1024)
 
 
 if __name__ == "__main__":

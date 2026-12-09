@@ -106,13 +106,14 @@ CALIB_HOLDOUT_TOL_M = 0.005     # m; mean error on the held-back photo for a PAS
 # rear-axle mark (0 under the centreline): (near_m: tape reading at the
 # board's nearest row of inner corners; lateral_m: board centre, m ahead (+)
 # or behind (-) the tape; role). The board lies long side along the robot.
-# A near row just clear of the robot and a far row, around the rear axle
-# where the crossing road's yellow line is read for the pivot; the check is
-# held back from the fit.
+# Chosen 2026-12-09 from what the camera sees (from one board, about): the
+# view is 20-24 cm along the robot close in (about -2 to +20 cm from the rear
+# axle), 31 cm at 36 cm out, 43 cm at 52 cm out. So close in the board fits
+# only centred about 8 cm ahead; further out there is room either side.
 CALIB_SIDE_POSITIONS = (
-    (0.29, -0.08, "fit"), (0.29, 0.00, "fit"), (0.29, 0.08, "fit"),
-    (0.43, -0.06, "fit"), (0.43, 0.06, "fit"),
-    (0.35, -0.03, "check"),
+    (0.29, 0.08, "fit"), (0.42, 0.03, "fit"), (0.42, 0.14, "fit"),
+    (0.50, 0.00, "fit"), (0.50, 0.16, "fit"),
+    (0.36, 0.09, "check"),
 )
 CALIB_SIDE_HOLDOUT_TOL_M = 0.01 # m; mean error on the side check photo for a PASS (the pivot lands 0-1.4 cm from the centre)
 CALIB_CHECK_TOL_M = 0.005       # m; mean error for the pre-session check to PASS

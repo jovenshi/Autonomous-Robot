@@ -20,16 +20,17 @@
   the fit's forward distance already counts from it; nothing read the value.
 - Done when the held-out board reads within 1 cm, mean corner error
   (`CALIB_SIDE_HOLDOUT_TOL_M`).
-- Corners are found on the 240 × 320 frames perception uses; the 1024 × 768
-  capture is the fallback if the board isn't found on them.
+- Photos are taken at `SIDE_CAPTURE_SIZE` (768 × 1024 upright) and their
+  corners scaled down to the 240 × 320 frames perception uses, where the fit
+  is made. The live view searches a half-size frame.
 - Spots are placed and measured as for the front, with the tape run out to
   the right along a mark of the rear-axle line (0 under the centreline): the
   board long side along the robot, the tape reading at its nearest row of
   inner corners, and how far its centre sits ahead or behind the tape. The
   fit takes the board's orientation from the photo.
-- Spots (`CALIB_SIDE_POSITIONS`): five fit boards in two rows beside the
-  robot, nearest rows at 29 and 43 cm on the tape, centres −0.08 to +0.08 m
-  ahead of the tape, and one check board (35 cm, −0.03 m).
+- The letter-size board stays (owner's call). Spots (`CALIB_SIDE_POSITIONS`)
+  fit the view: one close in (nearest row 29 cm, centre +0.08 m), two each
+  at 42 and 50 cm (centres 0 to +0.16 m), and the check at 36 cm, +0.09 m.
 
 ## Why
 
@@ -39,7 +40,16 @@
   the board run easier: the map shows where each board goes, the live view
   shows when it is found, and a bad spot can be retaken from the results.
   A subclass in its own file keeps side branches out of the front's screens.
-- Perception's own frames carry no scaling step between the fit and its use.
+- The fit is made in perception's own frames, so nothing scales it before
+  use. The photos can't be taken at that size: on 2026-12-09 a board 42-53 cm
+  out was found in neither search at 240 × 320, but at 768 × 1024 by the full
+  search (4 ms; the fast search missed it there too). With the live view
+  searching half-size frames it was found in all 65 frames over 5 s.
+- The view is narrow close in (from the first board, about: 20-24 cm along
+  the robot, −2 to +20 cm from the rear axle; 31 cm at 36 cm out; 43 cm at
+  52 cm out), so close to the robot the 22 cm board fits only centred about
+  8 cm ahead. Turned down: a smaller side board (25 mm squares) that would
+  reach the axle close in; the fit covers the last 2-3 cm instead.
 - Measuring as for the front (owner's call, after a first try): one way to
   place and read a board for both cameras. The first side layout (long side
   out, the rearmost row measured from the axle mark, the centre read on the

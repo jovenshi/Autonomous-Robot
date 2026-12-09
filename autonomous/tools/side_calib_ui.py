@@ -71,22 +71,27 @@ SIDE_TIPS = {
 
 
 class SideLiveBoard(LiveBoard):
-    """The side webcam in its own thread, each frame turned upright (as side
-    perception sees it) and searched for the board."""
+    """The side webcam in its own thread at SIDE_CAPTURE_SIZE (not shrunk:
+    far boards are only found at this size), each frame turned upright and
+    searched for the board at half size: the full search (the fast one misses
+    far boards) takes about 0.4 s a frame at full size with no board, 0.12 s
+    at half. CAPTURE searches the full-size frame."""
 
     def __init__(self, cfg, source=None):
         from hal.camera import CameraStream, UsbSource
         self.cfg = cfg
         self.slot = LatestValue()
-        source = source or UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
-                                     cfg.SIDE_CAPTURE_SIZE)
+        source = source or UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_CAPTURE_SIZE,
+                                     cfg.SIDE_CAM_FOURCC, cfg, cfg.SIDE_CAPTURE_SIZE)
         self.stream = CameraStream(source, self._detect, self.slot, "side", cfg)
 
     def _detect(self, frame):
         from perception.side_surface import upright
         image = upright(frame.image, self.cfg)
-        corners = calibrate.find_board_corners(image, self.cfg.CALIB_PATTERN, fast=True)
-        return BoardView(image, corners, frame.t)
+        half = cv2.resize(image, (image.shape[1] // 2, image.shape[0] // 2),
+                          interpolation=cv2.INTER_AREA)
+        corners = calibrate.find_board_corners(half, self.cfg.CALIB_PATTERN)
+        return BoardView(image, None if corners is None else corners * 2 + 0.5, frame.t)
 
 
 class SideCalibApp(CalibApp):
@@ -173,8 +178,10 @@ class SideCalibApp(CalibApp):
         found = self._draw_live(live, view)
         expected = calibrate.side_expected_corners(self.cfg, near, lat)
         if expected is not None and view is not None:
-            scale, offset = self.live_fit
-            _draw_outline(live, expected * scale + offset, self.cfg.CALIB_PATTERN, 1.0, PURPLE)
+            scale, offset = self.live_fit            # photo px -> screen
+            to_photo = view.image.shape[1] / calibrate.side_view_size(self.cfg)[0]
+            _draw_outline(live, expected * to_photo * scale + offset, self.cfg.CALIB_PATTERN, 1.0,
+                          PURPLE)
         done = {i for i in range(len(self.positions())) if self._row_for_spot(i) is not None}
         draw_plan(img, (LIVE_W + 8, 44, MAIN_W - LIVE_W - 16, img.shape[0] - 92),
                   self.positions(), self.spot, done, self.square_m)

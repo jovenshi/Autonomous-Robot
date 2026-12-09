@@ -43,8 +43,10 @@ Session folder (written by calib_ui.py; can be made by hand):
 Assumes the boards lie flat on the mat and the camera does not move between
 photos. Bands keep the rows of the current FRONT_BANDS unless --new-rows.
 
-A side session (side_...) is the same folder with upright side frames
-(240 x 320, as side perception sees them). A side spot is measured as a
+A side session (side_...) is the same folder with upright side photos at
+SIDE_CAPTURE_SIZE (768 x 1024 upright: far boards are not found in the
+240 x 320 frames perception uses); their corners are scaled down to those
+frames for the fit. A side spot is measured as a
 front one, with the tape run out to the right along a mark of the rear-axle
 line (0 under the centreline) instead of forward: near_m is the tape reading
 at the board's nearest row of inner corners (the row closest to the robot),
@@ -757,22 +759,32 @@ def lens_folder_corners(folder, pattern):
 
 # ---------------------------------------------------------------- side camera (turn step 6)
 
+def side_view_size(cfg):
+    # (width, height) of the upright side frames perception works on.
+    w, h = cfg.SIDE_SIZE
+    return (h, w) if cfg.SIDE_ROTATE in ("cw", "ccw") else (w, h)
+
+
 def fit_side_session(folder, cfg):
-    # The side camera's ground fit: one homography from upright side px to
-    # (forward_m, lateral_m) from the rear axle, each board scored as for
-    # the front. A result dict, also written to result.json with a preview.png.
+    # The side camera's ground fit: one homography from upright side px (the
+    # frames perception works on; the photos may be larger, as captured, and
+    # their corners are scaled down) to (forward_m, lateral_m) from the rear
+    # axle, each board scored as for the front. A result dict, also written
+    # to result.json with a preview.png.
     meta, rows = read_session(folder)
-    size = tuple(meta["frame_size"])
+    size = side_view_size(cfg)
     boards = load_boards(folder, meta, rows, size, side=True)
     need_fit_boards(boards, cfg)
     H, rms = fit_boards(boards)
     result = {"folder": folder, "H": H.tolist(), "rms_m": rms, "frame_size": list(size),
-              "boards": [_board_summary(b) for b in boards], "square_m": meta["square_m"]}
+              "photo_size": meta["frame_size"], "boards": [_board_summary(b) for b in boards],
+              "square_m": meta["square_m"]}
     result["check"] = _check_summary(result["boards"], cfg, cfg.CALIB_SIDE_HOLDOUT_TOL_M)
     with open(os.path.join(folder, RESULT_JSON), "w") as f:
         json.dump(result, f, indent=2)
     first = next(b for b in boards if b.grid is not None)
-    image = cv2.imread(os.path.join(folder, first.name), cv2.IMREAD_COLOR)
+    image = cv2.resize(cv2.imread(os.path.join(folder, first.name), cv2.IMREAD_COLOR), size,
+                       interpolation=cv2.INTER_AREA)
     cv2.imwrite(os.path.join(folder, PREVIEW_PNG), draw_side_preview(image, H, boards))
     return result
 
@@ -808,9 +820,9 @@ def side_report_lines(result, cfg):
 
 
 def side_expected_corners(cfg, near_m, lateral_m):
-    # Where a board at this side spot should appear (upright side px, (N, 2)
-    # in the front's corner order), from the saved SIDE_GROUND_H; None
-    # before the first side fit.
+    # Where a board at this side spot should appear (upright side px of
+    # side_view_size, (N, 2) in the front's corner order), from the saved
+    # SIDE_GROUND_H; None before the first side fit.
     if cfg.SIDE_GROUND_H is None:
         return None
     rows, cols = cfg.CALIB_PATTERN[1], cfg.CALIB_PATTERN[0]
@@ -824,11 +836,12 @@ def side_config_values(result):
 
 
 def grab_side_frame(cfg):
-    # One upright side frame, as side perception sees it, after CAM_WARMUP_S
-    # of frames so the webcam's own auto exposure has settled.
+    # One upright side frame at SIDE_CAPTURE_SIZE (the whole sensor, not
+    # shrunk: far boards are only found at this size), after CAM_WARMUP_S of
+    # frames so the webcam's own auto exposure has settled.
     from hal.camera import UsbSource
     from perception.side_surface import upright
-    source = UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
+    source = UsbSource(cfg.SIDE_CAM_DEVICE, cfg.SIDE_CAPTURE_SIZE, cfg.SIDE_CAM_FOURCC, cfg,
                        cfg.SIDE_CAPTURE_SIZE)
     source.open()
     try:
@@ -859,7 +872,7 @@ def capture_side(cfg, spot, folder=None, near_m=None, lateral_m=None, image=None
     name = f"board_{spot:02d}.png"
     row = {"image": name, "near_m": listed_near if near_m is None else near_m,
            "lateral_m": listed_lat if lateral_m is None else lateral_m, "role": role}
-    found = detect_board(image, meta["pattern"], tuple(meta["frame_size"])) is not None
+    found = find_board_corners(image, meta["pattern"]) is not None
     if not found:
         cv2.imwrite(os.path.join(folder, name.replace(".png", "_notfound.png")), image)
         return folder, row, False

@@ -324,18 +324,21 @@ def side_ground_to_image_h():
                               0)[0]
 
 
-def side_board_image(near_m, ahead_m):
+def side_board_image(near_m, ahead_m, scale=1):
     """The 5 x 4 board lying long side along the robot, its nearest inner-corner
     row near_m out from the centreline, its centre ahead_m ahead of the axle
-    line; grass around it and the robot's blue block below."""
+    line; grass around it and the robot's blue block below. scale: a photo
+    that many times the perception frame's size, as the webcam captures it."""
     px_per_m = 2000.0
     tex, sq = board_texture(SIDE_SQUARE, px_per_m, squares=(6, 5))
     g_from_tex = np.array([[1 / px_per_m, 0, ahead_m - 4 * sq / px_per_m],
                            [0, 1 / px_per_m, near_m - 2 * sq / px_per_m],
                            [0, 0, 1]])
-    image = cv2.warpPerspective(tex, side_ground_to_image_h() @ g_from_tex, SIDE_FRAME,
+    to_photo = np.diag([scale, scale, 1.0])
+    size = (int(SIDE_FRAME[0] * scale), int(SIDE_FRAME[1] * scale))
+    image = cv2.warpPerspective(tex, to_photo @ side_ground_to_image_h() @ g_from_tex, size,
                                 flags=cv2.INTER_AREA, borderValue=(60, 160, 80))
-    image[210:, 60:220] = (200, 60, 30)
+    image[int(210 * scale):, int(60 * scale):int(220 * scale)] = (200, 60, 30)
     return image
 
 
@@ -381,6 +384,22 @@ def test_side_fit_matches_virtual_side_camera(tmp_path):
     assert json.load(open(tmp_path / "result.json"))["H"] == result["H"]
     lines = calibrate.side_report_lines(result, cfg)
     assert any("PASS" in text and "limit 10 mm" in text for _, text in lines)
+
+
+def test_side_fit_from_full_size_photos_is_in_perception_px(tmp_path):
+    # Photos at the webcam's capture size (3.2 x): the fit still maps the
+    # 240 x 320 perception frame, and matches the fit from perception-size photos.
+    cfg = side_cfg()
+    make_session(str(tmp_path), cfg, SIDE_SPOTS, None,
+                 lambda near, ahead: side_board_image(near, ahead, 3.2), (768, 1024))
+    result = calibrate.fit_side_session(str(tmp_path), cfg)
+    assert result["frame_size"] == [240, 320] and result["photo_size"] == [768, 1024]
+    assert all(b["found"] for b in result["boards"]) and result["check"]["passed"]
+    H = np.array(result["H"])
+    for forward, lateral in [(0.0, 0.30), (0.05, 0.30), (0.02, 0.36), (0.08, 0.28)]:
+        assert calibrate.image_to_ground(H, [side_project(forward, lateral)])[0] == \
+            pytest.approx([forward, lateral], abs=0.003)
+    assert cv2.imread(str(tmp_path / "preview.png")).shape == (320, 240, 3)
 
 
 def test_side_misplaced_boards_are_flagged_ahead_and_check_fails(tmp_path):

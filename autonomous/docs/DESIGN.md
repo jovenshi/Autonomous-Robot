@@ -1019,6 +1019,18 @@ the crossing road's yellow line through it. `tools/side_calib_ui.py` guides
 it on the display (menu tile SIDE CALIB); `tools/calibrate.py side` does the
 maths and runs from the command line.
 
+The photos are taken at `SIDE_CAPTURE_SIZE` (768 × 1024 upright, the whole
+sensor, not shrunk): a board 42-53 cm out isn't found in the 240 × 320
+frames at all. Their corners are scaled down to the 240 × 320 frames for the
+fit. The live view searches a half-size frame (the fast search misses far
+boards; the full one takes about 0.4 s a frame at full size with no board).
+
+What the camera sees, from the first board (about): 20-24 cm along the robot
+close in (about −2 to +20 cm from the rear axle), 31 cm at 36 cm out, 43 cm
+at 52 cm out. Close in, the letter-size board fits only centred about 8 cm
+ahead; the last 2-3 cm to the axle there are reached by the fit, not by a
+board.
+
 **Setup:** robot on a straight, square to the road; mark the rear-axle line
 on the mat out to the right and lay a tape measure along it, 0 under the
 centreline: the front's tape, turned to the right. Each board is placed and
@@ -1040,7 +1052,7 @@ webcam's frames turned upright) and the side spots, wording, fit and APPLY
 (`SideCalibApp`); `--resume F` carries on a session or refits it.
 
 - Without the display: `python -m tools.calibrate side capture N [--folder F]
-  [--near-m X --lateral-m Y]` takes one upright frame (after `CAM_WARMUP_S`, so the
+  [--near-m X --lateral-m Y]` takes one full-size upright frame (after `CAM_WARMUP_S`, so the
   webcam's auto exposure settles) for spot N of `CALIB_SIDE_POSITIONS`,
   with the real spot if the board isn't on the listed one. It keeps the
   photo only if the whole board is found clear of the robot; a retake of the
@@ -1056,7 +1068,7 @@ webcam's frames turned upright) and the side spots, wording, fit and APPLY
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29 and 43 cm on the tape, centres −0.08 to +0.08 m) and 1 check spot (35 cm, −0.03 m) | `side_calib_ui`, `side capture` |
+| `CALIB_SIDE_POSITIONS` | 5 fit spots (nearest rows at 29, 42 and 50 cm on the tape, centres 0 to +0.16 m ahead) and 1 check spot (36 cm, +0.09 m) | `side_calib_ui`, `side capture` |
 | `CALIB_SIDE_HOLDOUT_TOL_M` | 0.01 m (the pivot lands 0-1.4 cm from the centre today) | `side fit` PASS |
 | `CALIB_SQUARE_M`, `CALIB_PATTERN`, `CALIB_MIN_FIT_BOARDS`, `CALIB_BOARD_*_WARN_M` | shared with the front | detection, fit, hints |
 

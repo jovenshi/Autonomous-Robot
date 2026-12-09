@@ -467,7 +467,7 @@ PIVOT_MAX_DPS = 195             # FITTED: deg/s, the pivot's yaw rate where the 
 # 026 pivots' overshoot (3.5 against 1.7-2.6 deg) and doesn't reproduce the old ones'
 # long swing-backs.
 CAMERA_LATENCY_S = None         # MEASURED: s from motion to the lane estimate in the loop; sim
-SPEED_MPS_PER_UNIT = 0.982      # MEASURED on the mats 2026-12-09: forward m/s per unit of speed command; sim, lane filter
+SPEED_MPS_PER_UNIT = 0.982      # MEASURED on the mats 2026-12-09: forward m/s per unit of speed command; sim and the steering tools (the robot learns its speed from the dashes)
 STEER_TEST_SPEEDS = (0.3,)      # driving speeds tested (speed 0 = pivot is always tested); 0.3 only: the robot drives at 0.3 (CRUISE_SPEED) and the test fits on the mats
 STEER_TEST_STEERS = (0.05, 0.1, 0.2, 0.3)  # steer sizes; each is run left then right
 STEER_TEST_LEAD_S = 0.7         # s straight before each steer pair (baseline)

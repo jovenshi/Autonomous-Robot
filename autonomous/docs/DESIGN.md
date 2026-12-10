@@ -507,11 +507,15 @@ finds.
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 
 Modes change only in IDLE. Signs are read through a whole intersection-quiz
-run and in QUIZ_SIGNS. In DRIVE they are read from `SIGN_READ_START_M` (or
-from the pass's start, if later) until DECIDE, in LANE_FOLLOW and APPROACH;
-the newest voted sign of the pass (not NONE) is held for DECIDE, as the voter
-drops it once the sign leaves the view, and cleared when the pass ends or a
-new run starts (decision 024).
+run and in QUIZ_SIGNS. In DRIVE they are read for the junction ahead: in
+LANE_FOLLOW between passes and once a decided pass is past its junction (TURN
+zone on), and in a pass not yet decided in LANE_FOLLOW and APPROACH until
+DECIDE; never through the junction itself (DECIDE to LANE_FOLLOW). The newest
+voted sign (not NONE) is held for the next DECIDE, as the voter drops it once
+the sign leaves the view, across a pass ending or being lost; DECIDE uses it
+up, and a new run clears it (decisions 024, 038). Some signs leave the view
+by about −1.17 m, soon after a pass starts (−1.30 to −1.34), so reading must
+start before the pass.
 
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
@@ -559,7 +563,8 @@ it supplies a motion recommendation and a status.
 
 ### Action-location cue
 
-The location service supplies it: the sign is voted from READ_SIGN on; DECIDE
+The location service supplies it: the sign is voted before the junction (in
+DRIVE from past the last junction, decision 038); DECIDE
 runs when `pause_point_ready` first holds (the PAUSE zone, s = −0.65); the
 advance ends at s ≥ `TURN_PIVOT_S_M` (s = 0 is the junction centre at the rear
 axle, decision 007; the offset corrects the estimate's error there, decision 018).
@@ -878,7 +883,6 @@ or the course; start values are marked; `None` means not measured.
 | `FLARE_TO_CENTRE_M` | 0.18 m (MEASURED on junction_1-3) | `camera_fix` |
 | `READ_SIGN_LATEST_M`, `ZONE_BOUNDS_M`, `ZONE_REF_X_M` | −0.93; (−0.93, −0.65, −0.55, −0.10, 0.05, 0.35); 0 (MEASURED with a tape) | zones |
 | `SIGN_CUT_EDGE_PX`, `SIGN_CUT_READINGS` | 8, 2 | READ_SIGN from the sign leaving view |
-| `SIGN_READ_START_M` | −1.3 (start value; a LEFT sign read 150 / 150 there on the robot, decision 024) | DRIVE sign reading window |
 | `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES`, `LOCATION_SPEED_STALE_S` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30, 5.0 s | `LocationTracker` |
 | `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
 | `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference: the tests' synthetic junction; the robot reads none |

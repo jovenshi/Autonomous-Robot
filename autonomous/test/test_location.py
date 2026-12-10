@@ -368,6 +368,51 @@ def test_a_pushed_pass_reports_every_zone_in_order_then_waits():
     assert tracker.get().source == "none"
 
 
+def push_to_next_junction(spacing, stop_s):
+    # A pushed pass from -1.25 with the next junction's centre `spacing` m
+    # on: each frame's crossing line is the nearest one in view (0.66-1.29 m
+    # ahead). Returns [(s_true, obs)] up to stop_s.
+    s_true = -1.25
+    tracker, seq = started(config, s=s_true, dashes=true_dashes(s_true))
+    out, t = [], 0.0
+    while s_true < stop_s:
+        s_true, t, seq = s_true + 0.004, t + 1 / 30, seq + 1
+        ahead = [d for d in (-s_true, spacing - s_true) if 0.66 <= d <= 1.29]
+        obs = tracker.update(ev(cross=ahead[0] if ahead else None, seq=seq, t=t,
+                                dashes=true_dashes(s_true)), 0.0, t)
+        out.append((s_true, obs))
+    return out
+
+
+def test_the_next_junction_in_view_ends_the_pass_in_continue():
+    # Demo course: junctions about 1.83 m apart. The next crossing line
+    # comes into view at s +0.54 (CONTINUE): the pass ends on that frame
+    # and the next one starts LOCATION_START_FRAMES frames later, at about
+    # -1.29, long before LOCATION_PASS_END_M (decision 036).
+    spacing = 1.83
+    frames = push_to_next_junction(spacing, 0.70)
+    ended = next(i for i, (_, obs) in enumerate(frames) if obs.dist_to_centre_m is None)
+    s_end, _ = frames[ended]
+    assert s_end == pytest.approx(spacing - 1.29, abs=0.005)
+    assert frames[ended - 1][1].zone == Zone.CONTINUE
+    for _, obs in frames[ended:ended + config.LOCATION_START_FRAMES - 1]:
+        assert obs.dist_to_centre_m is None and obs.zone == Zone.CONTINUE
+    s_true, obs = frames[ended + config.LOCATION_START_FRAMES - 1]
+    assert obs.dist_to_centre_m == pytest.approx(spacing - s_true, abs=0.005)
+    assert obs.dist_to_centre_m > 1.25            # as early as a pass from a straight (-1.26 to -1.34, decision 024)
+    assert not obs.turn_point_ready                                     # a fresh pass
+
+
+def test_a_fix_before_continue_does_not_end_the_pass():
+    # Junctions closer than about 1.64 m: the next line is seen in EXITING,
+    # where it is ignored as before; the pass ends on reaching CONTINUE.
+    frames = push_to_next_junction(1.55, 0.40)
+    for s_true, obs in frames:
+        if s_true < config.ZONE_BOUNDS_M[-1] - 0.005:
+            assert obs.dist_to_centre_m == pytest.approx(-s_true, abs=0.005)
+    assert frames[-1][1].dist_to_centre_m is not None                  # the next pass has started
+
+
 def test_ready_flags_follow_the_zone():
     tracker, seq = started(config, s=-1.0)
     obs = tracker.get()

@@ -44,7 +44,13 @@ made every zone from PAUSE on late.
 
 A pass starts after LOCATION_START_FRAMES camera frames in a row with a fix,
 so one stray frame can't start one, and ends once s passes
-LOCATION_PASS_END_M; the tracker then waits for the next junction. Outside
+LOCATION_PASS_END_M; the tracker then waits for the next junction. It also
+ends on the first camera fix in the CONTINUE zone after the junction: the
+front camera sees 0.66-1.29 m ahead, so a fix there is the next junction,
+and with junctions about 1.8 m apart its pass (and DRIVE's sign reading)
+must start at about -1.3, before LOCATION_PASS_END_M (decision 036). That
+frame reports no pass, so the behaviour sees the old pass end; the fixes
+in a row count towards starting the next one as usual. Outside
 a pass the zone is CONTINUE and s is None. conf falls with the distance
 taken on the learned speed since the last camera fix (dash travel is
 measured, so it doesn't lower conf).
@@ -248,6 +254,11 @@ class LocationTracker:
         self._prev, self._cmd_s = evidence, 0.0
         fix = camera_fix(evidence, self.cfg)
         self.fix_run = self.fix_run + 1 if fix is not None else 0
+        if self.s is not None and fix is not None and self._past_junction():
+            run = self.fix_run
+            self.reset()                   # the next junction is in view (see the docstring)
+            self.fix_run = run
+            return
         if self.s is None:
             if fix is not None and self.fix_run >= self.cfg.LOCATION_START_FRAMES:
                 self.s, self.source = fix
@@ -264,6 +275,10 @@ class LocationTracker:
         self._history.append((evidence.t, self.s))
         if self.s >= self.cfg.LOCATION_PASS_END_M:
             self.reset()
+
+    def _past_junction(self):
+        # In the CONTINUE zone after the junction (the last zone of a pass).
+        return zone_position(self.s, self.cfg) == len(_ZONE_ORDER) - 1
 
     def _accepts(self, fix):
         # Whether a camera fix replaces s (see the docstring).

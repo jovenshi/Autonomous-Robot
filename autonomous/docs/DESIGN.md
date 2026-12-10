@@ -407,8 +407,13 @@ measured with the robot placed on tape marks); `TURN_PIVOT_S_M` is measured
 again with them: unchanged (decision 031).
 
 **Pass:** starts after `LOCATION_START_FRAMES` frames in a row with a camera
-fix; ends at `LOCATION_PASS_END_M`. Outside a pass the zone is CONTINUE and s is
-None. A run must start where the crossing line comes into view (more than
+fix; ends at `LOCATION_PASS_END_M`, or earlier on the first camera fix in the
+CONTINUE zone after the junction. The front camera sees 0.66-1.29 m ahead, so
+a fix there is the next junction. With junctions 1.83 m apart (the demo
+course's shortest), its pass, and DRIVE's sign reading, then start at about
+−1.28 m instead of −0.75 m (decision 036). Junctions closer than about 1.64 m
+are seen in EXITING, where the fix is ignored, and start late. Outside a pass
+the zone is CONTINUE and s is None. A run must start where the crossing line comes into view (more than
 0.66 m before the junction).
 
 **Accuracy** (tape, recordings truth_1 and truth_2, side fixes off): within

@@ -574,7 +574,9 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
 Right turns pivot in place at the centre. Left turns go in two stages so the
 front's swing clears the sign at the far-left corner (decision 025): the
 in-place pivot reaches 45 cm from the axle, and the sign stands 35 cm from the
-centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
+centre. The left turn pivots to 60° about 5 cm later than decision 025's
+point, so it is on the new road's line about 20 cm down the arm (decision 039).
+`turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
 (left); `turn_heading_deg` is the heading the phase holds or pivots to.
 
 0. **Entry:** if `road_yaw` was never anchored this run, SAFE_STOP "no road
@@ -583,29 +585,33 @@ centre. `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
    (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
-   `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.26 m,
-   left: true −0.18 m with the same 8 cm short estimate). Driven onto the junction, s reads about 8 cm
+   `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.21 m,
+   left: the axle about 20 cm before the new line, decision 039). Driven onto the junction, s reads about 8 cm
    short at the true centre (two left turns against a tape; 2-6 cm when pushed
    by hand, Location service, Accuracy), so the pivot starts 8 cm before s
    reaches 0 (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
    0.235 m/s plus a margin), counted from TURN entry. With
-   `TURN_SIDE_ASSIST_ENABLED` (assist (b), on) a right turn's advance ends on
-   the side camera's line instead: `SIDE_AXLE_LINE_FRAMES` (2) new side
+   `TURN_SIDE_ASSIST_ENABLED` (assist (b), on) the advance ends on the side
+   camera's line instead: `SIDE_AXLE_LINE_FRAMES` (2) new side
    frames in a row with `axle_line_x_m` at or below `SIDE_AXLE_LINE_TOL_M`
    (0.09 m, the lead: the robot travels about 6 cm after the trigger frame
    and the second frame lands up to 2 cm past the point; MEASURED, tape). A
    reading further than `SIDE_FIX_GATE_M` from where s puts the line (−s) is
-   ignored. A left turn's pivot 1 stays on s: the side camera first reads
-   the line at +24-25 cm, after s reaches `TURN_LEFT_PIVOT1_S_M`. No line read this advance (no road on the right):
+   ignored. The left turn's pivot 1 starts at `TURN_LEFT_PIVOT1_LINE_M`
+   (0.20 m) + `SIDE_LEFT_LINE_LEAD_M` (0.04 m, MEASURED: 19-20 cm on the tape) the same way: the
+   line is in view from about +27 cm, and s alone lands pivot 1 3 cm
+   differently depending on whether the side ENTRY fix came first
+   (decision 039). No line read this advance (no road on the right):
    s decides as above; a line read and then lost: s past the usual point by
    `SIDE_ASSIST_S_LATE_M` (0.06 m) ends it (decision 035). What ended it is
    printed ("TURN: pivot at s −0.07 (line +0.4 cm)", "s", "s, no line", "s,
    line lost").
 2. **Left only, pivot 1 and the diagonal:** `turn_steer` to `road_yaw` +
-   `TURN_LEFT_PIVOT1_DEG` (75°) until `turn_done` settles; then
+   `TURN_LEFT_PIVOT1_DEG` (60°) until `turn_done` settles; then
    `hold_steer` on that heading at `APPROACH_SPEED` for
-   `TURN_LEFT_DIAGONAL_M` (0.70 m), timed from the learned speed
+   `TURN_LEFT_DIAGONAL_M` (0.40 m: the axle's 20 cm to the new line at
+   pivot 1 over sin 30°), timed from the learned speed
    (`LocationObs.speed_mps_per_unit`; the advance just taught it at the same
    speed) or `TURN_SPEED_FALLBACK_MPS_PER_UNIT` without a fresh one. The
    settled heading, the time and the speed's source are printed for each turn.
@@ -681,7 +687,7 @@ that leaves it.
 | --- | --- | --- |
 | Baseline | IMU advance to s = 0, IMU pivot, handoff rule, failures | — |
 | Assist (a): front-camera handoff | The last pivot may finish within `TURN_HANDOFF_DEG` once the front lane is lined up at conf ≥ `TURN_HANDOFF_CONF` for `TURN_SETTLE_FRAMES` loops (decision 030); built | `TURN_FRONT_ASSIST_ENABLED` |
-| Assist (b): side-camera pivot point | A right turn's advance ends when `axle_line_x_m` reaches `SIDE_AXLE_LINE_TOL_M` (0.09 m lead), 2 frames in a row, gated on s; s stays the fallback and decides the left turn's pivot 1 (decision 035); built, on: the axle stops 0-2 cm past the line (tape, 2026-12-09) | `TURN_SIDE_ASSIST_ENABLED` |
+| Assist (b): side-camera pivot point | The advance ends when `axle_line_x_m` reaches `SIDE_AXLE_LINE_TOL_M` (right, 0.09 m lead) or `TURN_LEFT_PIVOT1_LINE_M` + `SIDE_LEFT_LINE_LEAD_M` (left's pivot 1), 2 frames in a row, gated on s; s stays the fallback (decisions 035, 039); built, on: right turns stop 0-2 cm past the line (tape, 2026-12-09) | `TURN_SIDE_ASSIST_ENABLED` |
 
 Each assist is turned on only when the trials show the baseline needs it.
 
@@ -691,7 +697,7 @@ Each assist is turned on only when the trials show the baseline needs it.
 | --- | --- | --- |
 | Repeated left and right turns | Correct lane, usable finish (lateral and heading at the handoff, from the loop log), continuation to the next junction | Unit tests with scripted IMU, lane and location sequences check the logic; the evidence itself needs the course (loop log plus a recording per run) |
 | Pivot position | Where the rear axle really stops before the pivot, against a tape, left and right; sets `TURN_PIVOT_S_M` | Course |
-| Assist (b) against the baseline | The same tape measurement with `TURN_SIDE_ASSIST_ENABLED` on and off; the printed trigger and the loop log's `axle_line_x_m` against s; sets `SIDE_AXLE_LINE_TOL_M`. Done 2026-12-09 for right turns: at a lead of 0 the axle stopped 8.0 / 8.5 cm past the line, at 0.08 m 1-2 cm past (baseline: 0-1.3 cm before the centre); the line read 1.5-7 cm from −s, inside the 10 cm gate. Left turns: not applicable (pivot 1 on s) | Course |
+| Assist (b) against the baseline | The same tape measurement with `TURN_SIDE_ASSIST_ENABLED` on and off; the printed trigger and the loop log's `axle_line_x_m` against s; sets `SIDE_AXLE_LINE_TOL_M`. Done 2026-12-09 for right turns: at a lead of 0 the axle stopped 8.0 / 8.5 cm past the line, at 0.08 m 1-2 cm past (baseline: 0-1.3 cm before the centre); the line read 1.5-7 cm from −s, inside the 10 cm gate. Left turns' pivot 1 at 20 cm + 4 cm lead: 19-20 cm on the tape (2026-12-10, decision 039) | Course |
 | Different approach positions and headings | The recovery range and its limits: start offsets of 0, ±3, ±6 cm and ±5°, ±10° | Scripted tests for the target and handoff logic; the range itself on the course |
 | Missing or ambiguous observations | The expected fault, never a false completion: IMU missing / stale, front camera covered after the pivot, wrong branch, location lost | Scripted tests for each fault; on the stand (wheels off the ground) for IMU and camera dropouts |
 
@@ -800,8 +806,8 @@ step.
      0.09 m (MEASURED), `SIDE_AXLE_LINE_FRAMES` = 2, `SIDE_ASSIST_S_LATE_M` =
      0.06 m (decision 035).
    - Tests: off = baseline; on = pivot starts on the side line (2 new frames,
-     a repeat doesn't count); the lead moves the point; a left turn's pivot 1
-     on s; a line far from s, a stale frame or no side camera → s; a line
+     a repeat doesn't count); the lead moves the point; the left turn's pivot 1 on the line
+     (decision 039); a line far from s, a stale frame or no side camera → s; a line
      lost → s + `SIDE_ASSIST_S_LATE_M`.
    - Done when: course trials compare the pivot position with the baseline's
      2-6 cm (done 2026-12-09, right turns: 1-2 cm past the line at a lead of
@@ -931,7 +937,7 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
-| `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.26 m (true −0.18 assuming the 8 cm short estimate), 75°, 0.70 m (start values, decision 025) | left turn's two stages |
+| `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.21 m, 60°, 0.40 m (decision 039: 22 cm tape at −0.23, aimed at 20 cm) | left turn's two stages |
 | `TURN_DIAGONAL_MAX_S`, `TURN_SPEED_FALLBACK_MPS_PER_UNIT` | 5.0 s, 0.78 m/s per unit (MEASURED 2026-11-15) | left turn's diagonal |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
@@ -939,7 +945,7 @@ or the course; start values are marked; `None` means not measured.
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
 | `TURN_FRONT_ASSIST_ENABLED` | False (off until course trials compare it, decision 030) | assist (a) |
 | `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_AXLE_LINE_FRAMES` | True, 0.09 m (MEASURED: three taped right turns, 2026-12-09), 2 | assist (b), right turns (decision 035) |
-| `SIDE_ASSIST_S_LATE_M` | 0.06 m | assist (b) |
+| `TURN_LEFT_PIVOT1_LINE_M`, `SIDE_LEFT_LINE_LEAD_M`, `SIDE_ASSIST_S_LATE_M` | 0.20 m (the aim), 0.04 m (MEASURED, tape 2026-12-10), 0.06 m | assist (b), left pivot 1 (decision 039) |
 
 ### IMU and road yaw
 

@@ -1,7 +1,7 @@
 # 025: Left turns in two stages, clear of the sign
 
 - **Date:** 2026-12-05
-- **Status:** decided (amends 007: where the turn pivots); mat-checked 2026-12-05 and 2026-12-08
+- **Status:** decided (amends 007: where the turn pivots); mat-checked 2026-12-05 and 2026-12-08; pivot 1's point, angle and the diagonal amended by 039
 
 ## Decision
 

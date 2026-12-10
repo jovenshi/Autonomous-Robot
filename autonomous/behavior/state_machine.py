@@ -379,16 +379,18 @@ class Behaviour:
     def _advance_end(self, side, s, left, now):
         # What ends the advance this loop, as printed ("s", "line +0.4 cm",
         # "s, no line", "s, line lost"), or None. Baseline: s at the pivot
-        # point. Assist (b), right turns only: the line at its point
-        # (_line_reached); s only when no line was read this advance, or
-        # SIDE_ASSIST_S_LATE_M past the point when one was read and then
-        # lost. A left turn's pivot 1 comes before the side camera first
-        # sees the line, so s decides it (decision 035).
+        # point. Assist (b): the line at its point (_line_reached): right
+        # turns at SIDE_AXLE_LINE_TOL_M, the left turn's pivot 1 at
+        # TURN_LEFT_PIVOT1_LINE_M + SIDE_LEFT_LINE_LEAD_M (decisions 035,
+        # 039); s only when no line was read this advance, or
+        # SIDE_ASSIST_S_LATE_M past the point when one was read and then lost.
         cfg = self.cfg
         s_point = cfg.TURN_LEFT_PIVOT1_S_M if left else cfg.TURN_PIVOT_S_M
-        if not cfg.TURN_SIDE_ASSIST_ENABLED or left:
+        if not cfg.TURN_SIDE_ASSIST_ENABLED:
             return "s" if s >= s_point else None
-        if self._line_reached(side, s, now):
+        line_point = (cfg.TURN_LEFT_PIVOT1_LINE_M + cfg.SIDE_LEFT_LINE_LEAD_M if left
+                      else cfg.SIDE_AXLE_LINE_TOL_M)
+        if self._line_reached(side, s, line_point, now):
             return f"line {side.axle_line_x_m * 100:+.1f} cm"
         if not self._line_seen:
             return "s, no line" if s >= s_point else None
@@ -396,11 +398,11 @@ class Behaviour:
             return "s, line lost"
         return None
 
-    def _line_reached(self, side, s, now):
+    def _line_reached(self, side, s, point, now):
         # Assist (b): counts each new, fresh side frame. A reading further
         # than SIDE_FIX_GATE_M from where s puts the line (-s) is ignored;
-        # SIDE_AXLE_LINE_FRAMES in a row at or past the point
-        # (SIDE_AXLE_LINE_TOL_M, the lead) -> True. The line is lost after SIDE_AXLE_LINE_FRAMES
+        # SIDE_AXLE_LINE_FRAMES in a row at or below point (m ahead of the
+        # rear axle) -> True. The line is lost after SIDE_AXLE_LINE_FRAMES
         # new frames in a row without an accepted reading, or with no fresh
         # side frame.
         cfg = self.cfg
@@ -416,7 +418,7 @@ class Behaviour:
             self._line_lost = self._line_miss >= cfg.SIDE_AXLE_LINE_FRAMES
             return False
         self._line_seen, self._line_miss, self._line_lost = True, 0, False
-        self._line_run = self._line_run + 1 if x <= cfg.SIDE_AXLE_LINE_TOL_M else 0
+        self._line_run = self._line_run + 1 if x <= point else 0
         return self._line_run >= cfg.SIDE_AXLE_LINE_FRAMES
 
     def _turn_pivot(self, imu, lane, now):

@@ -224,8 +224,8 @@ def test_a_pivot_that_never_settles_times_out(drive, sign, s, reason):
 
 
 def test_last_pivot_settles_near_the_deadband_without_hunting():
-    # The left turn's last pivot is only 90 - TURN_LEFT_PIVOT1_DEG (15 deg):
-    # turn_steer starts at TURN_KP x 15 and falls to TURN_MIN_STEER near the
+    # The left turn's last pivot is only 90 - TURN_LEFT_PIVOT1_DEG (30 deg):
+    # turn_steer starts at TURN_KP x 30 and falls to TURN_MIN_STEER near the
     # target. Every command it can give reaches the wheels above
     # MOTOR_DEADBAND (mix's STEER_DEADBAND lift, then the Sabertooth's own
     # lift), and on the robot model (tools/lane_sim Plant: STEER_DEADBAND,
@@ -571,6 +571,7 @@ def test_drive_run_holds_a_sign_seen_only_early(capsys):
 
 
 ESTIMATE_SHORT_M = 0.08    # the location estimate reads this much short near the centre (TURN_PIVOT_S_M)
+LEFT_PIVOT1_SHORT_M = 0.01 # ... and at the left turn's pivot 1 (decision 039: the axle 22 cm before the line at s -0.23)
 
 
 def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, diagonal_factor=1.0,
@@ -715,7 +716,8 @@ def rate_at_end(poses):
 
 @pytest.mark.parametrize("sign,direction", [(SignType.LEFT, 1), (SignType.RIGHT, -1)])
 def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
-    states, phases, poses, sys_ = run_turn(sign)
+    # Each turn with the estimate's error its own values were measured with.
+    states, phases, poses, sys_ = run_turn(sign, short_m=LEFT_PIVOT1_SHORT_M if direction > 0 else ESTIMATE_SHORT_M)
     assert states == [State.LANE_FOLLOW, State.APPROACH, State.TURN, State.REACQUIRE]
     assert phases == (["advance", "pivot1", "diagonal", "pivot"] if direction > 0 else ["advance", "pivot"])
     x, y, yaw = poses[-1]
@@ -726,7 +728,7 @@ def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
     assert yaw - direction * config.TURN_ANGLE_DEG == pytest.approx(road.yaw_deg - direction * config.TURN_ANGLE_DEG, abs=config.TURN_TOL_DEG + 1)
     assert abs(rate_at_end(poses)) < config.TURN_SETTLE_MAX_DPS * 2      # slowed, not swinging through
     # On the new road's centre line, within the 5 cm offset lane following is checked
-    # against (the left turn ends about 3.6 cm long here: pivot 1 on the frame after
+    # against (the left turn ends about 2.7 cm long here: pivot 1 on the frame after
     # s passes its point, the learned speed 2% low from the dashes' undercount).
     assert abs(x) < 0.05
     out = capsys.readouterr().out
@@ -844,15 +846,24 @@ def test_side_assist_stale_side_after_the_line_is_lost(drive, side_assist):
     assert drive.turn_phase == "pivot"
 
 
-def test_side_assist_leaves_the_left_turns_first_pivot_to_s(drive, side_assist, capsys):
-    # Pivot 1 comes before the side camera first reads the line (decision
-    # 035): s decides, even with a line at the right turn's point in view.
+def test_side_assist_starts_the_left_turns_first_pivot_on_the_line(drive, side_assist, capsys):
+    # Decision 039: pivot 1 on the side line at TURN_LEFT_PIVOT1_LINE_M +
+    # SIDE_LEFT_LINE_LEAD_M, whatever s says (here still short of its point).
     t = start_turn(drive, SignType.LEFT)
-    t = advance_frames(drive, t, [(0.0, 1), (0.0, 2)], config.TURN_LEFT_PIVOT1_S_M - 0.01)
-    assert drive.turn_phase == "advance"
-    advance_frames(drive, t, [(0.0, 3)], config.TURN_LEFT_PIVOT1_S_M + 0.005)
+    point = config.TURN_LEFT_PIVOT1_LINE_M + config.SIDE_LEFT_LINE_LEAD_M
+    s = -point - 0.01                                         # where s puts the line: 1 cm off the reading
+    t = advance_frames(drive, t, [(point + 0.02, 1), (point - 0.005, 2)], s)
+    assert drive.turn_phase == "advance"                      # one frame at the point
+    advance_frames(drive, t, [(point - 0.012, 3)], s)
     assert drive.turn_phase == "pivot1"
-    assert "(s)" in capsys.readouterr().out
+    assert f"(line {(point - 0.012) * 100:+.1f} cm)" in capsys.readouterr().out
+
+
+def test_side_assist_left_without_a_line_pivots_on_s(drive, side_assist, capsys):
+    t = start_turn(drive, SignType.LEFT)
+    advance_frames(drive, t, [(None, 1), (None, 2)], config.TURN_LEFT_PIVOT1_S_M + 0.005)
+    assert drive.turn_phase == "pivot1"
+    assert "(s, no line)" in capsys.readouterr().out
 
 
 def test_side_assist_lead_moves_the_point(drive, side_assist, monkeypatch):

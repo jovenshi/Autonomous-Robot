@@ -1,7 +1,7 @@
 # 035: Assist (b): the advance ends on the side camera's line
 
 - **Date:** 2026-12-09
-- **Status:** decided (turn step 8; on, right turns only, after the course trials of 2026-12-09)
+- **Status:** decided (turn step 8; on, after the course trials of 2026-12-09); "right turns only" revised by 039: the left turn's pivot 1 is on the line too
 
 ## Decision
 

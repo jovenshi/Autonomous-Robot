@@ -574,8 +574,9 @@ axle, decision 007; the offset corrects the estimate's error there, decision 018
 Right turns pivot in place at the centre. Left turns go in two stages so the
 front's swing clears the sign at the far-left corner (decision 025): the
 in-place pivot reaches 45 cm from the axle, and the sign stands 35 cm from the
-centre. The left turn pivots to 60° about 5 cm later than decision 025's
-point, so it is on the new road's line about 20 cm down the arm (decision 039).
+centre. The left turn pivots to 60° about 3 cm later than decision 025's
+point, with the rear axle 22 cm before the new road's line, and ends on that
+line about 36 cm down the arm in the closed-loop sim (decisions 039, 040).
 `turn_phase` is advance, then pivot (right) or pivot1, diagonal, pivot
 (left); `turn_heading_deg` is the heading the phase holds or pivots to.
 
@@ -585,8 +586,8 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
    (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
-   `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.21 m,
-   left: the axle about 20 cm before the new line, decision 039). Driven onto the junction, s reads about 8 cm
+   `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.23 m,
+   left: the axle about 22 cm before the new line, decision 040). Driven onto the junction, s reads about 8 cm
    short at the true centre (two left turns against a tape; 2-6 cm when pushed
    by hand, Location service, Accuracy), so the pivot starts 8 cm before s
    reaches 0 (decision 018). Capped by
@@ -599,7 +600,7 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
    and the second frame lands up to 2 cm past the point; MEASURED, tape). A
    reading further than `SIDE_FIX_GATE_M` from where s puts the line (−s) is
    ignored. The left turn's pivot 1 starts at `TURN_LEFT_PIVOT1_LINE_M`
-   (0.20 m) + `SIDE_LEFT_LINE_LEAD_M` (0.04 m, MEASURED: 19-20 cm on the tape) the same way: the
+   (0.22 m) + `SIDE_LEFT_LINE_LEAD_M` (0.04 m, MEASURED: 19-20 cm on the tape at 0.20) the same way: the
    line is in view from about +27 cm, and s alone lands pivot 1 3 cm
    differently depending on whether the side ENTRY fix came first
    (decision 039). No line read this advance (no road on the right):
@@ -610,8 +611,8 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
 2. **Left only, pivot 1 and the diagonal:** `turn_steer` to `road_yaw` +
    `TURN_LEFT_PIVOT1_DEG` (60°) until `turn_done` settles; then
    `hold_steer` on that heading at `APPROACH_SPEED` for
-   `TURN_LEFT_DIAGONAL_M` (0.40 m: the axle's 20 cm to the new line at
-   pivot 1 over sin 30°), timed from the learned speed
+   `TURN_LEFT_DIAGONAL_M` (0.40 m: 20 cm over sin 30°, so from 22 cm the
+   turn ends about 2 cm before the line, decision 040), timed from the learned speed
    (`LocationObs.speed_mps_per_unit`; the advance just taught it at the same
    speed) or `TURN_SPEED_FALLBACK_MPS_PER_UNIT` without a fresh one. The
    settled heading, the time and the speed's source are printed for each turn.
@@ -937,7 +938,7 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
-| `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.21 m, 60°, 0.40 m (decision 039: 22 cm tape at −0.23, aimed at 20 cm) | left turn's two stages |
+| `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.23 m, 60°, 0.40 m (decision 039: 22 cm tape at −0.23; decision 040: aimed at 22 cm for the expanded wing, diagonal kept) | left turn's two stages |
 | `TURN_DIAGONAL_MAX_S`, `TURN_SPEED_FALLBACK_MPS_PER_UNIT` | 5.0 s, 0.78 m/s per unit (MEASURED 2026-11-15) | left turn's diagonal |
 | `TURN_HANDOFF_DEG`, `TURN_HANDOFF_CONF` | 15°, 0.6 | handoff rule, assist (a) |
 | `TURN_TIMEOUT_S` | 4.0 s, from the start of the pivot | TURN |
@@ -945,7 +946,7 @@ or the course; start values are marked; `None` means not measured.
 | `HOLD_KP`, `CROSS_TIMEOUT_S` | 0.01 per deg, 6.0 s of driving | CROSS, advance |
 | `TURN_FRONT_ASSIST_ENABLED` | False (off until course trials compare it, decision 030) | assist (a) |
 | `TURN_SIDE_ASSIST_ENABLED`, `SIDE_AXLE_LINE_TOL_M`, `SIDE_AXLE_LINE_FRAMES` | True, 0.09 m (MEASURED: three taped right turns, 2026-12-09), 2 | assist (b), right turns (decision 035) |
-| `TURN_LEFT_PIVOT1_LINE_M`, `SIDE_LEFT_LINE_LEAD_M`, `SIDE_ASSIST_S_LATE_M` | 0.20 m (the aim), 0.04 m (MEASURED, tape 2026-12-10), 0.06 m | assist (b), left pivot 1 (decision 039) |
+| `TURN_LEFT_PIVOT1_LINE_M`, `SIDE_LEFT_LINE_LEAD_M`, `SIDE_ASSIST_S_LATE_M` | 0.22 m (the aim, decision 040), 0.04 m (MEASURED, tape 2026-12-10), 0.06 m | assist (b), left pivot 1 (decision 039) |
 
 ### IMU and road yaw
 

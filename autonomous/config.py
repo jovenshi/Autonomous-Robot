@@ -432,10 +432,11 @@ TURN_ADVANCE_MAX_S = 4.0        # s from TURN entry; start value: 0.65 m (PAUSE 
 # pivot at TURN_PIVOT_S_M. Decision 039: pivot 1 5 cm later than decision 025's
 # -0.26 (the user saw room before the sign) and to 60 deg, so the robot is on
 # the new line about 20 cm down the arm instead of about 61 (closed-loop sim).
-TURN_LEFT_PIVOT1_S_M = -0.21    # m, estimated s; aims for the axle 20 cm before the new line (tape: 22 cm at -0.23, run_20261209_235939; s jumped 3 cm on a fix there)
+# Decision 040: pivot 1 2 cm sooner again (22 cm), for the expanded wing.
+TURN_LEFT_PIVOT1_S_M = -0.23    # m, estimated s; aims for the axle 22 cm before the new line (tape: 22 cm at -0.23, run_20261209_235939; s jumped 3 cm on a fix there)
 TURN_LEFT_PIVOT1_DEG = 60       # deg from road_yaw; pivot 2 turns the last 30 deg
 TURN_LEFT_DIAGONAL_M = 0.40     # m along pivot 1's heading, to the new road's centre line: (axle to the line at pivot 1) / sin 30 deg,
-                                # for the 20 cm aimed at (from the 22 cm tape at -0.23, run_20261209_235939; decision 039)
+                                # sized for 20 cm (decision 039) and kept at 22 cm (decision 040): the turn ends about 2 cm nearer the line
 TURN_DIAGONAL_MAX_S = 5.0       # s; a diagonal timed longer than this (implausible speed) -> SAFE_STOP. Nominal 1.4 s at 0.93 m/s per unit, 1.7 s on the fallback
 TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.235 m/s at 0.3); the diagonal's speed when no fresh learned one. 2026-12-05 the mat gave 0.92-0.96
 TURN_KP = 0.008                 # steer per deg; 0.02 (full steer beyond 50 deg) overshot 3-16 deg on the mat, 2026-12-05 (decision 026)
@@ -453,7 +454,7 @@ TURN_FRONT_ASSIST_ENABLED = False   # assist (a), turn step 5: the last pivot ma
 # (-s); SIDE_AXLE_LINE_FRAMES new side frames in a row at or past the point
 # start the pivot: right turns at line <= SIDE_AXLE_LINE_TOL_M, the left
 # turn's pivot 1 at line <= TURN_LEFT_PIVOT1_LINE_M + SIDE_LEFT_LINE_LEAD_M
-# (decision 039: with pivot 1 at about 20 cm the line is in view from +27 cm).
+# (decision 039: with pivot 1 at about 20-22 cm the line is in view from +27 cm).
 # With no line read this advance (no road on the right), s decides as
 # before; with the line read and then lost, s past the usual point by
 # SIDE_ASSIST_S_LATE_M ends it.
@@ -461,7 +462,7 @@ TURN_SIDE_ASSIST_ENABLED = True     # on since the course trials of 2026-12-09 (
 SIDE_AXLE_LINE_TOL_M = 0.09     # m; the lead (camera lag, the stop). MEASURED 2026-12-09, tape, right turns: past the lead point by 8.0 / 8.5 cm
                                 # at 0.0 (run_20261209_224101 / 224411) and ~9.5 cm at 0.08 (225314, stopped 1-2 cm past); mean ~8.7. 0.09 not run itself
 SIDE_AXLE_LINE_FRAMES = 2       # new side frames in a row at or past the point (19 fps: about 1.5 cm at APPROACH_SPEED)
-TURN_LEFT_PIVOT1_LINE_M = 0.20  # m, the rear axle to the new road's line at pivot 1 (the user's aim, decision 039; TURN_LEFT_DIAGONAL_M is sized for it)
+TURN_LEFT_PIVOT1_LINE_M = 0.22  # m, the rear axle to the new road's line at pivot 1 (the user's aim: 0.20 in decision 039, 2 cm sooner for the expanded wing in decision 040)
 SIDE_LEFT_LINE_LEAD_M = 0.04    # m; the left pivot 1's lead. MEASURED 2026-12-10, tape: side trigger at 24 cm (readings 23.0, 21.6), axle 19-20 cm
                                 # from the line (run_20261210_001750); start value from 235939's s trigger (25.8 cm read, 22 cm tape)
 SIDE_ASSIST_S_LATE_M = 0.06     # m of s past the usual pivot point that ends an advance whose line was lost (the estimate's 2-6 cm undercount)

@@ -728,8 +728,9 @@ def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
     assert yaw - direction * config.TURN_ANGLE_DEG == pytest.approx(road.yaw_deg - direction * config.TURN_ANGLE_DEG, abs=config.TURN_TOL_DEG + 1)
     assert abs(rate_at_end(poses)) < config.TURN_SETTLE_MAX_DPS * 2      # slowed, not swinging through
     # On the new road's centre line, within the 5 cm offset lane following is checked
-    # against (the left turn ends about 2.7 cm long here: pivot 1 on the frame after
-    # s passes its point, the learned speed 2% low from the dashes' undercount).
+    # against (the left turn ends about 0.3 cm short here: pivot 1 22 cm out with the
+    # diagonal sized for 20, decision 040, less pivot 1 on the frame after s passes
+    # its point and the learned speed 2% low from the dashes' undercount).
     assert abs(x) < 0.05
     out = capsys.readouterr().out
     assert f"DECIDE: {sign.name}" in out

@@ -1,7 +1,7 @@
 # 039: The left turn pivots later and steeper, to be on the new line sooner
 
 - **Date:** 2026-12-09
-- **Status:** decided (amends 025's pivot 1 point, angle and diagonal)
+- **Status:** decided (amends 025's pivot 1 point, angle and diagonal); pivot 1's aim amended by 040
 
 ## Decision
 

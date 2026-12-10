@@ -232,7 +232,7 @@ def test_turn_drives_by_its_phase():
     # Advance and diagonal: hold_steer on the phase's heading at APPROACH_SPEED;
     # pivots: turn_steer to it at TURN_SPEED; no fresh IMU: stopped pivoting.
     imu = ImuSample(5.0, 0.0, True, 3, 0.0, 0.0)
-    turn = types.SimpleNamespace(paused=False, recovering=False, turn_phase="advance",
+    turn = types.SimpleNamespace(paused=False, recovering=False, approach_hold=False, turn_phase="advance",
                                  turn_heading_deg=10.0)
     drive = lambda i=imu: drive_for_state(State.TURN, est(), i, turn, LaneController(config), None, config)
     assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 10.0, config))
@@ -259,13 +259,26 @@ def test_cross_holds_the_road_direction():
         assert cmd == DriveCmd(config.CROSS_SPEED, 0.0)
 
 
+def test_approach_hold_steers_on_road_yaw(no_smoothing):
+    # Decision 037: the behaviour latched the hold (a T-junction's lane gone
+    # bad): hold_steer on road_yaw at APPROACH_SPEED, whatever the lane says.
+    imu = ImuSample(-5.0, 0.0, True, 3, 0.0, 0.0)
+    road = RoadYaw(0.0, 0.0, True)
+    held = types.SimpleNamespace(paused=False, recovering=False, approach_hold=True)
+    bad = est(lateral=-1.4, heading=1.1, conf=0.28)
+    cmd = drive_for_state(State.APPROACH, bad, imu, held, LaneController(config), None, config, road)
+    assert cmd == DriveCmd(config.APPROACH_SPEED, hold_steer(-5.0, 0.0, config)) and cmd.steer > 0
+    lane_only = drive_for_state(State.APPROACH, bad, imu, held, LaneController(config), None, config, None)
+    assert lane_only.speed == target_speed(State.APPROACH, bad, config)     # no road_yaw: lane control
+
+
 def test_judging_pause_stops_every_moving_state(no_smoothing):
     paused = types.SimpleNamespace(paused=True)
     for state in (State.LANE_FOLLOW, State.APPROACH, State.CROSS, State.REACQUIRE):
         cmd = drive_for_state(state, est(lateral=0.05), None, paused, LaneController(config),
                               None, config)
         assert cmd == DriveCmd(0.0, 0.0)
-    moving = types.SimpleNamespace(paused=False, recovering=False)
+    moving = types.SimpleNamespace(paused=False, recovering=False, approach_hold=False)
     assert drive_for_state(State.APPROACH, est(), None, moving, LaneController(config), None,
                            config).speed > 0
 
@@ -309,8 +322,8 @@ def test_missing_or_invalid_imu_steers_like_kd_yaw_zero(monkeypatch, no_smoothin
 
 # ---------------------------------------------------------------- recovery from a knock
 
-RECOVERING = types.SimpleNamespace(paused=False, recovering=True)     # Behaviour.step's decision
-NOT_RECOVERING = types.SimpleNamespace(paused=False, recovering=False)
+RECOVERING = types.SimpleNamespace(paused=False, recovering=True, approach_hold=False)     # Behaviour.step's decision
+NOT_RECOVERING = types.SimpleNamespace(paused=False, recovering=False, approach_hold=False)
 
 
 def test_knocked_off_pivots_back_toward_road():

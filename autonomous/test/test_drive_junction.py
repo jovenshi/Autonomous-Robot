@@ -679,10 +679,14 @@ def advance_frames(drive, t, frames, s):
 
 @pytest.fixture
 def side_assist(monkeypatch):
+    # The readings below are written for a lead of 0: the measured lead
+    # only moves the point (test_side_assist_lead_moves_the_point).
     monkeypatch.setattr(config, "TURN_SIDE_ASSIST_ENABLED", True)
+    monkeypatch.setattr(config, "SIDE_AXLE_LINE_TOL_M", 0.0)
 
 
-def test_side_assist_off_the_line_never_ends_the_advance(drive):
+def test_side_assist_off_the_line_never_ends_the_advance(drive, monkeypatch):
+    monkeypatch.setattr(config, "TURN_SIDE_ASSIST_ENABLED", False)
     t = start_turn(drive, SignType.RIGHT)
     advance_frames(drive, t, [(-0.01, 1), (-0.01, 2), (-0.01, 3)], config.TURN_PIVOT_S_M - 0.02)
     assert drive.turn_phase == "advance"                     # the baseline: s decides
@@ -765,11 +769,22 @@ def test_side_assist_stale_side_after_the_line_is_lost(drive, side_assist):
     assert drive.turn_phase == "pivot"
 
 
-def test_side_assist_starts_the_left_turns_first_pivot(drive, side_assist):
+def test_side_assist_leaves_the_left_turns_first_pivot_to_s(drive, side_assist, capsys):
+    # Pivot 1 comes before the side camera first reads the line (decision
+    # 035): s decides, even with a line at the right turn's point in view.
     t = start_turn(drive, SignType.LEFT)
-    s = config.TURN_LEFT_PIVOT1_S_M - 0.01                    # the estimate reads 8 cm short: the line is at about -s - 0.08
-    point = config.TURN_LEFT_PIVOT1_LINE_M + config.SIDE_AXLE_LINE_TOL_M
-    t = advance_frames(drive, t, [(point + 0.02, 1), (point - 0.005, 2)], s)
+    t = advance_frames(drive, t, [(0.0, 1), (0.0, 2)], config.TURN_LEFT_PIVOT1_S_M - 0.01)
     assert drive.turn_phase == "advance"
-    advance_frames(drive, t, [(point - 0.008, 3)], s)
+    advance_frames(drive, t, [(0.0, 3)], config.TURN_LEFT_PIVOT1_S_M + 0.005)
     assert drive.turn_phase == "pivot1"
+    assert "(s)" in capsys.readouterr().out
+
+
+def test_side_assist_lead_moves_the_point(drive, side_assist, monkeypatch):
+    monkeypatch.setattr(config, "SIDE_AXLE_LINE_TOL_M", 0.08)
+    t = start_turn(drive, SignType.RIGHT)
+    s = config.TURN_PIVOT_S_M - 0.02
+    t = advance_frames(drive, t, [(0.10, 1), (0.079, 2)], s)
+    assert drive.turn_phase == "advance"                      # one frame inside the lead
+    advance_frames(drive, t, [(0.065, 3)], s)
+    assert drive.turn_phase == "pivot"

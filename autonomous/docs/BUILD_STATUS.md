@@ -11,14 +11,14 @@ lists only where the two differ; anything not listed matches.
 
 - **Tests:** 598 passed, 3 failed at the snapshot (`python -m pytest test`
   from `autonomous/`, on the Pi, 80 s): `test_side.py::test_real_side_frames`
-  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710; after turn step 6: 721; after turn step 7: 745; after turn step 8: 754.
+  on the old-mount `truth_2` frames (row 3). After P2: 603 passed; after P3: 608; after turn step 1: 620; after row 42: 626; after DRIVE sign reading: 633; after turn step 2: 644; after turn step 3: 661; after turn step 4: 672; after P2b: 683; after P2c: 684; after row 45: 686; after turn step 5: 694; after the status cleanup: 694; after P4: 699; after P4b edges: 699; after the small rows: 710; after row 44: 712; after the test speed-up and the mat steering values: 710; after turn step 6: 721; after turn step 7: 745; after turn step 8: 757 (755, then the 2 realtime tests).
 - **Function length:** none over 100 lines (checked with `ast` over every
   `.py` file outside `test/`).
 - **Colour tests:** all thresholds are applied in `perception/color.py`; one
   extra HSV conversion lives in `side_surface.py` (row 15).
 - **Counts:** 9 bugs, 3 not built, 10 rule breaches, 10 naming, 14 dead code
-  (row 41 added in P1, row 42 in turn step 1, row 43 in turn step 2, rows 44 and 45 in their own PRs, row 46 with the mat steering values).
-  **Open now:** 1 bug, 0 not built, 0 rule breaches, 0 naming, 0 dead code.
+  (row 41 added in P1, row 42 in turn step 1, row 43 in turn step 2, rows 44 and 45 in their own PRs, row 46 with the mat steering values, row 47 in turn step 8).
+  **Open now:** 2 bugs, 0 not built, 0 rule breaches, 0 naming, 0 dead code.
   Closed in the cleanup PR (P1): 13 fixed (rows 10-13, 23, 26-32, 34) and 2 kept
   on purpose (rows 35, 36). Closed in P2: rows 2, 3. Closed in P3: row 8 fixed, row 9
   kept on purpose (decision 012). Closed with the cruise speed change: row 40.
@@ -30,10 +30,11 @@ lists only where the two differ; anything not listed matches.
 - **Side camera pivot point (turn step 7):** `SideResult.axle_line_x_m` built;
   within 0.6 cm of the tape at +10 / +5 / 0 / −5 cm (decision 034). Assist (b),
   which uses it, is step 8.
-- **Assist (b) (turn step 8):** built, off (`TURN_SIDE_ASSIST_ENABLED`,
-  decision 035). Its lead `SIDE_AXLE_LINE_TOL_M` is a start value (0.0) until
-  course trials compare the pivot position with the baseline's.
-- **Biggest items:** the mat steering curve against a linear deadband (row 46); side fixes are on with edges measured
+- **Assist (b) (turn step 8):** built and on, right turns only
+  (`TURN_SIDE_ASSIST_ENABLED`, decision 035). The lead `SIDE_AXLE_LINE_TOL_M`
+  = 0.09 m is MEASURED from three taped right turns (2026-12-09): 8.0 / 8.5 cm
+  past the line at 0.0, 1-2 cm past at 0.08. 0.09 itself hasn't been run.
+- **Biggest items:** the mat steering curve against a linear deadband (row 46); a colour lock too blue for `ROAD_S_MAX` 110 (row 47); side fixes are on with edges measured
   on the new mount and the pivot point rechecked (row 1 fixed, decision 031).
 - **Side camera recordings:** new mount: `run_20261201_210216` / `210251`
   (room light, driving through one junction) and `tapedpass_20261205_160504`
@@ -96,3 +97,4 @@ nothing reaches it, or it only served a dropped design item.
 | 44 | `tools/steer_report.py:152` (`baseline_before`), `config.py:448` (`STEER_TEST_SETTLE_S`) | Values marked MEASURED come from the robot (the steering test's pivot gain, `STEER_YAW_DPS_PER_UNIT[0.0]`) | Each pivot step's baseline is the mean yaw rate over the last `BASELINE_S` (0.3 s) of the 0.5 s stop before it, and the step before turned the other way. When the pivot lag is long the robot is still turning back when the baseline is taken, so the step's change (steady minus baseline) comes out too large: the gain reads about 15% high. The 2026-12-08 pivot refit (decision 026: lag 0.12 s on the mat against the test's 0.07 s) is where this showed | bug, **fixed** (own PR) | Fixed in the tool: each stop now lasts until the yaw rate has settled (`STEER_TEST_SETTLED_DPS`, at most `STEER_TEST_SETTLE_MAX_S`), an unsettled stop's step is dropped; in the simulated test a slow pivot (lag 0.3 s) now reads 115 against a true 120 (149 before). A floor run on 2026-12-08 settled every stop with baselines within 0.3 deg/s (so did the November run, rechecked), and read a pivot gain of 368, above November's 297: the robot changed, not the baseline. Remeasured on the mats at speed 0.3 on 2026-12-09 (decision 032): pivot gain 328, all stops settled. Was: stop long enough for the yaw rate to settle before each pivot step (a longer `STEER_TEST_SETTLE_S`, or a settle that waits for the rate to fall below `STEER_TEST_MOVE_DPS`), or reject a baseline that isn't near 0; then rerun the steering test to remeasure `STEER_YAW_DPS_PER_UNIT` |
 | 45 | `behavior/state_machine.py` (`_on_lane_follow`) | Turn service: clear outcome; one action per junction | After a turn, REACQUIRE hands back to LANE_FOLLOW near s = 0, still in the TURN or EXITING zone of the same pass; LANE_FOLLOW sent DRIVE to APPROACH, DECIDE ran again on the held sign (the PAUSE point already passed) and the robot turned a second time (closed-loop sim, right turn). Never seen on the mat: the run wrapper stopped every turn at the handoff | bug, **fixed** (own PR) | DRIVE never approaches a pass already decided; `test_assist_turns_onto_the_new_road_sooner` (its no-assist baseline run) |
 | 46 | `control/mixer.py` (`mix`), `tools/steer_report.py` (`gain_and_deadband`), `config.py` (`STEER_DEADBAND`, `TURN_MIN_STEER`) | Values marked MEASURED come from the robot (the steering test's deadband and pivot minimum) | On the mats the turn rate rises along a curve with steer (speed 0.3: 2.7 / 9 / 29 / 84 deg/s at 0.05 / 0.1 / 0.2 / 0.3), not the line plus deadband that `mix()` and the report assume. The 2026-12-09 mat run fits a deadband of 0.092 and `TURN_MIN_STEER` 0.077; config keeps the 2026-11-15 floor values 0.063 and 0.053, which lane following and the pivots run well with (decision 032) | bug | Fit and apply a curved deadband (lift that shrinks as steer grows) from the mat data and check it in `lane_sim` and on the course; until then the floor values stay |
+| 47 | `hal/exposure.py` (`lock_after_warmup`), `config.py` (`ROAD_S_MAX`) | Perception works across the course's lighting | On 2026-12-09 (`run_20261209_223526`, room light, lock 3185 K, colour gains 1.456/2.857) the lock came out bluer than row 43's: the road's saturation rose to 120-130, above `ROAD_S_MAX` (110); the road mask covered 8-20% of each front band (61-89% on the good lock of `181751`), the line was found in about 3 of 7 bands, lane conf about 0.4, so lane following ran at 0.12-0.20 instead of 0.3, and the first drive missed its sign (the pass started after the sign left the view, as in row 43). `tune_colors --check` failed both recordings (84% / 94% of the road turned away); restarting main.py for a fresh lock (3326 K) passed and drove normally. The robot still drives on a bad lock | bug, open | Found in turn step 8. Options in DESIGN.md: fixed colour gains if the check fails often (P2b), or acting on the check at start-up |

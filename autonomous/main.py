@@ -275,7 +275,7 @@ def control_step(sys, now):
                             overruns, sys.saber.serial_error, now, cfg, _vision_age(sys, now))
     vote = _sign_vote(sys, vision, now)
     location = _location(sys, vision, now, side)
-    state = sys.behaviour.step(front, None, lane, road_yaw, vote, imu_raw, commands,
+    state = sys.behaviour.step(front, side, lane, road_yaw, vote, imu_raw, commands,
                                sys.saber.serial_error, now, location)
     if not sys.signs_enabled.is_set():
         vote = _sign_vote(sys, vision, now)          # sign reading went off this loop: clear
@@ -316,7 +316,7 @@ def control_step(sys, now):
     if sys.loop_log is not None:
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
                            side.surface if side is not None else None, sys.behaviour.stop_reason,
-                           sys.behaviour.reacquire_s)
+                           sys.behaviour.reacquire_s, side.axle_line_x_m if side is not None else None)
     if sys.ui_packet_q is not None:
         include_views = sys.ui_loops % cfg.UI_IMAGE_EVERY == 0
         sys.ui_loops += 1

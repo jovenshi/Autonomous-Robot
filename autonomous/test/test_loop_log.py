@@ -66,7 +66,7 @@ def test_rows_hold_the_loop_values(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["12.3457", "LANE_FOLLOW", "0.012", "-0.03", "0.9",
-                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", ""]
+                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", "", ""]
 
 
 def test_missing_values_are_empty_cells(tmp_path):
@@ -77,7 +77,7 @@ def test_missing_values_are_empty_cells(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["1.0000", "LANE_FOLLOW", "", "", "0", "", "", "0", "0", "0.3",
-                       "", "", "", "", "", "", "", "", "", ""]
+                       "", "", "", "", "", "", "", "", "", "", ""]
     assert rows[2][7] == "0"                       # invalid sample: imu_valid 0
 
 
@@ -96,8 +96,17 @@ def test_quiz_columns(tmp_path):
     named = dict(zip(COLUMNS, rows[1]))
     assert (named["mode"], named["zone"], named["s"], named["loc_source"], named["sign"]) == \
         ("QUIZ_INTERSECTION", "PAUSE", "-0.25", "dashes", "LEFT")
-    assert rows[2][-10:] == ["DRIVE", "", "", "", "", "ROAD", "", "", "", ""]
+    assert rows[2][-11:] == ["DRIVE", "", "", "", "", "ROAD", "", "", "", "", ""]
     assert named["side_surface"] == "" and named["side_edge"] == "" and named["side_err_m"] == ""
+
+
+def test_axle_line_column(tmp_path):
+    # The side camera's cross road line ahead of the rear axle (assist (b)).
+    log = LoopLog(str(tmp_path), config, start=START)
+    log.write(1.0, State.TURN, lane(), imu(), DriveCmd(0.3, 0.0), axle_line_x_m=0.0123)
+    log.close()
+    _, rows = read(log.path)
+    assert dict(zip(COLUMNS, rows[1]))["axle_line_x_m"] == "0.0123"
 
 
 def test_side_check_columns(tmp_path):

@@ -92,17 +92,17 @@ def test_the_next_junction_pauses_again(drive):
 ROAD = RoadYaw(yaw_deg=12.0, t_anchor=0.0, valid=True)
 
 
-def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9, heading="ok", lane_e=None):
+def turn_step(beh, now, s, yaw, sign=None, road=ROAD, speed=0.9, heading="ok", lane_e=None, side=None):
     # One DRIVE loop in a turn: location at s (with a learned speed, m/s per
     # unit, or None), IMU at yaw; heading "invalid" (valid = False) or
     # "missing" (no sample) for the IMU faults. lane_e: the front lane
-    # (default: confident and lined up).
+    # (default: confident and lined up); side: the SideResult (default none).
     from dataclasses import replace
     from test_intersection_quiz import lane
     imu = ImuSample(yaw, 0.0, heading != "invalid", 3, 0.0, now) if heading != "missing" else None
     location = replace(loc(s), speed_mps_per_unit=speed) if s != "none" else None
     lane_e = lane(0.9, now) if lane_e is None else lane_e
-    return beh.step(None, None, lane_e, road, vote(sign), imu, [], False, now, location)
+    return beh.step(None, side, lane_e, road, vote(sign), imu, [], False, now, location)
 
 
 def settle(beh, t, s, yaw, loops=None):
@@ -658,3 +658,133 @@ def test_drive_run_turns_onto_the_new_road(sign, direction, capsys):
     assert f"DECIDE: {sign.name}" in out
     if direction > 0:
         assert "(learned)" in out                             # the advance taught the speed
+
+
+# ---------------------------------------------------------------- assist (b) (turn step 8, decision 035)
+
+def side_line(x, seq, t):
+    # A side frame with the cross road's line x m ahead of the rear axle (None: not seen).
+    import numpy as np
+    from robot_types import SideResult
+    return SideResult(np.zeros((2, 2, 3), np.uint8), 100.0, t, seq, axle_line_x_m=x)
+
+
+def advance_frames(drive, t, frames, s):
+    # One loop per (x, seq) side frame at s; returns the time after them.
+    for x, seq in frames:
+        t += 0.03
+        turn_step(drive, t, s, ROAD.yaw_deg, side=side_line(x, seq, t) if seq is not None else None)
+    return t
+
+
+@pytest.fixture
+def side_assist(monkeypatch):
+    # The readings below are written for a lead of 0: the measured lead
+    # only moves the point (test_side_assist_lead_moves_the_point).
+    monkeypatch.setattr(config, "TURN_SIDE_ASSIST_ENABLED", True)
+    monkeypatch.setattr(config, "SIDE_AXLE_LINE_TOL_M", 0.0)
+
+
+def test_side_assist_off_the_line_never_ends_the_advance(drive, monkeypatch):
+    monkeypatch.setattr(config, "TURN_SIDE_ASSIST_ENABLED", False)
+    t = start_turn(drive, SignType.RIGHT)
+    advance_frames(drive, t, [(-0.01, 1), (-0.01, 2), (-0.01, 3)], config.TURN_PIVOT_S_M - 0.02)
+    assert drive.turn_phase == "advance"                     # the baseline: s decides
+
+
+def test_side_assist_pivots_on_the_line(drive, side_assist, capsys):
+    t = start_turn(drive, SignType.RIGHT)
+    s = config.TURN_PIVOT_S_M - 0.01                          # short of s's own point
+    t = advance_frames(drive, t, [(0.05, 1), (0.0, 2), (0.0, 2)], s)
+    assert drive.turn_phase == "advance"                      # one new frame at the point; a repeat doesn't count
+    advance_frames(drive, t, [(-0.004, 3)], s)
+    assert (drive.turn_phase, drive.turn_heading_deg) == ("pivot", drive.yaw_target_deg)
+    assert "TURN: pivot at s -0.09 (line -0.4 cm)" in capsys.readouterr().out
+
+
+def test_side_assist_waits_for_the_line_past_s(drive, side_assist):
+    # The line seen short of its point: s's own point no longer ends the advance.
+    t = start_turn(drive, SignType.RIGHT)
+    advance_frames(drive, t, [(0.04, 1), (0.03, 2)], config.TURN_PIVOT_S_M + 0.01)
+    assert drive.turn_phase == "advance"
+
+
+def test_side_assist_ignores_a_line_far_from_s(drive, side_assist, capsys):
+    # A reading further than SIDE_FIX_GATE_M from where s puts the line is
+    # not the cross road's: never seen, so s decides.
+    t = start_turn(drive, SignType.RIGHT)
+    s = -0.30
+    t = advance_frames(drive, t, [(0.0, 1), (0.0, 2), (0.0, 3)], s)
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(None, 4)], config.TURN_PIVOT_S_M + 0.005)
+    assert drive.turn_phase == "pivot"
+    assert "(s, no line)" in capsys.readouterr().out
+
+
+def test_side_assist_without_a_side_camera_falls_back_to_s(drive, side_assist):
+    t = start_turn(drive, SignType.RIGHT)
+    advance_frames(drive, t, [(None, None)], config.TURN_PIVOT_S_M + 0.005)
+    assert drive.turn_phase == "pivot"
+
+
+def test_side_assist_ignores_a_stale_side_frame(drive, side_assist):
+    t = start_turn(drive, SignType.RIGHT)
+    s = config.TURN_PIVOT_S_M - 0.02
+    for seq in (1, 2, 3):
+        t += 0.03
+        turn_step(drive, t, s, ROAD.yaw_deg, side=side_line(0.0, seq, t - config.MAX_OBS_AGE_S - 0.01))
+    assert drive.turn_phase == "advance"
+
+
+def test_side_assist_line_lost_ends_late_on_s(drive, side_assist, capsys):
+    t = start_turn(drive, SignType.RIGHT)
+    t = advance_frames(drive, t, [(0.10, 1)], -0.10)          # seen, short of the point
+    t = advance_frames(drive, t, [(None, 2)], config.TURN_PIVOT_S_M + 0.02)
+    assert drive.turn_phase == "advance"                      # s's own point no longer ends it
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    t = advance_frames(drive, t, [(None, 2)], late)           # a repeat of the missing frame: not a new miss
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(None, 3)], late)               # SIDE_AXLE_LINE_FRAMES misses: lost
+    assert drive.turn_phase == "pivot"
+    assert "(s, line lost)" in capsys.readouterr().out
+
+
+def test_side_assist_line_still_read_short_keeps_driving_past_the_late_point(drive, side_assist):
+    # Run 20261209_181751: the line still read +4.9 cm when s passed the
+    # late point; only a lost line hands back to s.
+    t = start_turn(drive, SignType.RIGHT)
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    t = advance_frames(drive, t, [(0.065, 1), (0.049, 2)], late + 0.005)
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(-0.001, 3), (-0.003, 4)], late + 0.03)
+    assert drive.turn_phase == "pivot"
+
+
+def test_side_assist_stale_side_after_the_line_is_lost(drive, side_assist):
+    t = start_turn(drive, SignType.RIGHT)
+    t = advance_frames(drive, t, [(0.10, 1)], -0.10)
+    t += 0.03
+    late = config.TURN_PIVOT_S_M + config.SIDE_ASSIST_S_LATE_M
+    turn_step(drive, t, late, ROAD.yaw_deg, side=side_line(0.0, 2, t - config.MAX_OBS_AGE_S - 0.01))
+    assert drive.turn_phase == "pivot"
+
+
+def test_side_assist_leaves_the_left_turns_first_pivot_to_s(drive, side_assist, capsys):
+    # Pivot 1 comes before the side camera first reads the line (decision
+    # 035): s decides, even with a line at the right turn's point in view.
+    t = start_turn(drive, SignType.LEFT)
+    t = advance_frames(drive, t, [(0.0, 1), (0.0, 2)], config.TURN_LEFT_PIVOT1_S_M - 0.01)
+    assert drive.turn_phase == "advance"
+    advance_frames(drive, t, [(0.0, 3)], config.TURN_LEFT_PIVOT1_S_M + 0.005)
+    assert drive.turn_phase == "pivot1"
+    assert "(s)" in capsys.readouterr().out
+
+
+def test_side_assist_lead_moves_the_point(drive, side_assist, monkeypatch):
+    monkeypatch.setattr(config, "SIDE_AXLE_LINE_TOL_M", 0.08)
+    t = start_turn(drive, SignType.RIGHT)
+    s = config.TURN_PIVOT_S_M - 0.02
+    t = advance_frames(drive, t, [(0.10, 1), (0.079, 2)], s)
+    assert drive.turn_phase == "advance"                      # one frame inside the lead
+    advance_frames(drive, t, [(0.065, 3)], s)
+    assert drive.turn_phase == "pivot"

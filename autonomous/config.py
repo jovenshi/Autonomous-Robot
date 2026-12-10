@@ -452,6 +452,21 @@ TURN_SETTLE_MAX_DPS = 15        # deg/s; and turning slower than this, so a pivo
 TURN_HANDOFF_DEG = 15           # deg
 TURN_HANDOFF_CONF = 0.6         # conf
 TURN_FRONT_ASSIST_ENABLED = False   # assist (a), turn step 5: the last pivot may end on the front camera's view of the new line (decision 002); off until course trials compare it
+# Assist (b), turn step 8 (decision 035): the advance ends on the side
+# camera's view of the cross road's line (SideResult.axle_line_x_m) instead of
+# s. A reading counts only within SIDE_FIX_GATE_M of where s puts the line
+# (-s); SIDE_AXLE_LINE_FRAMES new side frames in a row at or past the point
+# start the pivot at line <= SIDE_AXLE_LINE_TOL_M. Right turns only: the
+# left turn's pivot 1 (TURN_LEFT_PIVOT1_S_M) comes before the side camera
+# first reads the line (+24-25 cm), so s decides it.
+# With no line read this advance (no road on the right), s decides as
+# before; with the line read and then lost, s past the usual point by
+# SIDE_ASSIST_S_LATE_M ends it.
+TURN_SIDE_ASSIST_ENABLED = True     # on since the course trials of 2026-12-09 (decision 035)
+SIDE_AXLE_LINE_TOL_M = 0.09     # m; the lead (camera lag, the stop). MEASURED 2026-12-09, tape, right turns: past the lead point by 8.0 / 8.5 cm
+                                # at 0.0 (run_20261209_224101 / 224411) and ~9.5 cm at 0.08 (225314, stopped 1-2 cm past); mean ~8.7. 0.09 not run itself
+SIDE_AXLE_LINE_FRAMES = 2       # new side frames in a row at or past the point (19 fps: about 1.5 cm at APPROACH_SPEED)
+SIDE_ASSIST_S_LATE_M = 0.06     # m of s past the usual pivot point that ends an advance whose line was lost (the estimate's 2-6 cm undercount)
 VISION_TURN_STEER = 0.3         # steer
 TURN_TIMEOUT_S = 4.0            # s
 HOLD_KP = 0.01                  # steer per deg

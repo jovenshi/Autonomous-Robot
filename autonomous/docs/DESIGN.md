@@ -517,7 +517,7 @@ new run starts (decision 024).
 | --- | --- | --- | --- |
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
 | LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). `road_yaw` anchored |
-| APPROACH | lane controller | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
+| APPROACH | lane controller; once the fused lane conf drops below `LANE_CONF_WARN`, `hold_steer` on `road_yaw` until APPROACH ends, with no lane-lost stop meanwhile (a T-junction has no line beyond the cross road; needs a fresh IMU and `road_yaw`, decision 037) | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
 | DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT), CROSS (STRAIGHT, or UNKNOWN's fallback) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
 | TURN | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Pivot settled → REACQUIRE, `road_yaw.after_turn` (Turn service) |
@@ -915,7 +915,7 @@ or the course; start values are marked; `None` means not measured.
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
 | `REACQUIRE_CONF`, `REACQUIRE_FRAMES` | 0.6, 5 | completion-update rule |
 | `REACQUIRE_TIMEOUT_S` | 5.0 s of driving, judging pauses not counted (start value; measure from the loop log's `reacquire_s`) | REACQUIRE → SAFE_STOP "lane not reacquired" |
-| `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health |
+| `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health; APPROACH's heading hold (decision 037) |
 | `RECOVER_DEG`, `RECOVER_TIMEOUT_S`, `RECOVER_KP` | 20°, 3.0 s, 0.02 per deg | recovery pivot |
 
 ### Turns and junction crossing

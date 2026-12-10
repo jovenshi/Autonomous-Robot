@@ -74,6 +74,7 @@ class Behaviour:
         self._pass_decided = False         # DRIVE: DECIDE has run this pass (sign reading ends)
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
+        self.approach_hold = False         # APPROACH: the lane went weak; drive_for_state holds road_yaw (037)
         # This turn only (Turn service, Contract), cleared on leaving TURN:
         self.turn_direction = None         # +1 left, -1 right
         self.yaw_target_deg = None         # road_yaw +/- TURN_ANGLE_DEG, set on entry
@@ -118,6 +119,7 @@ class Behaviour:
             self._lane_seen_t = now
         else:
             self._recover_t = None
+        self._update_approach_hold(lane, imu, road_yaw, now)
         if self.state in _MOVING_STATES:
             reason = self._check_safety(lane, imu, motor_error, now)
             if reason is not None:
@@ -165,6 +167,23 @@ class Behaviour:
             return False
         off = off_road_deg(imu, road_yaw)
         return off is not None and abs(off) > self.cfg.RECOVER_DEG
+
+    def _update_approach_hold(self, lane, imu, road_yaw, now):
+        # APPROACH (decision 037): once the fused lane conf drops below
+        # LANE_CONF_WARN, road_yaw is held to the junction until APPROACH
+        # ends, and the lane may stay lost meanwhile. Needs a fresh, valid
+        # IMU and road_yaw, else lane control as before.
+        steerable = (imu is not None and now - imu.t <= self.cfg.MAX_OBS_AGE_S
+                     and off_road_deg(imu, road_yaw) is not None)
+        if self.state != State.APPROACH or not steerable:
+            self.approach_hold = False
+            return
+        conf = lane.conf if lane is not None else 0.0
+        if not self.approach_hold and conf < self.cfg.LANE_CONF_WARN:
+            print(f"APPROACH: holding road_yaw (lane conf {conf:.2f})")
+        self.approach_hold = self.approach_hold or conf < self.cfg.LANE_CONF_WARN
+        if self.approach_hold:
+            self._lane_seen_t = now
 
     def _check_safety(self, lane, imu, motor_error, now):
         # Reason to stop, or None.
@@ -496,6 +515,7 @@ class Behaviour:
             self._settled = 0
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
+        self.approach_hold = False         # held for the rest of one APPROACH only
         self._moving_s, self._reacquire_run, self._wrong_run = 0.0, 0, 0
         if state == State.IDLE:
             self._start_requested = False

@@ -87,6 +87,40 @@ def test_the_next_junction_pauses_again(drive):
     assert to_pause_zone(drive, SignType.PAUSE, t + 1.0) == State.STOP_HOLD
 
 
+def approach_step(beh, now, s, lateral=0.0, heading=0.0, conf=0.9, imu_ok=True):
+    # One DRIVE loop with this fused lane (lateral None: no measurement).
+    from test_state_machine import imu
+    sample = imu(t=now) if imu_ok else ImuSample(0.0, 0.0, False, 3, 0.0, now)
+    return beh.step(None, None, LaneEstimate(lateral, heading, conf, now), ROAD_AHEAD, None,
+                    sample, [], False, now, loc(s))
+
+
+def test_a_weak_lane_on_the_approach_holds_road_yaw_to_the_junction(drive, capsys):
+    # run_20261209_231454, the T-junction: lane conf 0.28 or 0 from s -0.88
+    # with impossible readings. Decision 037: latched below LANE_CONF_WARN,
+    # held through a recovering lane and a lost one, cleared when APPROACH ends.
+    assert approach_step(drive, 1.0, mid(1)) == State.APPROACH
+    approach_step(drive, 1.03, mid(1))
+    assert not drive.approach_hold
+    approach_step(drive, 1.06, mid(1), lateral=-1.4, heading=1.1, conf=0.28)
+    assert drive.approach_hold
+    assert "APPROACH: holding road_yaw (lane conf 0.28)" in capsys.readouterr().out
+    approach_step(drive, 1.09, mid(1), conf=0.9)
+    assert drive.approach_hold                                   # latched
+    t = 1.09
+    while t < 1.09 + 2 * config.LANE_LOST_TIMEOUT_S:
+        t += 0.03
+        assert approach_step(drive, t, mid(1), lateral=None, heading=None, conf=0.0) == State.APPROACH
+    assert approach_step(drive, t + 0.03, mid(2)) == State.CROSS  # no sign: DEFAULT_ACTION
+    assert not drive.approach_hold
+
+
+def test_no_approach_hold_without_a_valid_imu(drive):
+    assert approach_step(drive, 1.0, mid(1)) == State.APPROACH
+    approach_step(drive, 1.03, mid(1), lateral=-1.4, heading=1.1, conf=0.28, imu_ok=False)
+    assert not drive.approach_hold                               # lane control, as before
+
+
 # ---------------------------------------------------------------- turns (turn step 2, decision 025)
 
 ROAD = RoadYaw(yaw_deg=12.0, t_anchor=0.0, valid=True)

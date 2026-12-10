@@ -28,6 +28,11 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         lane_ctrl.reset()
         steer = max(cfg.TURN_MIN_STEER, min(cfg.STEER_MAX, cfg.RECOVER_KP * abs(off)))
         return DriveCmd(speed=0.0, steer=steer if off > 0 else -steer)
+    if state == State.APPROACH and behaviour is not None and behaviour.approach_hold and off is not None:
+        # The lane went weak on the approach (a T-junction's far side has no
+        # line): hold road_yaw into the junction, as CROSS does (decision 037).
+        lane_ctrl.reset()
+        return DriveCmd(speed=cfg.APPROACH_SPEED, steer=hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg))
     if state in LANE_STATES:
         speed = target_speed(state, est, cfg)
         steer = lane_ctrl.update(est, _yaw_rate(imu), 1.0 / cfg.CONTROL_HZ, speed)

@@ -421,20 +421,55 @@ def test_stop_during_stop_hold(drive):
     assert drive_step(drive, 1.5, mid(2), SignType.PAUSE, [UiCommand.STOP]) == State.IDLE
 
 
-# ---------------------------------------------------------------- sign reading (decision 024)
+# ---------------------------------------------------------------- sign reading (decisions 024, 038)
 
-def test_signs_read_from_sign_read_start_until_decide(drive, flags):
+def cross_to_continue(beh, t, sign=None):
+    # Through a junction on CROSS (or a PAUSE served) and back to
+    # LANE_FOLLOW in its CONTINUE zone; returns the time.
+    to_pause_zone(beh, sign, t)
+    if beh.state == State.STOP_HOLD:
+        t += config.STOP_HOLD_S + 0.1
+        assert drive_step(beh, t, mid(2)) == State.CROSS
+    t += 1.0
+    drive_step(beh, t, B[5] + 0.02)
+    for _ in range(config.REACQUIRE_FRAMES):
+        t += 0.03
+        state = drive_step(beh, t, B[5] + 0.05)
+    assert state == State.LANE_FOLLOW
+    return t
+
+
+def test_signs_read_for_the_junction_ahead(drive, flags):
+    # Between passes and in an undecided pass until DECIDE; off through the
+    # junction; on again in LANE_FOLLOW once past it, for the next one.
     signs = flags[0]
     drive_step(drive, 1.0, "none")
-    assert not signs.is_set()                                  # no pass
-    drive_step(drive, 1.1, config.SIGN_READ_START_M - 0.03)
-    assert not signs.is_set()                                  # pass started, before the window
-    assert drive_step(drive, 1.2, config.SIGN_READ_START_M + 0.01) == State.LANE_FOLLOW
-    assert signs.is_set()                                      # read in LANE_FOLLOW, before READ_SIGN
+    assert not signs.is_set()                                  # no location at all
+    drive_step(drive, 1.05, None)
+    assert drive.state == State.LANE_FOLLOW and signs.is_set() # between passes
+    drive_step(drive, 1.1, -1.34)
+    assert signs.is_set()                                      # a pass, before READ_SIGN
     drive_step(drive, 1.3, mid(1))
     assert drive.state == State.APPROACH and signs.is_set()
     drive_step(drive, 1.4, mid(2))                             # DECIDE -> CROSS
     assert drive.state == State.CROSS and not signs.is_set()
+    drive_step(drive, 2.4, B[5] + 0.02)
+    assert drive.state == State.REACQUIRE and not signs.is_set()
+    t = 2.4
+    for _ in range(config.REACQUIRE_FRAMES):
+        t += 0.03
+        drive_step(drive, t, B[5] + 0.05)
+    assert drive.state == State.LANE_FOLLOW and signs.is_set() # past the junction: the next one's
+
+
+def test_a_sign_read_past_the_junction_is_the_next_ones(drive):
+    # run_20261209_233423: the sign after the T-junction is readable from
+    # about -1.5, in the last pass's CONTINUE; it leaves the view at -1.17.
+    t = cross_to_continue(drive, 1.0)
+    drive_step(drive, t + 0.03, B[5] + 0.10, SignType.RIGHT)
+    drive_step(drive, t + 0.06, None)                          # the last pass ends
+    drive_step(drive, t + 0.09, -1.30, None)                   # the next starts; the voter has dropped it
+    assert to_pause_zone(drive, None, t + 0.2) == State.TURN
 
 
 def test_a_late_pass_reads_from_its_start(drive, flags):
@@ -454,10 +489,16 @@ def test_the_sign_is_held_after_the_voter_drops_it(drive):
     assert drive_step(drive, 1.33 + config.STOP_HOLD_S, mid(2)) == State.CROSS
 
 
-def test_the_held_sign_is_cleared_after_the_junction(drive):
+def test_the_held_sign_outlives_a_lost_pass(drive):
     drive_step(drive, 1.0, -1.2, SignType.PAUSE)
-    drive_step(drive, 1.1, "none")                             # pass lost (or ended)
-    assert to_pause_zone(drive, None, 1.2) == State.CROSS      # no sign: DEFAULT_ACTION
+    drive_step(drive, 1.1, None)                               # pass lost, then found again
+    assert to_pause_zone(drive, None, 1.2) == State.STOP_HOLD
+
+
+def test_a_used_sign_is_not_carried_to_the_next_junction(drive):
+    t = cross_to_continue(drive, 1.0, SignType.PAUSE)          # PAUSE served, then CROSS
+    drive_step(drive, t + 0.03, None)
+    assert to_pause_zone(drive, None, t + 1.0) == State.CROSS  # no sign: DEFAULT_ACTION
 
 
 def test_a_new_run_clears_the_held_sign(drive):

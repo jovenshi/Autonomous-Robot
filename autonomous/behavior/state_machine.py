@@ -70,7 +70,7 @@ class Behaviour:
         self._wrong_run = 0                # REACQUIRE loops in a row: lane right, IMU off (wrong branch)
         self.reacquire_s = None            # driving time in REACQUIRE, set each REACQUIRE step (loop log)
         self._stop_done = False            # this junction's PAUSE served (STOP_HOLD done)
-        self._pass_sign = None             # DRIVE: the sign voted this pass, held through DECIDE
+        self._pass_sign = None             # DRIVE: the newest sign voted for the junction ahead, until its DECIDE
         self._pass_decided = False         # DRIVE: DECIDE has run this pass (sign reading ends)
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
@@ -279,30 +279,37 @@ class Behaviour:
         return target
 
     def _latch_sign(self, vote):
-        # DRIVE (decision 024): the newest voted sign of this pass is held
-        # until DECIDE, though the voter drops it SIGN_CLEAR_FRAMES after the
-        # sign leaves the view. A NONE vote never replaces a sign. Cleared
-        # when the pass ends (or is lost) and on a new run.
+        # DRIVE (decisions 024, 038): the newest voted sign is held for the
+        # junction ahead until its DECIDE uses it, though the voter drops it
+        # SIGN_CLEAR_FRAMES after the sign leaves the view, and across a pass
+        # change: a sign read past the last junction or between passes is
+        # the next one's. A NONE vote never replaces a sign. Votes only come
+        # while _reading_signs. The pass's "decided" clears when it ends.
         if self.location is None or self.location.dist_to_centre_m is None:
-            self._pass_sign, self._pass_decided = None, False
-        elif vote is not None and vote.sign != SignType.NONE and not self._pass_decided:
+            self._pass_decided = False
+        if vote is not None and vote.sign != SignType.NONE:
             self._pass_sign = vote
 
     def _reading_signs(self):
-        # DRIVE: signs are read from SIGN_READ_START_M (or from the pass's
-        # start, if it starts later) until DECIDE, in LANE_FOLLOW and APPROACH.
+        # DRIVE (decision 038): signs are read in LANE_FOLLOW between passes
+        # and once the pass is past its junction (decided, TURN zone on), for
+        # the next junction; in a pass not yet decided, in LANE_FOLLOW and
+        # APPROACH until DECIDE.
         loc = self.location
-        if (self.state not in (State.LANE_FOLLOW, State.APPROACH) or self._pass_decided
-                or loc is None or loc.dist_to_centre_m is None):
+        if self.state not in (State.LANE_FOLLOW, State.APPROACH) or loc is None:
             return False
-        return -loc.dist_to_centre_m >= self.cfg.SIGN_READ_START_M
+        if loc.dist_to_centre_m is None:
+            return self.state == State.LANE_FOLLOW
+        if self._pass_decided:
+            return self.state == State.LANE_FOLLOW and loc.turn_point_ready
+        return True
 
     def _decide(self, road_yaw, now):
         # DECIDE: this pass's latched sign (or none) -> the action, entered
         # at once. PAUSE -> STOP_HOLD; STRAIGHT (and the UNKNOWN fallback,
         # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> TURN.
         self._pass_decided = True
-        vote = self._pass_sign
+        vote, self._pass_sign = self._pass_sign, None   # used: never carried to the next junction
         action = choose_action(vote.sign if vote is not None else None, self._stop_done, self.cfg)
         print(f"DECIDE: {action.name}")
         if action == Action.PAUSE:

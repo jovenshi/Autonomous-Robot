@@ -1,7 +1,7 @@
 # 024: DRIVE reads signs from s = -1.3 m and holds the vote until DECIDE
 
 - **Date:** 2026-12-05
-- **Status:** decided
+- **Status:** superseded by 038 (when DRIVE reads signs and when the held sign clears)
 
 ## Decision
 

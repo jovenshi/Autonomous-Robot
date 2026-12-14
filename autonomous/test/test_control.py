@@ -106,12 +106,28 @@ def test_lost_lane_holds_last_steer(no_smoothing):
 # ---------------------------------------------------------------- turn controller
 
 def test_turn_steer_direction_and_floor():
-    assert turn_steer(0.0, 90.0, config) == config.TURN_MAX_STEER  # big error, capped
+    moving = 30.0                                                  # deg/s, a pivot under way
+    assert turn_steer(0.0, 90.0, moving, config) == config.TURN_MAX_STEER  # big error, capped
     small = config.TURN_TOL_DEG + 0.5                              # just outside the band
-    assert turn_steer(0.0, small, config) == config.TURN_MIN_STEER # floored
-    assert turn_steer(0.0, -small, config) == -config.TURN_MIN_STEER
-    assert turn_steer(0.0, config.TURN_TOL_DEG - 0.5, config) == 0.0   # inside: let it stop
-    assert turn_steer(10.0, 10.0, config) == 0.0
+    assert turn_steer(0.0, small, moving, config) == config.TURN_MIN_STEER # floored
+    assert turn_steer(0.0, -small, -moving, config) == -config.TURN_MIN_STEER
+    assert turn_steer(0.0, config.TURN_TOL_DEG - 0.5, 0.0, config) == 0.0   # inside: let it stop
+    assert turn_steer(10.0, 10.0, 0.0, config) == 0.0
+
+
+def test_turn_steer_restarts_a_stopped_pivot():
+    # Decision 043: pivot 1 stopped 7.1 deg short with steer 0.057 below the
+    # mat's from-rest deadband (logs/run_20261213_200340) and timed out.
+    # Stopped outside the band: at least TURN_BREAKAWAY_STEER, either way;
+    # once turning again, back to P with the TURN_MIN_STEER floor.
+    still = config.TURN_STALL_DPS - 0.1
+    assert config.TURN_KP * 7.1 < config.TURN_BREAKAWAY_STEER <= config.TURN_MAX_STEER
+    assert turn_steer(52.9, 60.0, 0.0, config) == config.TURN_BREAKAWAY_STEER
+    assert turn_steer(52.9, 60.0, -still, config) == config.TURN_BREAKAWAY_STEER
+    assert turn_steer(-52.9, -60.0, still, config) == -config.TURN_BREAKAWAY_STEER
+    assert turn_steer(52.9, 60.0, config.TURN_STALL_DPS, config) == pytest.approx(config.TURN_KP * 7.1)
+    assert turn_steer(0.0, 90.0, 0.0, config) == config.TURN_MAX_STEER     # a pivot's start: P already larger
+    assert turn_steer(58.0, 60.0, 0.0, config) == 0.0                      # stopped in the band: done
 
 
 def test_turn_done_settles_for_turn_settle_frames():
@@ -240,7 +256,9 @@ def test_turn_drives_by_its_phase():
     assert drive() == DriveCmd(config.APPROACH_SPEED, hold_steer(5.0, 80.0, config))
     for phase in ("pivot1", "pivot"):
         turn.turn_phase = phase
-        assert drive() == DriveCmd(config.TURN_SPEED, turn_steer(5.0, 80.0, config))
+        assert drive() == DriveCmd(config.TURN_SPEED, turn_steer(5.0, 80.0, 0.0, config))
+        stopped_short = ImuSample(75.0, 0.0, True, 3, 0.0, 0.0)   # the yaw rate reaches turn_steer
+        assert drive(stopped_short) == DriveCmd(config.TURN_SPEED, config.TURN_BREAKAWAY_STEER)
         assert drive(None) == DriveCmd(0.0, 0.0)
 
 

@@ -204,7 +204,7 @@ class FrontResult:
     mean_v: float
     t: float
     seq: int
-    end_mat: bool = False              # the lane rows look like the end mat (color.end_mat_view)
+    end_mat: bool = False              # the far rows look like the end mat (color.end_mat_view)
 
 
 @dataclass(frozen=True)

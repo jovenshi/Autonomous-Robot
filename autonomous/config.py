@@ -423,9 +423,10 @@ RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's va
 # The course ends on a plain black mat: road-coloured, no line, no grass,
 # with the room's carpet beyond it. In LANE_FOLLOW, APPROACH, CROSS and
 # REACQUIRE (never TURN, never while pivoting back) END_FRONT_FRAMES front
-# frames in a row whose lane rows look like it (color.end_mat_view) ->
-# FINISHED: hold road_yaw at APPROACH_SPEED until END_SIDE_FRAMES side frames
-# in a row read the band as road (SIDE_ROAD_MIN_FRAC), then stop. From the
+# frames in a row whose far rows (the END_FAR_BANDS farthest FRONT_BANDS)
+# look like it (color.end_mat_view) -> FINISHED: hold road_yaw at
+# APPROACH_SPEED until END_SIDE_FRAMES side frames in a row read the band as
+# road (SIDE_ROAD_MIN_FRAC), then END_EXTRA_M further, then stop. From the
 # demo-room recordings of 2026-12-10 (demo_room_end_condition_*, and
 # demo_room_left_right_cross_165519 reaching the mat), surveyed against
 # every recording: on the black mat the lane rows are 0.000 grass (0.002 on
@@ -435,17 +436,25 @@ RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's va
 # the frames with no grass and no yellow off the end mat are the carpet
 # (42-48% bright, a left turn at the mat's edge), the test room's white
 # floor (85-98%) and sun glare (100%).
-END_GRASS_MAX_FRAC = 0.01       # share of the lane rows; TUNED as above
-END_YELLOW_MAX_FRAC = 0.001     # share of the lane rows; TUNED as above
-END_BRIGHT_MAX_FRAC = 0.2       # share of the lane rows brighter than ROAD_V_T_MAX; TUNED: mat 0-0.08, carpet 0.42 or more
-END_FRONT_FRAMES = 5            # front frames in a row (about 5 cm at APPROACH_SPEED). Start value: the mat gives 28-37 sampled frames in a row
+END_GRASS_MAX_FRAC = 0.01       # share of the far rows; TUNED as above
+END_YELLOW_MAX_FRAC = 0.001     # share of the far rows; TUNED as above
+END_BRIGHT_MAX_FRAC = 0.2       # share of the far rows brighter than ROAD_V_T_MAX; TUNED: mat 0-0.08, carpet 0.42 or more
+END_FAR_BANDS = 2               # farthest FRONT_BANDS the cue looks at (1.10-1.29 m ahead). TUNED 2026-12-13 on every recording
+                                # (63, sign sets left out): the cue fires about 1.3 s sooner than on all 7 bands on the six that reach
+                                # the mat, before the lane falls to false edges (runs 201033 and 231857: conf 0-0.29 for 1.5-2 s before
+                                # FINISHED); no other recording has 2 such frames in a row. 1 band: 1.8 s sooner, but 6 frames in a row
+                                # on quiz_intersection_20261115_223531
+END_FRONT_FRAMES = 5            # front frames in a row (about 5 cm at APPROACH_SPEED). Start value: the mat gives 103-206 frames in a row
 END_SIDE_FRAMES = 3             # new side frames in a row with the band at SIDE_ROAD_MIN_FRAC or more. Start value; the mat reads 0.66-1.00
                                 # once the robot is on it (the last mat's grass beside the robot reads 0.00-0.12 before)
-END_ONTO_MAT_MAX_S = 4.0        # s in FINISHED driving onto the mat -> SAFE_STOP 'end mat not reached'. Start value: the front cue
-                                # comes with the mat at most 0.66 m ahead (FRONT_BANDS' nearest); 161659 drove about 0.5 m from the cue
-                                # to the side's reading; 0.94 m at the slower measured 0.235 m/s. The end mat is about 1.5 m long (user,
-                                # 2026-12-13): the front (0.33 m ahead of the axle) leaves it 1.17 m past its near edge, and 4.0 s is at
-                                # most 1.15 m (0.96 m/s per unit at 0.3), so the robot stays on the mat even if the cue came late
+END_EXTRA_M = 0.10              # m driven on after the side camera reads the mat (the user, 2026-12-13), timed at APPROACH_SPEED as the
+                                # left turn's diagonal (learned speed, else TURN_SPEED_FALLBACK_MPS_PER_UNIT)
+END_ONTO_MAT_MAX_S = 7.0        # s in FINISHED before the side camera reads the mat -> SAFE_STOP 'end mat not reached'. Start value:
+                                # the cue now comes with the mat's near edge about 1.0-1.1 m ahead of the rear axle (END_FAR_BANDS; at
+                                # most 0.96 m if it came a band late), so the side reads it after about 1.1-1.2 m (3.8-5.1 s at
+                                # 0.235-0.288 m/s). The end mat is about 1.5 m long (user, 2026-12-13): the front (0.33 m ahead of the
+                                # axle) leaves it 1.17 m past its near edge, 2.13 m from a cue 0.96 m short; 7.0 s is at most 2.02 m
+                                # (0.96 m/s per unit at 0.3), so the robot stays on the mat even if the side never reads it
 
 # ---------------------------------------------------------------- turns and junction crossing
 
@@ -471,6 +480,10 @@ TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.23
 TURN_KP = 0.008                 # steer per deg; 0.02 (full steer beyond 50 deg) overshot 3-16 deg on the mat, 2026-12-05 (decision 026)
 TURN_MIN_STEER = 0.053          # steer; MEASURED on the floor 2026-11-15, kept over the mat test's 0.077 (decision 032)
 TURN_MAX_STEER = 0.3            # steer; the pivot's cap (was 1.0). With TURN_KP 0.008: about 4 deg overshoot, no swing back, on the fitted pivot model (decision 026)
+TURN_STALL_DPS = 2.0            # deg/s; a pivot outside TURN_TOL_DEG turning slower than this has stopped (decision 043). Start value: at rest the
+                                # gyro reads within 0.2 deg/s; the stalled pivot 1s of 2026-12-10/13 read -0.6 to +0.1
+TURN_BREAKAWAY_STEER = 0.2      # steer; the floor for a stopped pivot, to start it again from rest (decision 043). Start value: the lowest step of the
+                                # mat steering test (calibration/steer_20261209_001134, from rest) that turned both ways: 0.1 turned one way only, 0.2 at 50-61 deg/s
 TURN_TOL_DEG = 3                # deg
 TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the pivot is done (start value, decision 017)
 TURN_SETTLE_MAX_DPS = 15        # deg/s; and turning slower than this, so a pivot swinging through the band isn't 'settled' (decision 026)

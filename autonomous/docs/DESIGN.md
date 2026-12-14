@@ -184,7 +184,7 @@ junction centre.
 | `SignObs` | `sign`, `score` (SVM margin), `bbox` (full-frame px), `roi`, `scores`, `annotations`, `t`, `seq` | `process_signs` → `SignVoter`, overlay |
 | `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
 | `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
-| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq`, `end_mat` (the lane rows look like the end mat) | front thread → front slot |
+| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq`, `end_mat` (the far rows look like the end mat) | front thread → front slot |
 | `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame), `axle_line_x_m` (the cross road's line ahead of the rear axle, m; None: not seen) | `process_side_frame` → location tracker, display, log |
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
@@ -267,7 +267,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | `roi_brightness(hsv, roi)` | Mean V |
 | `front_lane_roi(cfg, w, h)` | Rows covered by `FRONT_BANDS` |
 | `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; the grass mask once, shared by the road mask and `end_mat_view`; white and red only for sign frames |
-| `end_mat_view(masks, cfg)` | The lane rows look like the end mat: at most `END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (End of the course) |
+| `end_mat_view(masks, cfg)` | The far rows (the `END_FAR_BANDS` farthest `FRONT_BANDS`) look like the end mat: at most `END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (End of the course) |
 | `side_v_cut(v_band, grass_v, cfg)` | The side band's road cut and the grass reference for the next frame: Otsu on the band; two-toned (class means `SIDE_TWO_TONE_GAP_V` apart or more) → its cut, the light class is the grass; one tone → road only if darker than `SIDE_GRASS_REL` × the reference (None on the first frame: the band's median) |
 | `make_side_masks(image, cfg, grass_v=None)` | The upright side frame → (road mask, mean V, grass reference): dark by `side_v_cut`, saturation up to `SIDE_ROAD_S_MAX`; `SIDE_SKIRT` never road and left out of the mean V |
 
@@ -358,7 +358,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
-| `turn_steer(yaw, target, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, inside it 0 (decision 026) |
+| `turn_steer(yaw, target, yaw_rate, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, or `TURN_BREAKAWAY_STEER` while turning slower than `TURN_STALL_DPS` (stopped short: decision 043); inside it 0 (decision 026) |
 | `turn_done(yaw, target, yaw_rate, settled, cfg)` | Baseline: within `TURN_TOL_DEG` and turning slower than `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled) |
 | `lane_lined_up(lane, conf_min, cfg)` | A lane (`LaneEstimate` or `FrontLaneObs`) with conf ≥ `conf_min` and heading error under `TURN_HANDOFF_DEG`: REACQUIRE's handoff, assist (a) and `vision_turn_steer` |
 | `front_assist_done(yaw, target, lane, run, cfg)` | Assist (a): within `TURN_HANDOFF_DEG` of the target with the lane lined up at `TURN_HANDOFF_CONF`, `TURN_SETTLE_FRAMES` loops in a row → (done, run). Last pivot only, with `TURN_FRONT_ASSIST_ENABLED` |
@@ -379,7 +379,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone, sign and state phrases, one at a time |
-| `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
+| `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit, with Ctrl-C ignored once shutdown starts so every step runs |
 | `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
 
 ## Location service
@@ -532,7 +532,7 @@ start before the pass.
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
 | REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
-| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped once the side camera reads it; `END_ONTO_MAT_MAX_S` of driving first → SAFE_STOP "end mat not reached". START → IDLE |
+| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped `END_EXTRA_M` after the side camera reads it; `END_ONTO_MAT_MAX_S` of driving before it reads it → SAFE_STOP "end mat not reached". START → IDLE |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
 error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
@@ -553,14 +553,21 @@ half, the lane is built from false edges, and the mat's seam can start a false
 junction pass. Unhandled, one run ended in SAFE_STOP "wrong branch" and the
 other was stopped by hand.
 
-**The front cue** (`color.end_mat_view`, `FrontResult.end_mat`): the lane rows
-(`FRONT_BANDS`, 0.66-1.29 m ahead) with at most `END_GRASS_MAX_FRAC` grass,
-`END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than
-`ROAD_V_T_MAX`. On the mat: 0.000 grass, at most 0.01% yellow, 0-8% bright (the
-carpet's edge in the top band). On the course: at least 0.10 grass (each
-recording's least 0.026-0.25). The brightness test rules out the other views
-with no grass and no yellow: the carpet (42-48% bright, a left turn at the
-mat's edge facing it), the test room's white floor and sun glare (85-100%).
+**The front cue** (`color.end_mat_view`, `FrontResult.end_mat`): the far rows
+(the `END_FAR_BANDS` = 2 farthest `FRONT_BANDS`, 1.10-1.29 m ahead) with at most
+`END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and
+`END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (decision 043). On the mat:
+0.000 grass, at most 0.01% yellow, 0-8% bright. On the course: at least 0.10
+grass (each recording's least 0.026-0.25). The brightness test rules out the
+other views with no grass and no yellow: the carpet (42-48% bright, a left turn
+at the mat's edge facing it), the test room's white floor and sun glare
+(85-100%). The far rows, not all the lane rows: the mat fills them about 1.3 s
+sooner, while the nearer rows still show the last mat's road, and the lane
+follows false edges as soon as the mat reaches the nearer rows. In no recording
+off the end mat do the two far bands look like it on 2 frames in a row; the
+farthest band alone does on 6 (`quiz_intersection_20261115_223531`). Well onto
+the mat the carpet beyond it comes into the far rows and the cue stops, long
+after FINISHED began.
 
 **Where it is looked for:** LANE_FOLLOW, APPROACH, CROSS and REACQUIRE, not
 while pivoting back to the road. Never in TURN: a pivot near the mat's edge
@@ -572,13 +579,15 @@ fault.
 **FINISHED** has two phases (`Behaviour.finish_phase`):
 
 1. **Onto the mat:** `hold_steer` on `road_yaw` at `APPROACH_SPEED`, as CROSS
-   does, since the lane on the mat is false. The front cue comes with the mat at
-   most 0.66 m ahead of the rear axle; the robot drives on until the side
-   camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
+   does, since the lane on the mat is false. The front cue comes with the mat's
+   near edge about 1.0-1.1 m ahead of the rear axle; the robot drives on until
+   the side camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
    `END_SIDE_FRAMES` new, fresh side frames in a row. The band runs along the
    robot just ahead of the rear axle, and until then it sees the last mat's
-   grass (0.00-0.12); on the mat it reads 0.66-1.00. In the recordings that is
-   about 0.5 m after the front cue. Not there within `END_ONTO_MAT_MAX_S` of
+   grass (0.00-0.12); on the mat it reads 0.66-1.00. It then drives on for
+   `END_EXTRA_M` (0.10 m), timed at `APPROACH_SPEED` as the left turn's
+   diagonal is (the learned speed, else `TURN_SPEED_FALLBACK_MPS_PER_UNIT`).
+   The side camera not reading the mat within `END_ONTO_MAT_MAX_S` of
    driving: SAFE_STOP "end mat not reached". With the IMU missing, invalid or
    stale: SAFE_STOP as in CROSS. With no road direction anchored this run, it
    stops at once.
@@ -587,11 +596,14 @@ fault.
 
 The end mat is about 1.5 m long (the user, 2026-12-13). The robot's front is
 0.33 m ahead of the rear axle, so it leaves the mat with the axle 1.17 m past
-the near edge. The normal stop comes about 0.5 m after the cue, which fires
-with the near edge at most 0.66 m ahead: the robot's front then sits about
-0.5 m onto the mat. `END_ONTO_MAT_MAX_S` (4.0 s) is at most 1.15 m at the
-fastest speed measured on the mat (0.96 m/s per unit), so even a cue that came
-late stops the robot before its front leaves the mat.
+the near edge. The side camera reads the mat with the axle a little past the
+near edge; `END_EXTRA_M` on, the robot's front sits about 0.5-0.6 m onto the
+mat. The cue fires with the near edge about 1.0-1.1 m ahead (at most 0.96 m if
+it came a band late), so the side camera's reading comes after about 1.1-1.2 m
+of driving (3.8-5.1 s at 0.235-0.288 m/s). `END_ONTO_MAT_MAX_S` (7.0 s) is at
+most 2.02 m at the fastest speed measured on the mat (0.96 m/s per unit),
+inside the 2.13 m from a cue 0.96 m short to the front leaving the mat, so the
+robot stops on the mat even if the side camera never reads it.
 
 ## Turn service
 
@@ -675,7 +687,10 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
    `turn_done`: within `TURN_TOL_DEG` and turning slower than
    `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` (3, start value) loops in a
    row (decisions 017, 026). Steer is capped at `TURN_MAX_STEER` and is 0
-   inside the band, so the pivot slows to a stop there. `TURN_TIMEOUT_S`
+   inside the band, so the pivot slows to a stop there. A pivot that stops
+   outside the band (turning slower than `TURN_STALL_DPS`) gets at least
+   `TURN_BREAKAWAY_STEER`, which starts it again from rest; once it turns,
+   the floor is `TURN_MIN_STEER` again (decision 043). `TURN_TIMEOUT_S`
    counts from the start of each pivot only (decision 017). With
    `TURN_FRONT_ASSIST_ENABLED` (assist (a), off), the last pivot also ends once
    it is within `TURN_HANDOFF_DEG` of the target and the front lane is lined up
@@ -724,7 +739,7 @@ that leaves it.
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
 | Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
-| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1; `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
+| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1, and restarts a pivot stopped outside the band at `TURN_BREAKAWAY_STEER` (decision 043); `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
 | Left turn's diagonal timed implausibly long (speed too low) | Checked when it is timed, against `TURN_DIAGONAL_MAX_S` | "diagonal over its time limit" |
 | Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
 | `road_yaw` never anchored this run, at TURN entry | Stop (an old anchor is fine: see Phases) | "no road direction" |
@@ -990,9 +1005,11 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the lane rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
+| `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the far rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
+| `END_FAR_BANDS` | 2 (tuned 2026-12-13 on every recording, decision 043) | `end_mat_view`: the far rows |
 | `END_FRONT_FRAMES`, `END_SIDE_FRAMES` | 5, 3 (start values) | the front cue; the side camera on the mat |
-| `END_ONTO_MAT_MAX_S` | 4.0 s of driving (start value: at most 1.15 m, inside the 1.17 m the 1.5 m end mat allows; still to check with a run onto the mat) | FINISHED → SAFE_STOP "end mat not reached" |
+| `END_EXTRA_M` | 0.10 m (the user, 2026-12-13) | FINISHED: driven on after the side camera reads the mat |
+| `END_ONTO_MAT_MAX_S` | 7.0 s of driving before the side camera reads the mat (start value: at most 2.02 m, inside the 2.13 m from a late cue to the front leaving the 1.5 m end mat; still to check with a run onto the mat) | FINISHED → SAFE_STOP "end mat not reached" |
 
 ### Turns and junction crossing
 
@@ -1001,6 +1018,7 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
+| `TURN_STALL_DPS`, `TURN_BREAKAWAY_STEER` | 2°/s, 0.2 (start values, decision 043: the mat steering test's lowest step that turned both ways from rest) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
 | `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.21 m, 60°, 0.40 m (decision 039: 22 cm tape at −0.23, aimed at 20 cm) | left turn's two stages |

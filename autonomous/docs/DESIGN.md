@@ -1151,8 +1151,9 @@ git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
 SIDE CALIB, STEERING TEST, IMU CHECK, RECORD, REPLAY, LENS STEP, TUNE COLOURS, COLOUR CHECK. The tile that
 needs doing is outlined (camera check older than `CALIB_CHECK_MAX_AGE_H`, no
 side ground fit yet, or the steering test not yet run). Screen tools take the display over; terminal
-tools keep the menu with a STOP button. The menu re-reads `config.py` when a
-tool returns.
+tools keep the menu with a STOP button. A Ctrl-C in the terminal during a
+screen tool reaches the tool too: the menu waits for the tool's own shutdown,
+never killing it, then quits. The menu re-reads `config.py` when a tool returns.
 
 **Order of testing on the robot**
 

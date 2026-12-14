@@ -116,6 +116,40 @@ def test_screen_tool_is_left_to_the_display_loop(tmp_path):
     assert app.pending.args == ["-m", "tools.calib_ui"] and app.page == "tiles"
 
 
+class WaitingChild(FakeChild):
+    # wait() raises each of interrupts (KeyboardInterrupt: Ctrl-C reached the
+    # menu) in turn, then returns code.
+    def __init__(self, args, cwd, code, interrupts=0):
+        super().__init__(args, cwd)
+        self.exit_code, self.interrupts, self.waits = code, interrupts, 0
+
+    def wait(self):
+        self.waits += 1
+        if self.waits <= self.interrupts:
+            raise KeyboardInterrupt
+        return self.exit_code
+
+
+def test_screen_tool_runs_until_it_exits(tmp_path):
+    children = []
+    app = menu.MenuApp(ns(tmp_path), popen=lambda args, cwd: children.append(
+        WaitingChild(args, cwd, 0)) or children[-1])
+    app.run_screen_tool(app.tools[0])
+    assert children[0].args[1:] == ["main.py"] and app.flash == "DRIVE finished"
+
+
+def test_ctrl_c_waits_for_the_screen_tool_to_stop_then_quits(tmp_path):
+    # Ctrl-C reaches the tool and the menu; the tool's own shutdown is never
+    # cut short (no signal, no kill), and the menu quits once it is done.
+    children = []
+    app = menu.MenuApp(ns(tmp_path), popen=lambda args, cwd: children.append(
+        WaitingChild(args, cwd, -signal.SIGINT, interrupts=2)) or children[-1])
+    with pytest.raises(KeyboardInterrupt):
+        app.run_screen_tool(app.tools[0])
+    assert children[0].waits == 3 and children[0].signals == []
+    assert app.flash == "DRIVE finished"
+
+
 def test_crashed_tool_shows_its_exit_code(tmp_path):
     app = menu.MenuApp(ns(tmp_path))
     app.finished(app.tools[0], 1)

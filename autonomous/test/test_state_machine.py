@@ -200,12 +200,13 @@ def test_lane_follow_stays_without_location(b):
 
 @pytest.mark.parametrize("sign, stop_done, action", [
     (SignType.PAUSE, False, Action.PAUSE),
-    (SignType.PAUSE, True, Action[config.DEFAULT_ACTION]),
+    (SignType.PAUSE, True, Action.STRAIGHT),               # served: on straight (042)
     (SignType.LEFT, False, Action.LEFT),
     (SignType.RIGHT, False, Action.RIGHT),
     (SignType.STRAIGHT, False, Action.STRAIGHT),
     (SignType.NONE, False, Action[config.DEFAULT_ACTION]),
     (None, False, Action[config.DEFAULT_ACTION]),
+    (None, True, Action.STRAIGHT),                         # DECIDE again after the stop
 ])
 def test_choose_action(sign, stop_done, action):
     assert choose_action(sign, stop_done, config) == action

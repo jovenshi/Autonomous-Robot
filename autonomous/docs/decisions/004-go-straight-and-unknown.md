@@ -1,7 +1,7 @@
 # 004: GO_STRAIGHT and UNKNOWN map onto our sign types
 
 - **Date:** 2026-11-30
-- **Status:** decided (UNKNOWN's policy open: ask the instructor)
+- **Status:** decided; UNKNOWN's fallback superseded by 042 (a right turn)
 
 ## Decision
 

@@ -1,14 +1,15 @@
 """The end of the course (decision 041; docs/DESIGN.md, End of the course).
 
-The front camera sees the black end mat (color.end_mat_view) -> FINISHED:
-hold road_yaw onto the mat until the side camera reads the mat beside the
-robot, then stop.
+The front camera's far rows see the black end mat (color.end_mat_view) ->
+FINISHED: hold road_yaw onto the mat until the side camera reads the mat
+beside the robot, on for END_EXTRA_M, then stop.
 
 Run from the autonomous/ folder:  python -m pytest test/test_end_of_course.py
 """
 import glob
 import os
 import sys
+import types
 
 import cv2
 import numpy as np
@@ -38,25 +39,41 @@ def frames(prefix):
     return sorted(glob.glob(os.path.join(DATA, prefix + "_*.png")))
 
 
-def view_of(path):
+def view_of(path, cfg=config):
     image = cv2.imread(path)
-    return end_mat_view(make_front_masks(Frame(image, 0.0, 0, "front"), config), config)
+    return end_mat_view(make_front_masks(Frame(image, 0.0, 0, "front"), cfg), cfg)
+
+
+def all_bands_config():
+    # config with the cue looking at every lane row, as before END_FAR_BANDS.
+    cfg = types.SimpleNamespace(**{k: getattr(config, k) for k in dir(config) if k.isupper()})
+    cfg.END_FAR_BANDS = len(config.FRONT_BANDS)
+    return cfg
 
 
 @pytest.mark.parametrize("path", frames("endmat"), ids=os.path.basename)
 def test_end_mat_is_seen_on_the_black_mat(path):
-    # Demo room, 2026-12-10: 161659 (good lock, the robot driving onto it),
-    # 165519 (a darker lock), 162345 (the 2699 K lock, the carpet's edge in
-    # the top band).
+    # Demo room, 2026-12-10: 161659 (good lock, the robot driving onto it;
+    # the seam between the last mat and the end mat still in the near
+    # rows), 165519 (a darker lock), 162345 (the 2699 K lock).
     assert view_of(path)
 
 
-@pytest.mark.parametrize("path", [p for kind in ("road", "seam", "carpet", "floor", "glare")
+@pytest.mark.parametrize("path", frames("endmatfar"), ids=os.path.basename)
+def test_far_rows_see_the_mat_before_all_the_lane_rows_do(path):
+    # The mat fills the far rows (END_FAR_BANDS) about 1.3 s before the
+    # nearer rows, while the near rows still show road and the seam.
+    assert view_of(path) and not view_of(path, all_bands_config())
+
+
+@pytest.mark.parametrize("path", [p for kind in ("road", "carpet", "floor", "glare", "matcarpet")
                                   for p in frames(kind)], ids=os.path.basename)
 def test_end_mat_is_not_seen_on_road_carpet_floor_or_glare(path):
-    # The road and the mat's seam have grass or yellow; the carpet (a left
-    # turn at the mat's edge), the test room's floor and sun glare have
-    # neither, but are bright.
+    # The road has grass or yellow; the carpet (a left turn at the mat's
+    # edge), the test room's floor and sun glare have neither, but are
+    # bright. matcarpet: well onto the mat (162345, 2699 K lock) the carpet
+    # beyond it fills part of the far rows; the cue came about 140 frames
+    # before.
     assert not view_of(path)
 
 
@@ -154,17 +171,43 @@ def test_not_looked_for_outside_the_check_states(state):
         assert run.loop() == state
 
 
-def test_side_camera_on_the_mat_stops_the_robot():
-    run = Run()
-    run.to_finished()
+def side_reads_the_mat(run):
+    # END_SIDE_FRAMES new side frames on the mat, after one on the last
+    # mat's grass; returns the time of the last.
     run.loop(side_r=side(1, run.t + DT, 0.1))          # the last mat's grass beside the robot
     for i in range(config.END_SIDE_FRAMES - 1):
         run.loop(side_r=side(2 + i, run.t + DT, 0.9))
         assert run.b.finish_phase == "onto_mat"
     run.loop(side_r=side(2 + config.END_SIDE_FRAMES, run.t + DT, config.SIDE_ROAD_MIN_FRAC))
+    return run.t
+
+
+def test_side_camera_on_the_mat_then_end_extra_m_stops_the_robot():
+    # No location: END_EXTRA_M at the fallback speed.
+    run = Run()
+    run.to_finished()
+    t_side = side_reads_the_mat(run)
+    extra_s = config.END_EXTRA_M / (config.TURN_SPEED_FALLBACK_MPS_PER_UNIT * config.APPROACH_SPEED)
+    while run.b.finish_phase == "onto_mat":
+        assert run.drive().speed == config.APPROACH_SPEED
+        run.loop()
+    assert run.t - t_side == pytest.approx(extra_s, abs=1.5 * DT)
     assert run.b.state == State.FINISHED and run.b.finish_phase == "stopped"
     assert run.drive().speed == 0.0 and run.drive().steer == 0.0
     assert run.loop(imu_valid=False) == State.FINISHED   # stopped: the IMU no longer matters
+
+
+def test_onto_mat_limit_does_not_cut_the_extra_short():
+    # The side reads the mat just inside END_ONTO_MAT_MAX_S: the extra is
+    # still driven, not "end mat not reached".
+    run = Run()
+    run.to_finished()
+    while run.b._moving_s < config.END_ONTO_MAT_MAX_S - 4 * DT:
+        run.loop()
+    side_reads_the_mat(run)
+    while run.b.finish_phase == "onto_mat":
+        assert run.loop() == State.FINISHED
+    assert run.b.finish_phase == "stopped"
 
 
 def test_stale_or_repeated_side_frames_do_not_count():

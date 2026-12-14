@@ -12,6 +12,7 @@ state, FINISHED. It holds `road_yaw` at `APPROACH_SPEED` until the side
 camera's band reads the mat for `END_SIDE_FRAMES` frames, then stops
 ("End of the course", shown and spoken). START or STOP → IDLE. If it isn't on
 the mat within `END_ONTO_MAT_MAX_S`: SAFE_STOP "end mat not reached".
+The cue's rows, the extra 10 cm and the limit changed in decision 043.
 
 ## Why
 

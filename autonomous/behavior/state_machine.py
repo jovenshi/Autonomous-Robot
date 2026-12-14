@@ -98,6 +98,7 @@ class Behaviour:
         self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
         # End of the course (decision 041):
         self.finish_phase = None           # FINISHED: "onto_mat" (holding road_yaw) or "stopped"
+        self._finish_stop_s = None         # FINISHED: _moving_s at which to stop (side read the mat + END_EXTRA_M)
         self._end_front_run = 0            # front frames in a row showing the end mat
         self._end_front_seq = None         # the last front frame counted
         self._end_side_run = 0             # FINISHED: new side frames in a row reading the band as road
@@ -460,9 +461,7 @@ class Behaviour:
         # Times TURN_LEFT_DIAGONAL_M at APPROACH_SPEED from the learned speed,
         # or TURN_SPEED_FALLBACK_MPS_PER_UNIT without a fresh one.
         cfg = self.cfg
-        learned = self.location.speed_mps_per_unit if self.location is not None else None
-        mps, source = (learned, "learned") if learned else (cfg.TURN_SPEED_FALLBACK_MPS_PER_UNIT, "fallback")
-        self._diagonal_s = cfg.TURN_LEFT_DIAGONAL_M / (mps * cfg.APPROACH_SPEED)
+        self._diagonal_s, mps, source = self._approach_time_s(cfg.TURN_LEFT_DIAGONAL_M)
         print(f"TURN: pivot1 settled at yaw {imu.yaw_deg:+.1f} (target {self.turn_heading_deg:+.1f}); "
               f"diagonal {cfg.TURN_LEFT_DIAGONAL_M:.2f} m in {self._diagonal_s:.2f} s at {mps:.3f} m/s per unit ({source})")
         if self._diagonal_s > cfg.TURN_DIAGONAL_MAX_S:
@@ -470,6 +469,13 @@ class Behaviour:
             return State.SAFE_STOP
         self._set_phase("diagonal", self.turn_heading_deg, now)
         return State.TURN
+
+    def _approach_time_s(self, dist_m):
+        # (s, m/s per unit, source) to drive dist_m at APPROACH_SPEED: the
+        # learned speed, or TURN_SPEED_FALLBACK_MPS_PER_UNIT without a fresh one.
+        learned = self.location.speed_mps_per_unit if self.location is not None else None
+        mps, source = (learned, "learned") if learned else (self.cfg.TURN_SPEED_FALLBACK_MPS_PER_UNIT, "fallback")
+        return dist_m / (mps * self.cfg.APPROACH_SPEED), mps, source
 
     def _on_stop_hold(self, front, side, lane, road_yaw, sign, imu, now):
         # Stopped for STOP_HOLD_S (gyro drift is measured), then DECIDE
@@ -532,6 +538,7 @@ class Behaviour:
         # FINISHED, driving onto the mat on road_yaw; with no road direction
         # anchored this run there is nothing to hold, so stopped at once.
         self._enter(State.FINISHED, now)
+        self._finish_stop_s = None
         if road_yaw is None or not road_yaw.valid:
             self.finish_phase = "stopped"
             print("FINISHED: end mat ahead; no road direction to drive onto it by, stopped here")
@@ -541,14 +548,21 @@ class Behaviour:
 
     def _on_finished(self, front, side, lane, road_yaw, sign, imu, now):
         # onto_mat: drive_for_state holds road_yaw at APPROACH_SPEED until
-        # the side camera reads the mat beside the robot (_on_end_mat), then
-        # stopped; END_ONTO_MAT_MAX_S of driving first: "end mat not
-        # reached". Stopped: until START or STOP (both -> IDLE).
+        # the side camera reads the mat beside the robot (_on_end_mat), on
+        # for END_EXTRA_M (timed), then stopped; END_ONTO_MAT_MAX_S of
+        # driving before the side reads it: "end mat not reached". Stopped:
+        # until START or STOP (both -> IDLE).
         if self.finish_phase != "onto_mat":
             return State.FINISHED
-        if self._on_end_mat(side, now):
-            self.finish_phase = "stopped"
-            print(f"FINISHED: on the end mat after {self._moving_s:.1f} s; course complete")
+        if self._finish_stop_s is None and self._on_end_mat(side, now):
+            extra_s, mps, source = self._approach_time_s(self.cfg.END_EXTRA_M)
+            self._finish_stop_s = self._moving_s + extra_s
+            print(f"FINISHED: side camera on the end mat after {self._moving_s:.1f} s; "
+                  f"{self.cfg.END_EXTRA_M:.2f} m more in {extra_s:.2f} s at {mps:.3f} m/s per unit ({source})")
+        if self._finish_stop_s is not None:
+            if self._moving_s >= self._finish_stop_s:
+                self.finish_phase = "stopped"
+                print(f"FINISHED: on the end mat after {self._moving_s:.1f} s; course complete")
         elif self._moving_s > self.cfg.END_ONTO_MAT_MAX_S:
             self._fault = "end mat not reached"
             return State.SAFE_STOP

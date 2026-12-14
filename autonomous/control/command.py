@@ -62,7 +62,8 @@ def _turn_drive(imu, behaviour, cfg):
         steer = hold_steer(imu.yaw_deg, behaviour.turn_heading_deg, cfg) if have_imu else 0.0
         return DriveCmd(speed=cfg.APPROACH_SPEED, steer=steer)
     if phase in ("pivot1", "pivot") and have_imu:
-        return DriveCmd(speed=cfg.TURN_SPEED, steer=turn_steer(imu.yaw_deg, behaviour.turn_heading_deg, cfg))
+        return DriveCmd(speed=cfg.TURN_SPEED,
+                        steer=turn_steer(imu.yaw_deg, behaviour.turn_heading_deg, imu.yaw_rate_dps, cfg))
     return DriveCmd(speed=0.0, steer=0.0)
 
 

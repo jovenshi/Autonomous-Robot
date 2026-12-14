@@ -650,7 +650,7 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
 0. **Entry:** if `road_yaw` was never anchored this run, SAFE_STOP "no road
    direction". An old anchor is fine: `ROAD_YAW_STALE_S` (5 s) only raises the
    ROAD_YAW_STALE warning and never makes `road_yaw` invalid, so a PAUSE hold
-   (3 s) plus the advance (up to 4 s) can't block the turn; drift is measured
+   (3.5 s) plus the advance (up to 4 s) can't block the turn; drift is measured
    while stopped.
 1. **Advance:** `hold_steer` on `road_yaw` at `APPROACH_SPEED` until s ≥
    `TURN_PIVOT_S_M` (−0.08 m, right) or `TURN_LEFT_PIVOT1_S_M` (−0.21 m,
@@ -992,7 +992,7 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.0 s | modes, DECIDE, STOP_HOLD |
+| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.5 s (decision 043: inside the final's 3-5 s; above `IMU_DRIFT_SETTLE_S` + `IMU_STILL_S`, 2.5 s) | modes, DECIDE, STOP_HOLD |
 | `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3, 0.3 (cruise matches approach) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |

@@ -66,7 +66,7 @@ def test_rows_hold_the_loop_values(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["12.3457", "LANE_FOLLOW", "0.012", "-0.03", "0.9",
-                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", "", ""]
+                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", "", "", ""]
 
 
 def test_missing_values_are_empty_cells(tmp_path):
@@ -77,7 +77,7 @@ def test_missing_values_are_empty_cells(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["1.0000", "LANE_FOLLOW", "", "", "0", "", "", "0", "0", "0.3",
-                       "", "", "", "", "", "", "", "", "", "", ""]
+                       "", "", "", "", "", "", "", "", "", "", "", ""]
     assert rows[2][7] == "0"                       # invalid sample: imu_valid 0
 
 
@@ -96,7 +96,9 @@ def test_quiz_columns(tmp_path):
     named = dict(zip(COLUMNS, rows[1]))
     assert (named["mode"], named["zone"], named["s"], named["loc_source"], named["sign"]) == \
         ("QUIZ_INTERSECTION", "PAUSE", "-0.25", "dashes", "LEFT")
-    assert rows[2][-11:] == ["DRIVE", "", "", "", "", "ROAD", "", "", "", "", ""]
+    later = dict(zip(COLUMNS, rows[2]))
+    assert [later[c] for c in COLUMNS[COLUMNS.index("mode"):]] == \
+        ["DRIVE", "", "", "", "", "ROAD", "", "", "", "", "", ""]
     assert named["side_surface"] == "" and named["side_edge"] == "" and named["side_err_m"] == ""
 
 
@@ -130,7 +132,7 @@ def test_stop_reason_column(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert dict(zip(COLUMNS, rows[1]))["stop_reason"] == "turn timeout"
-    assert rows[2][-2] == ""
+    assert dict(zip(COLUMNS, rows[2]))["stop_reason"] == ""
 
 
 def test_reacquire_s_column(tmp_path):
@@ -142,7 +144,21 @@ def test_reacquire_s_column(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert dict(zip(COLUMNS, rows[1]))["reacquire_s"] == "0.1667"
-    assert rows[2][-1] == ""
+    assert dict(zip(COLUMNS, rows[2]))["reacquire_s"] == ""
+
+
+def test_yaw_off_road_column(tmp_path):
+    # Decision 049: the IMU's yaw minus road_yaw (+ = pointing left of the
+    # road), empty when either isn't there.
+    log = LoopLog(str(tmp_path), config, start=START)
+    log.write(1.0, State.LANE_FOLLOW, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.DRIVE,
+              yaw_off_road_deg=-12.5)
+    log.write(1.1, State.LANE_FOLLOW, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.DRIVE)
+    log.close()
+    _, rows = read(log.path)
+    assert COLUMNS[-1] == "yaw_off_road_deg"
+    assert dict(zip(COLUMNS, rows[1]))["yaw_off_road_deg"] == "-12.5"
+    assert dict(zip(COLUMNS, rows[2]))["yaw_off_road_deg"] == ""
 
 
 def test_rows_are_buffered_until_close(tmp_path):

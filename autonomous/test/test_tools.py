@@ -401,6 +401,22 @@ def test_weave_report_known_numbers(tmp_path):
     assert s["flips_per_s"] == pytest.approx(3 / 0.4)
 
 
+def test_weave_report_off_road_spread():
+    # Decision 049: |yaw_off_road_deg| over LANE_FOLLOW rows; a log from
+    # before the column shows --.
+    rows = [{"t": str(i * 0.1), "state": "LANE_FOLLOW", "lateral_err_m": "", "heading_err_rad": "",
+             "steer": "0", "yaw_off_road_deg": str(v)} for i, v in enumerate(range(-50, 51))]
+    rows.append({"t": "11", "state": "TURN", "lateral_err_m": "", "heading_err_rad": "",
+                 "steer": "0", "yaw_off_road_deg": "90"})              # not a straight
+    s = weave_report.summarize(rows)
+    assert (s["off_p50_deg"], s["off_p99_deg"], s["off_max_deg"]) == (25.0, 50.0, 50.0)
+    assert s["off_past_recover"] == pytest.approx(sum(abs(v) > config.RECOVER_DEG
+                                                      for v in range(-50, 51)) / 101)
+    old = weave_report.summarize([{k: v for k, v in r.items() if k != "yaw_off_road_deg"} for r in rows])
+    assert old["off_max_deg"] is None
+    assert "off road |deg| p50 -- p99 -- max --" in weave_report.format_line("x.csv", {}, old)
+
+
 def test_weave_report_no_lane_follow_rows():
     s = weave_report.summarize([{"t": "0", "state": "IDLE", "lateral_err_m": "0.1",
                                  "heading_err_rad": "0", "steer": "0"}])

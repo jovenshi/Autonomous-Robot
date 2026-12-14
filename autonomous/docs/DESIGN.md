@@ -153,6 +153,7 @@ tuned from taps (`tools/tune_colors.py`).
 | IMU | Gyro not calibrated at power-up | IDLE waits for `calib_gyro` = 3, or `IMU_CALIB_WAIT_S` | IMU_NOT_CALIBRATED |
 | Front camera | Light changes, glare; a colour lock that makes the road too saturated | Hue/saturation/ratio tests, per-frame road threshold, locked exposure and white balance; the colour check in new lighting (`tune_colors --check`) | CAM_TOO_DARK, CAM_TOO_BRIGHT, LANE_CONF_LOW |
 | Front camera | Gaps between dashes | Road-edge midpoint per band | — |
+| Front camera | Line out of view: a knock, a sideways push, frames lost | SEARCH faces `road_yaw` and waits up to `LANE_SEARCH_TIMEOUT_S` for the lane (LANE_FOLLOW, REACQUIRE; decision 049); the recovery pivot past `RECOVER_DEG` | LANE_CONF_LOW |
 | Front camera | The black end mat is one tone: the road cut splits it about in half and the lane is built from false edges (conf up to 0.77, lateral up to ±0.6 m) | The end mat is recognised by what it lacks (no grass, no yellow, not bright), not by the road mask; FINISHED then holds `road_yaw` instead of following the lane (End of the course) | — |
 | Front camera | Stray yellow (crossing line, signs, yellowish grass) | Search window around the last fit, outlier-resistant fit; junction cues count only yellow on road | — |
 | Front camera | Mat seams and washed-out road read as a junction | Flare needs several widened strips, a normal-width base (`FLARE_BASE_MIN_M`-`FLARE_BASE_MAX_M`); green is never front-camera road | — |
@@ -524,23 +525,33 @@ start before the pass.
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
-| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). `road_yaw` anchored |
+| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). Lane lost for `LANE_LOST_TIMEOUT_S` with a fresh IMU and `road_yaw` → SEARCH. `road_yaw` anchored |
 | APPROACH | lane controller; once the fused lane conf drops below `LANE_CONF_WARN`, `hold_steer` on `road_yaw` until APPROACH ends, with no lane-lost stop meanwhile (a T-junction has no line beyond the cross road; needs a fresh IMU and `road_yaw`, decision 037) | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
 | DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT, or UNKNOWN's fallback, `DEFAULT_ACTION`), CROSS (STRAIGHT, or a PAUSE served) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
 | TURN | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Pivot settled → REACQUIRE, `road_yaw.after_turn` (Turn service) |
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
-| REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
+| REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service). Lane lost for `LANE_LOST_TIMEOUT_S` with a fresh IMU and `road_yaw` → SEARCH |
+| SEARCH | `turn_steer` to face `road_yaw` until `turn_done`; then none | `TURN_SPEED` (0: a pivot in place); then 0 | Decision 049. The lane lined up (`lane_lined_up` at `REACQUIRE_CONF`) for `REACQUIRE_FRAMES` loops in a row, during the pivot or after it → LANE_FOLLOW, the lane controller reset (also when it came from REACQUIRE: no wrong-branch check after a search). `LANE_SEARCH_TIMEOUT_S` in SEARCH, judging pauses not counted → SAFE_STOP "lane lost". IMU-steered: stops on a missing, invalid or stale IMU. Signs are not read in SEARCH |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
 | FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped `END_EXTRA_M` after the side camera reads it; `END_ONTO_MAT_MAX_S` of driving before it reads it → SAFE_STOP "end mat not reached". START → IDLE |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
 error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
-IMU-steered states, TURN, CROSS and FINISHED while it drives onto the mat; lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
+IMU-steered states, TURN, CROSS, SEARCH and FINISHED while it drives onto the mat; lane lost for `LANE_LOST_TIMEOUT_S` in lane states:
+SEARCH from LANE_FOLLOW and REACQUIRE with a fresh, valid IMU and `road_yaw`
+anchored this run (decision 049), else SAFE_STOP "lane lost" (and always in
+APPROACH, which holds `road_yaw` itself on a weak lane). **Recovery pivot:**
 knocked more than `RECOVER_DEG` off `road_yaw` in a lane state, the robot pivots
 back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. Decided once, in
 `Behaviour.step` (`Behaviour.recovering`), and carried out by `drive_for_state`
-(decision 012).
+(decision 012). SEARCH is the same: `Behaviour.step` enters it and ends the
+pivot (`Behaviour.search_pivot`, from `turn_done`); `drive_for_state` pivots.
+SEARCH only turns: it brings back the line after a knock or a dropout, and
+after a sideways push only if the line is in the bands' view once facing the
+road (about 0.17-0.38 m either side, by the geometry; to confirm with the push
+test). The recovery pivot, past `RECOVER_DEG`, comes first and keeps the lane
+"seen" while it runs.
 
 ## End of the course
 
@@ -706,6 +717,7 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
 | --- | --- | --- |
 | Normal lane travel | LANE_FOLLOW, APPROACH, REACQUIRE | Lane controller at `target_speed`, steer capped at `LANE_STEER_SPEED_RATIO` × speed |
 | Knocked off the road | Lane states while the behaviour reports recovering | Pivot back on `road_yaw` |
+| Lane lost, searching | SEARCH | `turn_steer` to `road_yaw` at `TURN_SPEED` until the behaviour ends the pivot, then speed 0, steer 0 |
 | Active turn | TURN | Advance: `hold_steer`; pivot: `turn_steer` |
 | Straight through | CROSS | `hold_steer` on `road_yaw` |
 | End of the course, onto the mat | FINISHED (onto the mat) | `hold_steer` on `road_yaw` at `APPROACH_SPEED` |
@@ -736,7 +748,7 @@ that leaves it.
 | --- | --- | --- |
 | Heading data missing, invalid or stale in TURN or CROSS | Stop; never complete on that data. `vision_turn_steer` is not used (decision 019) | "IMU data stale"; "IMU invalid" for missing or `valid = False` |
 | Heading data unusable in REACQUIRE | Handoff refused while it lasts; the REACQUIRE timeout ends it | "lane not reacquired" |
-| No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
+| No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; no lane at all for `LANE_LOST_TIMEOUT_S`: SEARCH, then "lane lost" after `LANE_SEARCH_TIMEOUT_S` (at once without a fresh IMU or `road_yaw`) |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
 | Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
 | Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1, and restarts a pivot stopped outside the band at `TURN_BREAKAWAY_STEER` (decision 044); `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
@@ -907,6 +919,7 @@ it; replay (`tools/replay_screen.py`) draws the same from its loop log row.
 | STOP_HOLD | PAUSE and the seconds left of `STOP_HOLD_S` | zone, s |
 | CROSS, REACQUIRE | CROSS · straight on; REACQUIRE · finding the lane | zone, s |
 | the recovery pivot | RECOVERING TO CENTRE | |
+| SEARCH | SEARCHING (amber; the header shows SEARCH in amber) | |
 | SAFE_STOP | SAFE STOP | the reason |
 | FINISHED | END MAT · driving onto it (amber border round the image); FINISHED · end of the course (green border) | |
 | others | the state | zone, s in a pass |
@@ -941,6 +954,8 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 | TURN → REACQUIRE | Turn complete | `REACQUIRE_FROM_TURN` |
 | REACQUIRE → LANE_FOLLOW | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
 | the recovery pivot starts (`UiPacket.recovering`) | Recovering to centre | `RECOVERING` |
+| → SEARCH | Searching for the lane | `SEARCH` |
+| SEARCH → LANE_FOLLOW | Lane found | `LANE_FOLLOW_FROM_SEARCH` |
 | → SAFE_STOP | "Safe stop, " and the reason, else "Safe stop" | `STOP_REASON_PHRASES`, `SAFE_STOP` |
 | → FINISHED | End of the course | `FINISHED` |
 
@@ -1051,6 +1066,7 @@ or the course; start values are marked; `None` means not measured.
 | `REACQUIRE_TIMEOUT_S` | 5.0 s of driving, judging pauses not counted (start value; measure from the loop log's `reacquire_s`) | REACQUIRE → SAFE_STOP "lane not reacquired" |
 | `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health; APPROACH's heading hold (decision 037) |
 | `RECOVER_DEG`, `RECOVER_TIMEOUT_S`, `RECOVER_KP` | 20°, 3.0 s, 0.02 per deg | recovery pivot |
+| `LANE_SEARCH_TIMEOUT_S` | 5.0 s in SEARCH, judging pauses not counted (start value: the owner's policy, decision 049) | SEARCH → SAFE_STOP "lane lost" |
 
 ### End of the course
 
@@ -1337,7 +1353,7 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 - [ ] **`RECOVER_DEG` (decision 049, option C):** 20° today. By the front
   bands' geometry (not measured) the line leaves every band at about 16° off
   the road, so a knock of about 16-20° loses the lane without starting the
-  recovery pivot. To set it: drive a few laps in DRIVE, run
+  recovery pivot (SEARCH then faces the road, after `LANE_LOST_TIMEOUT_S`). To set it: drive a few laps in DRIVE, run
   `python -m tools.weave_report` on the loop logs, and read the off-road
   numbers (the size of `yaw_off_road_deg` on LANE_FOLLOW rows: median, 99th
   percentile, largest, share past `RECOVER_DEG`). The new value goes above the

@@ -24,7 +24,7 @@ from ui.overlay import (AMBER, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEX
 from ui.text import draw_text, text_width
 
 STATE_COLOURS = {State.IDLE: MUTED, State.LANE_FOLLOW: GREEN, State.SAFE_STOP: RED,
-                 State.FINISHED: GREEN}
+                 State.FINISHED: GREEN, State.SEARCH: AMBER}
 ROW_H = 25                       # px per DIAGNOSTIC row
 ROW_TEXT = 17
 TITLE_TEXT = 13
@@ -32,7 +32,8 @@ TITLE_TEXT = 13
 
 TURN_PHASE_LABELS = {"advance": "advance", "pivot1": "pivot 1", "diagonal": "diagonal", "pivot": "pivot"}
 ACTION_LABELS = {State.CROSS: "CROSS · straight on", State.REACQUIRE: "REACQUIRE · finding the lane",
-                 State.LANE_FOLLOW: "LANE FOLLOW", State.APPROACH: "APPROACH"}
+                 State.LANE_FOLLOW: "LANE FOLLOW", State.APPROACH: "APPROACH",
+                 State.SEARCH: "SEARCHING"}
 
 
 def state_colour(state):

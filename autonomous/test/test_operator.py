@@ -299,6 +299,14 @@ def test_recovery_pivot_is_spoken_once_as_it_starts(tmp_path):
     assert played == ["state_RECOVERING", "state_RECOVERING"]
 
 
+def test_lane_search_is_spoken_on_entry_and_recovery(tmp_path):
+    # Decision 049: SEARCH on entry, LANE_FOLLOW_FROM_SEARCH on recovery.
+    played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}), (State.SEARCH, {}), (State.LANE_FOLLOW, {}),
+                                      (State.REACQUIRE, {}), (State.SEARCH, {}),
+                                      (State.SAFE_STOP, {"stop_reason": "lane lost"})])
+    assert played == ["state_SEARCH", "state_LANE_FOLLOW_FROM_SEARCH", "state_SEARCH", "stop_lane_lost"]
+
+
 def test_safe_stop_speaks_its_reason_in_every_mode(tmp_path):
     for mode in RunMode:
         played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}),

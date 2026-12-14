@@ -24,7 +24,9 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
-has no judging pause. QUIZ_SIGNS stays in IDLE.
+has no judging pause. QUIZ_SIGNS stays in IDLE. A lane lost in LANE_FOLLOW
+or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
+(decision 049: pivot to face road_yaw, wait for the lane, then LANE_FOLLOW).
 """
 
 from control.turn_controller import front_assist_done, lane_lined_up, turn_done
@@ -36,9 +38,9 @@ _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
                   UiCommand.MODE_INTERSECTION: RunMode.QUIZ_INTERSECTION,
                   UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS}
 
-_MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS)
+_MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS, State.SEARCH)
 # States that steer from IMU yaw: a stale IMU stops the robot only here.
-_IMU_STEER_STATES = (State.TURN, State.CROSS, State.FINISHED)
+_IMU_STEER_STATES = (State.TURN, State.CROSS, State.FINISHED, State.SEARCH)
 # States where the end of the course is looked for (decision 041): never TURN,
 # whose pivots can face the carpet beyond the mat's edge.
 _END_CHECK_STATES = LANE_STATES + (State.CROSS,)
@@ -71,7 +73,7 @@ class Behaviour:
         self._pause_until = None
         self._last_step_t = None
         self._moving_s = 0.0               # time in this state not spent paused
-        self._reacquire_run = 0            # REACQUIRE loops in a row meeting the handoff rule
+        self._reacquire_run = 0            # REACQUIRE or SEARCH loops in a row meeting the handoff rule
         self._wrong_run = 0                # REACQUIRE loops in a row: lane right, IMU off (wrong branch)
         self.reacquire_s = None            # driving time in REACQUIRE, set each REACQUIRE step (loop log)
         self._stop_done = False            # this junction's PAUSE served (STOP_HOLD done)
@@ -80,6 +82,7 @@ class Behaviour:
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
         self.approach_hold = False         # APPROACH: the lane went weak; drive_for_state holds road_yaw (037)
+        self.search_pivot = False          # SEARCH: pivoting to face road_yaw (until turn_done), then still (049)
         # This turn only (Turn service, Contract), cleared on leaving TURN:
         self.turn_direction = None         # +1 left, -1 right
         self.yaw_target_deg = None         # road_yaw +/- TURN_ANGLE_DEG, set on entry
@@ -134,6 +137,10 @@ class Behaviour:
         self._update_approach_hold(lane, imu, road_yaw, now)
         if self.state in _MOVING_STATES or self.finish_phase == "onto_mat":
             reason = self._check_safety(lane, imu, motor_error, now)
+            if reason == "lane lost" and self._can_search(imu, road_yaw, now):
+                self._enter(State.SEARCH, now)
+                print(f"SEARCH: lane lost; pivoting {off_road_deg(imu, road_yaw):+.1f} deg to face the road")
+                return self.state
             if reason is not None:
                 self._enter(State.SAFE_STOP, now, reason)
                 return self.state
@@ -214,6 +221,13 @@ class Behaviour:
             return "lane lost"
         return None
 
+    def _can_search(self, imu, road_yaw, now):
+        # Decision 049 (Option A): a lane lost in LANE_FOLLOW or REACQUIRE is
+        # searched for (SEARCH) with a fresh, valid IMU and road_yaw anchored
+        # this run; else "lane lost" as before. APPROACH keeps its own rules.
+        return (self.state in (State.LANE_FOLLOW, State.REACQUIRE) and is_fresh(imu, now, self.cfg)
+                and off_road_deg(imu, road_yaw) is not None)
+
     def _update_pause(self, now):
         # A judging pause of ZONE_PAUSE_S at every zone change while moving,
         # and the time in this state not spent paused (for CROSS_TIMEOUT_S).
@@ -252,6 +266,7 @@ class Behaviour:
             State.TURN: self._on_turn,
             State.CROSS: self._on_cross,
             State.REACQUIRE: self._on_reacquire,
+            State.SEARCH: self._on_search,
             State.SAFE_STOP: self._on_safe_stop,
             State.FINISHED: self._on_finished,
         }.get(state, self._not_built)
@@ -523,6 +538,30 @@ class Behaviour:
             return State.SAFE_STOP
         return State.REACQUIRE
 
+    def _on_search(self, front, side, lane, road_yaw, sign, imu, now):
+        # Decision 049: stopped, drive_for_state pivots to face road_yaw
+        # (turn_steer) until turn_done, then holds still. LANE_FOLLOW after
+        # REACQUIRE_FRAMES loops in a row with the lane lined up at
+        # REACQUIRE_CONF (during the pivot or after it); main resets the lane
+        # controller on that entry. LANE_SEARCH_TIMEOUT_S of searching
+        # (pauses not counted): "lane lost". The IMU is checked fresh and
+        # valid before every SEARCH step (_IMU_STEER_STATES).
+        cfg = self.cfg
+        if self.search_pivot and road_yaw is not None and road_yaw.valid:
+            done, self._settled = turn_done(imu.yaw_deg, road_yaw.yaw_deg, imu.yaw_rate_dps,
+                                            self._settled, cfg)
+            if done:
+                self.search_pivot = False
+                print(f"SEARCH: facing the road at yaw {imu.yaw_deg:+.1f} (road {road_yaw.yaw_deg:+.1f})")
+        self._reacquire_run = self._reacquire_run + 1 if lane_lined_up(lane, cfg.REACQUIRE_CONF, cfg) else 0
+        if self._reacquire_run >= cfg.REACQUIRE_FRAMES:
+            print(f"SEARCH: lane found after {self._moving_s:.1f} s")
+            return State.LANE_FOLLOW
+        if self._moving_s > cfg.LANE_SEARCH_TIMEOUT_S:
+            self._fault = "lane lost"
+            return State.SAFE_STOP
+        return State.SEARCH
+
     def _end_mat_ahead(self, front):
         # Decision 041: END_FRONT_FRAMES new front frames in a row showing
         # the end mat (FrontResult.end_mat), counted in _END_CHECK_STATES
@@ -609,6 +648,7 @@ class Behaviour:
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
         self.approach_hold = False         # held for the rest of one APPROACH only
+        self.search_pivot = state == State.SEARCH
         self._moving_s, self._reacquire_run, self._wrong_run = 0.0, 0, 0
         if state == State.IDLE:
             self._start_requested = False

@@ -56,6 +56,7 @@ class State(Enum):
     REACQUIRE = auto()
     SAFE_STOP = auto()
     FINISHED = auto()
+    SEARCH = auto()                # lane lost: pivoting to face road_yaw, waiting for the lane (decision 049)
 
 
 # States where the robot is moving and must keep seeing the lane.

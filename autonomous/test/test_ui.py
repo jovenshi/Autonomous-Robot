@@ -198,6 +198,7 @@ def test_behaviour_box_says_what_the_robot_is_doing():
     assert lines_for(State.STOP_HOLD, state_t=0.0) == ["PAUSE  0.0 s"]   # never below 0
     assert lines_for(State.CROSS) == ["CROSS · straight on"]
     assert lines_for(State.REACQUIRE) == ["REACQUIRE · finding the lane"]
+    assert lines_for(State.SEARCH) == ["SEARCHING"]
     assert lines_for(State.LANE_FOLLOW, recovering=True) == ["RECOVERING TO CENTRE"]
     assert lines_for(State.SAFE_STOP, stop_reason="lane lost") == ["SAFE STOP", "lane lost"]
     assert lines_for(State.FINISHED, finish_phase="onto_mat") == ["END MAT · driving onto it"]

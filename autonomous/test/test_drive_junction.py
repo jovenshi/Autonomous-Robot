@@ -245,13 +245,14 @@ def test_last_pivot_settles_near_the_deadband_without_hunting():
     from hal.sabertooth import SabertoothDriver
     lift = SabertoothDriver._with_deadband
     driver = types.SimpleNamespace(cfg=config)
+    moving = config.TURN_STALL_DPS + 10.0   # deg/s: the TURN_MIN_STEER floor, not the breakaway one
     for error in (15.0, 5.0, config.TURN_TOL_DEG + 0.5):   # through to the floor, outside the band
-        wheel = mix(DriveCmd(config.TURN_SPEED, turn_steer(0.0, error, config)), config).right
+        wheel = mix(DriveCmd(config.TURN_SPEED, turn_steer(0.0, error, moving, config)), config).right
         assert lift(driver, wheel) > config.MOTOR_DEADBAND and wheel > 0
     dt = 1.0 / config.CONTROL_HZ
     plant, yaw, rate, target, settled, signs = Plant(config, dt), 0.0, 0.0, 90.0 - config.TURN_LEFT_PIVOT1_DEG, 0, []
     for i in range(int(config.TURN_TIMEOUT_S * config.CONTROL_HZ)):
-        steer = turn_steer(yaw, target, config)
+        steer = turn_steer(yaw, target, rate, config)
         done, settled = turn_done(yaw, target, rate, settled, config)
         if done:
             break

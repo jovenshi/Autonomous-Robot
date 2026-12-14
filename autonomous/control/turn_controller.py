@@ -6,15 +6,18 @@ yaw error (target left of current yaw) gives positive (left) steer.
 import math
 
 
-def turn_steer(yaw_deg, target_deg, cfg):
+def turn_steer(yaw_deg, target_deg, yaw_rate_dps, cfg):
     # P on yaw error, capped at TURN_MAX_STEER. Outside TURN_TOL_DEG never
-    # below TURN_MIN_STEER (measured pivot deadband plus a margin) so the
-    # pivot doesn't stall short; inside it 0, so the robot slows to a stop
-    # in the band instead of creeping through it (and coasting on).
+    # below TURN_MIN_STEER (measured pivot deadband plus a margin), which
+    # keeps a moving pivot going; stopped there (turning slower than
+    # TURN_STALL_DPS) never below TURN_BREAKAWAY_STEER, which starts it
+    # again from rest (decision 043). Inside the band 0, so the robot slows
+    # to a stop in the band instead of creeping through it (and coasting on).
     error = target_deg - yaw_deg
     if abs(error) < cfg.TURN_TOL_DEG:
         return 0.0
-    magnitude = min(cfg.TURN_MAX_STEER, max(cfg.TURN_MIN_STEER, abs(cfg.TURN_KP * error)))
+    floor = cfg.TURN_BREAKAWAY_STEER if abs(yaw_rate_dps) < cfg.TURN_STALL_DPS else cfg.TURN_MIN_STEER
+    magnitude = min(cfg.TURN_MAX_STEER, max(floor, abs(cfg.TURN_KP * error)))
     return math.copysign(magnitude, error)
 
 

@@ -12,7 +12,8 @@ loop. The front camera tracks the line, reads signs and locates junctions; the
 IMU, re-anchored to the road by the front camera, holds headings and times
 turns. A location service turns the junction cues into the rear axle's position
 along the road and the course's zones. A behaviour state machine chooses one
-motion per loop. An operator process runs the display, the PS5 controller and
+motion per loop; at the end of the course it drives onto the black end mat and
+stops there (End of the course). An operator process runs the display, the PS5 controller and
 speech, and an optional vision worker process takes the location and sign image
 work off the control process.
 
@@ -152,6 +153,7 @@ tuned from taps (`tools/tune_colors.py`).
 | IMU | Gyro not calibrated at power-up | IDLE waits for `calib_gyro` = 3, or `IMU_CALIB_WAIT_S` | IMU_NOT_CALIBRATED |
 | Front camera | Light changes, glare; a colour lock that makes the road too saturated | Hue/saturation/ratio tests, per-frame road threshold, locked exposure and white balance; the colour check in new lighting (`tune_colors --check`) | CAM_TOO_DARK, CAM_TOO_BRIGHT, LANE_CONF_LOW |
 | Front camera | Gaps between dashes | Road-edge midpoint per band | — |
+| Front camera | The black end mat is one tone: the road cut splits it about in half and the lane is built from false edges (conf up to 0.77, lateral up to ±0.6 m) | The end mat is recognised by what it lacks (no grass, no yellow, not bright), not by the road mask; FINISHED then holds `road_yaw` instead of following the lane (End of the course) | — |
 | Front camera | Stray yellow (crossing line, signs, yellowish grass) | Search window around the last fit, outlier-resistant fit; junction cues count only yellow on road | — |
 | Front camera | Mat seams and washed-out road read as a junction | Flare needs several widened strips, a normal-width base (`FLARE_BASE_MIN_M`-`FLARE_BASE_MAX_M`); green is never front-camera road | — |
 | Side camera | Washed-out webcam colours (grass fails any green test) | The surface box is judged by darkness and saturation alone | — |
@@ -175,14 +177,14 @@ junction centre.
 | Type | Fields (units) | Made by → used by |
 | --- | --- | --- |
 | `Frame` | `image` (BGR uint8), `t`, `seq`, `cam_id` ('front' / 'side') | camera thread → perception |
-| `FrontMasks` | `bgr`, `hsv`, `yellow`, `road`, `white`, `red` (sign frames only), `scale`, `mean_v` | `make_front_masks` → lane, location, signs |
+| `FrontMasks` | `bgr`, `hsv`, `yellow`, `road`, `white`, `red` (sign frames only), `scale`, `mean_v`, `grass` | `make_front_masks` → lane, location, signs |
 | `FrontLaneObs` | `lateral_m`, `heading_err_rad`, `conf` (0-1), `centre_pts_px`, `line_px`, `t`, `seq` | `process_front_lane` → fusion, overlay, dash search |
 | `Annotation` | `kind` (RECT, LINE, POINT, TEXT), `pts` (view px), `text`, `colour`, `cam_id` | perception → `ui/overlay.draw_annotations` |
 | `LocationEvidence` | `crossing_dist_m`, `flare_dist_m` (m ahead of the rear axle, or None), `annotations`, `dash_dists_m`, `t`, `seq` | `process_location` → `LocationTracker` |
 | `SignObs` | `sign`, `score` (SVM margin), `bbox` (full-frame px), `roi`, `scores`, `annotations`, `t`, `seq` | `process_signs` → `SignVoter`, overlay |
 | `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
 | `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
-| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq` | front thread → front slot |
+| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq`, `end_mat` (the lane rows look like the end mat) | front thread → front slot |
 | `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame), `axle_line_x_m` (the cross road's line ahead of the rear axle, m; None: not seen) | `process_side_frame` → location tracker, display, log |
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
@@ -197,7 +199,7 @@ junction centre.
 
 **Enums:** `SignType` NONE, PAUSE, LEFT, RIGHT, STRAIGHT · `Action` PAUSE, LEFT,
 RIGHT, STRAIGHT · `State` IDLE, LANE_FOLLOW, APPROACH, DECIDE, STOP_HOLD, TURN,
-CROSS, REACQUIRE, SAFE_STOP · `Zone` CONTINUE, READ_SIGN, PAUSE, ENTERING, TURN,
+CROSS, REACQUIRE, SAFE_STOP, FINISHED · `Zone` CONTINUE, READ_SIGN, PAUSE, ENTERING, TURN,
 EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS · `Surface` GRASS,
 ROAD, YELLOW (YELLOW: the side camera seeing the crossing line, for assist b) ·
 `AnnotationKind` · `HealthWarning` IMU_INVALID, IMU_NOT_CALIBRATED,
@@ -256,14 +258,16 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | --- | --- |
 | `mask_yellow(hsv, cfg)` | Hue range plus minimum saturation and brightness |
 | `road_v_cut(hsv, roi, cfg)` | Otsu on the region's V, clamped to `ROAD_V_T_MIN`-`ROAD_V_T_MAX` |
-| `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None)` | Dark and unsaturated (saturation up to `s_max`, default `ROAD_S_MAX`; the side camera passes `SIDE_ROAD_S_MAX`); with `drop_green`, hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` are never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
+| `mask_grass(hsv, cfg)` | The front camera's grass: hues `ROAD_GREEN_H_MIN`-`ROAD_GREEN_H_MAX` at saturation ≥ `ROAD_GREEN_S_MIN` |
+| `mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None, grass=None)` | Dark and unsaturated (saturation up to `s_max`, default `ROAD_S_MAX`; the side camera passes `SIDE_ROAD_S_MAX`); with `drop_green`, grass (`mask_grass`, or the `grass` mask passed in) is never road (front camera: dull grass beyond a seam). The side camera passes `drop_green=False` |
 | `mask_dash(img, cfg)` | Lab b* ≥ `DASH_LAB_B_MIN`: our dashes, even washed out |
 | `mask_side_yellow(hsv, cfg)` | Side camera: yellow hue, S ≥ `SIDE_YELLOW_S_MIN` and a white top-hat ≥ `SIDE_YELLOW_CONTRAST_V`: the cross road's pale dashes, not pale grass |
 | `mask_white(hsv, cfg)`, `mask_red(hsv, cfg)` | White relative to the frame's bright percentile; red's two hue ranges |
 | `mask_dark_lines(img, cfg)` | Thin dark lines (black-hat): sign outlines |
 | `roi_brightness(hsv, roi)` | Mean V |
 | `front_lane_roi(cfg, w, h)` | Rows covered by `FRONT_BANDS` |
-| `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; white and red only for sign frames |
+| `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; the grass mask once, shared by the road mask and `end_mat_view`; white and red only for sign frames |
+| `end_mat_view(masks, cfg)` | The lane rows look like the end mat: at most `END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (End of the course) |
 | `side_v_cut(v_band, grass_v, cfg)` | The side band's road cut and the grass reference for the next frame: Otsu on the band; two-toned (class means `SIDE_TWO_TONE_GAP_V` apart or more) → its cut, the light class is the grass; one tone → road only if darker than `SIDE_GRASS_REL` × the reference (None on the first frame: the band's median) |
 | `make_side_masks(image, cfg, grass_v=None)` | The upright side frame → (road mask, mean V, grass reference): dark by `side_v_cut`, saturation up to `SIDE_ROAD_S_MAX`; `SIDE_SKIRT` never road and left out of the mean V |
 
@@ -271,7 +275,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 
 | Function | Job |
 | --- | --- |
-| `process_front_frame(frame, signs_enabled, cfg, tracker, sign_model, pacer, with_vision=True)` | Front thread entry: masks, lane, then `process_vision` unless the worker does it |
+| `process_front_frame(frame, signs_enabled, cfg, tracker, sign_model, pacer, with_vision=True)` | Front thread entry: masks, lane, `end_mat_view`, then `process_vision` unless the worker does it |
 | `process_vision(frame, line_px, signs_enabled, cfg, sign_model, pacer, masks)` | Location evidence, and signs paced at `SIGN_HZ` (`SignPacer`) |
 | `start_worker`, `run_worker`, `stop_worker`, `take_result`, `put_latest` | Vision worker process; one-slot results queue |
 
@@ -346,7 +350,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `SignVoter`: `add(obs)`, `decided()`, `reset()` | `SIGN_VOTES_NEEDED` in a row; holds the decision until `SIGN_CLEAR_FRAMES` NONE or another sign wins; median box |
-| `Behaviour(cfg, signs_enabled, exposure_hold, drift_request)`: `step(front, side, lane, road_yaw, sign, imu, commands, motor_error, now, location)` | Order: judging pause, commands, recovery, safety, then the state's handler. See Behaviour state machine |
+| `Behaviour(cfg, signs_enabled, exposure_hold, drift_request)`: `step(front, side, lane, road_yaw, sign, imu, commands, motor_error, now, location)` | Order: judging pause, commands, recovery, safety, the end of the course, then the state's handler. See Behaviour state machine |
 | `choose_action(sign, stop_done, cfg)` | Sign → action; a PAUSE already served or no sign → `DEFAULT_ACTION` |
 
 ### control/
@@ -374,7 +378,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `Screen`: `update`, `draw`, `next_view`, `handle_input` | Views DRIVE, CAMERA, DIAGNOSTIC; banner; control column |
 | `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
-| `Announcer`: `prepare`, `update`, `close` | Zone and sign phrases, one at a time |
+| `Announcer`: `prepare`, `update`, `close` | Zone, sign and state phrases, one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
 | `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
 
@@ -528,14 +532,62 @@ start before the pass.
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
 | REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
+| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped once the side camera reads it; `END_ONTO_MAT_MAX_S` of driving first → SAFE_STOP "end mat not reached". START → IDLE |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
 error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
-IMU-steered states, TURN and CROSS; lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
+IMU-steered states, TURN, CROSS and FINISHED while it drives onto the mat; lane lost for `LANE_LOST_TIMEOUT_S` in lane states. **Recovery pivot:**
 knocked more than `RECOVER_DEG` off `road_yaw` in a lane state, the robot pivots
 back in place; SAFE_STOP after `RECOVER_TIMEOUT_S`. Decided once, in
 `Behaviour.step` (`Behaviour.recovering`), and carried out by `drive_for_state`
 (decision 012).
+
+## End of the course
+
+The course ends on a plain black mat (decision 041): road-coloured, with no
+line and no grass, and the room's carpet beyond it. On the demo course it comes
+about 1 m after the last junction; both runs that reached it in the demo room
+(2026-12-10) saw it first in CROSS and went on in REACQUIRE. Lane following
+can't be trusted there: the per-frame road cut splits the one-tone mat about in
+half, the lane is built from false edges, and the mat's seam can start a false
+junction pass. Unhandled, one run ended in SAFE_STOP "wrong branch" and the
+other was stopped by hand.
+
+**The front cue** (`color.end_mat_view`, `FrontResult.end_mat`): the lane rows
+(`FRONT_BANDS`, 0.66-1.29 m ahead) with at most `END_GRASS_MAX_FRAC` grass,
+`END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than
+`ROAD_V_T_MAX`. On the mat: 0.000 grass, at most 0.01% yellow, 0-8% bright (the
+carpet's edge in the top band). On the course: at least 0.10 grass (each
+recording's least 0.026-0.25). The brightness test rules out the other views
+with no grass and no yellow: the carpet (42-48% bright, a left turn at the
+mat's edge facing it), the test room's white floor and sun glare (85-100%).
+
+**Where it is looked for:** LANE_FOLLOW, APPROACH, CROSS and REACQUIRE, not
+while pivoting back to the road. Never in TURN: a pivot near the mat's edge
+faces the carpet. `END_FRONT_FRAMES` new front frames in a row → FINISHED,
+whatever the state does meanwhile (the count carries from CROSS into
+REACQUIRE). It runs after the safety checks, so it doesn't mask a motor or IMU
+fault.
+
+**FINISHED** has two phases (`Behaviour.finish_phase`):
+
+1. **Onto the mat:** `hold_steer` on `road_yaw` at `APPROACH_SPEED`, as CROSS
+   does, since the lane on the mat is false. The front cue comes with the mat at
+   most 0.66 m ahead of the rear axle; the robot drives on until the side
+   camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
+   `END_SIDE_FRAMES` new, fresh side frames in a row. The band runs along the
+   robot just ahead of the rear axle, and until then it sees the last mat's
+   grass (0.00-0.12); on the mat it reads 0.66-1.00. In the recordings that is
+   about 0.5 m after the front cue. Not there within `END_ONTO_MAT_MAX_S` of
+   driving: SAFE_STOP "end mat not reached". With the IMU missing, invalid or
+   stale: SAFE_STOP as in CROSS. With no road direction anchored this run, it
+   stops at once.
+2. **Stopped:** speed 0 until START or STOP (both → IDLE). Shown in green and
+   spoken ("End of the course", `STATE_PHRASES`) on entry.
+
+The robot's front is 0.33 m ahead of the rear axle, so the robot stops with
+all of it on the mat as long as the mat runs on for its length plus the time
+limit's margin past the near edge (open question: the end mat's length).
 
 ## Turn service
 
@@ -637,8 +689,9 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
 | Knocked off the road | Lane states while the behaviour reports recovering | Pivot back on `road_yaw` |
 | Active turn | TURN | Advance: `hold_steer`; pivot: `turn_steer` |
 | Straight through | CROSS | `hold_steer` on `road_yaw` |
+| End of the course, onto the mat | FINISHED (onto the mat) | `hold_steer` on `road_yaw` at `APPROACH_SPEED` |
 | Turn complete, handoff met | REACQUIRE → LANE_FOLLOW | Lane following, under the completion-update rule |
-| Stop, mode exit, judging pause, fault | IDLE, DECIDE, STOP_HOLD, SAFE_STOP; `Behaviour.paused` | Speed 0, steer 0 |
+| Stop, mode exit, judging pause, fault, end of the course | IDLE, DECIDE, STOP_HOLD, SAFE_STOP, FINISHED (stopped); `Behaviour.paused` | Speed 0, steer 0 |
 | Driving by hand (approved exception) | IDLE, SAFE_STOP with the triggers held | `ManualControl` replaces the command in `control_step`. A STOP zeroes the motors and locks hand driving out until both triggers are released (`ManualControl.stop`) |
 
 ### Completion-update rule (decision 006)
@@ -824,7 +877,7 @@ number, with a QUIZ section).
 
 | Control | PS5 | Display keyboard | Terminal (main.py) |
 | --- | --- | --- | --- |
-| START (IDLE, SAFE_STOP; ignored elsewhere) | Cross | Space | Enter |
+| START (IDLE; SAFE_STOP and FINISHED → IDLE; ignored elsewhere) | Cross | Space | Enter |
 | STOP (any state; also locks out hand driving until both triggers are released) | R1 | `s`; STOP button on screen | `s` + Enter |
 | RECORD and START; again: STOP | D-pad Up | `r` | `r` + Enter |
 | Mode: Drive / Intersection / Signs (IDLE only) | Circle / Triangle / Square | 1 / 2 / 3 | 1 / 2 / 3 + Enter |
@@ -835,8 +888,9 @@ A screen STOP is a convenience, not an emergency stop: a physical switch on
 motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
-Spoken: each zone change during a pass and each newly voted sign
-(`ZONE_PHRASES`, `SIGN_PHRASES`), one phrase at a time.
+Spoken: each zone change during a pass, each newly voted sign and the end of
+the course (`ZONE_PHRASES`, `SIGN_PHRASES`, `STATE_PHRASES`: FINISHED), one
+phrase at a time.
 
 ## Configuration variables
 
@@ -928,6 +982,14 @@ or the course; start values are marked; `None` means not measured.
 | `SPEED_MIN_SCALE`, `SPEED_HEADING_SLOW_RAD`, `LANE_CONF_WARN` | 0.4, 0.35 rad, 0.4 | speed, health; APPROACH's heading hold (decision 037) |
 | `RECOVER_DEG`, `RECOVER_TIMEOUT_S`, `RECOVER_KP` | 20°, 3.0 s, 0.02 per deg | recovery pivot |
 
+### End of the course
+
+| Variable | Value | Used by |
+| --- | --- | --- |
+| `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the lane rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
+| `END_FRONT_FRAMES`, `END_SIDE_FRAMES` | 5, 3 (start values) | the front cue; the side camera on the mat |
+| `END_ONTO_MAT_MAX_S` | 4.0 s of driving (start value: 0.94 m at the slower measured 0.235 m/s; check against the end mat's length) | FINISHED → SAFE_STOP "end mat not reached" |
+
 ### Turns and junction crossing
 
 | Variable | Value | Used by |
@@ -982,7 +1044,7 @@ or the course; start values are marked; `None` means not measured.
 | `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
-| `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES` | text | banner, speech |
+| `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES` | text | banner, speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
 | Annotation colours (`*_COLOUR`) | BGR | overlays |
 
@@ -993,7 +1055,7 @@ Calibration tool settings (`CALIB_*`) are listed in Front camera calibration.
 Nothing merges until its tests pass (`./run_tests.sh` from `autonomous/`, about
 1 minute on the Pi: parallel workers, then the `realtime` timing tests alone; scikit-learn tests skip on the Pi). `recordings/` is
 git-ignored, so tests use the frames committed in `test/data/` (`no_sign`,
-`junction`, `junction_seq`, `seam`, `side`).
+`junction`, `junction_seq`, `seam`, `side`, `end_mat`).
 
 | Tool | Job |
 | --- | --- |
@@ -1195,6 +1257,10 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
   of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.
+- [ ] **End mat:** its length from the near edge (and whether it is the same
+  mat on the demo course), to check `END_ONTO_MAT_MAX_S` keeps the robot on it;
+  and the end cue in sunny afternoon light (the 2026-12-10 recordings were
+  cloudy).
 - [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if
   a front piece is added (the zones are taped at the rear axle, so they don't
   move).

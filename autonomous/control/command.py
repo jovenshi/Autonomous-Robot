@@ -4,7 +4,8 @@ During the Behaviour's judging pause (intersection quiz, every zone change)
 and in DECIDE and STOP_HOLD the robot stands still. CROSS holds the road's
 direction across the junction with hold_steer on road_yaw (steer 0 without a
 valid IMU or road yaw). TURN advances on road_yaw, then pivots by the IMU to
-its target (Turn service).
+its target (Turn service). FINISHED drives onto the end mat like CROSS, at
+APPROACH_SPEED, then stands still (decision 041).
 """
 from control.speed_governor import target_speed
 from control.turn_controller import hold_steer, turn_steer
@@ -42,6 +43,11 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         return DriveCmd(speed=target_speed(state, est, cfg), steer=steer)
     if state == State.TURN:
         return _turn_drive(imu, behaviour, cfg)
+    if state == State.FINISHED:
+        if behaviour is None or behaviour.finish_phase != "onto_mat" or off is None:
+            return DriveCmd(speed=0.0, steer=0.0)
+        lane_ctrl.reset()
+        return DriveCmd(speed=cfg.APPROACH_SPEED, steer=hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg))
     raise NotImplementedError(f"drive_for_state: no motion for {state.name}")
 
 

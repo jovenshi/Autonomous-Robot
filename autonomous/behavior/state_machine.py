@@ -12,7 +12,9 @@ served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
 decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, or to the
 side camera's line with assist (b), decision 035; pivot to
 road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2; faults in
-docs/DESIGN.md's Failure outcomes, turn step 3); and for the
+docs/DESIGN.md's Failure outcomes, turn step 3); FINISHED at the end of the
+course (decision 041: the front camera sees the black end mat -> hold
+road_yaw onto it until the side camera reads it too, then stop); and for the
 intersection quiz (RunMode.QUIZ_INTERSECTION; docs/DESIGN.md, Run modes and the
 behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationObs:
     LANE_FOLLOW -> APPROACH in READ_SIGN and PAUSE
@@ -36,7 +38,10 @@ _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
 
 _MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS)
 # States that steer from IMU yaw: a stale IMU stops the robot only here.
-_IMU_STEER_STATES = (State.TURN, State.CROSS)
+_IMU_STEER_STATES = (State.TURN, State.CROSS, State.FINISHED)
+# States where the end of the course is looked for (decision 041): never TURN,
+# whose pivots can face the carpet beyond the mat's edge.
+_END_CHECK_STATES = LANE_STATES + (State.CROSS,)
 # States where the robot stands still long enough to measure gyro drift.
 _STILL_STATES = (State.IDLE, State.STOP_HOLD)
 # Intersection quiz: the state each zone of a pass calls for.
@@ -91,6 +96,12 @@ class Behaviour:
         self._line_miss = 0                # new side frames in a row without an accepted reading
         self._line_lost = False            # the line read this advance is gone (misses, or no fresh side frame)
         self.turn_finished = None          # direction of a turn finished this step (main: after_turn)
+        # End of the course (decision 041):
+        self.finish_phase = None           # FINISHED: "onto_mat" (holding road_yaw) or "stopped"
+        self._end_front_run = 0            # front frames in a row showing the end mat
+        self._end_front_seq = None         # the last front frame counted
+        self._end_side_run = 0             # FINISHED: new side frames in a row reading the band as road
+        self._end_side_seq = None          # the last side frame counted
         self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
 
@@ -120,11 +131,14 @@ class Behaviour:
         else:
             self._recover_t = None
         self._update_approach_hold(lane, imu, road_yaw, now)
-        if self.state in _MOVING_STATES:
+        if self.state in _MOVING_STATES or self.finish_phase == "onto_mat":
             reason = self._check_safety(lane, imu, motor_error, now)
             if reason is not None:
                 self._enter(State.SAFE_STOP, now, reason)
                 return self.state
+        if self._end_mat_ahead(front):
+            self._start_finish(road_yaw, now)
+            return self.state
         next_state = self._handler(self.state)(front, side, lane, road_yaw, sign, imu, now)
         if next_state != self.state:
             self._enter(next_state, now, self._fault)
@@ -134,7 +148,7 @@ class Behaviour:
         return self.state
 
     def _apply_commands(self, commands, now):
-        # STOP from any state -> IDLE. START in SAFE_STOP -> IDLE; START in
+        # STOP from any state -> IDLE. START in SAFE_STOP or FINISHED -> IDLE; START in
         # IDLE is remembered for _on_idle, except in QUIZ_SIGNS, where the
         # robot never moves. A mode command is obeyed only in IDLE. True if
         # the state changed here.
@@ -143,7 +157,7 @@ class Behaviour:
             return True
         self._apply_mode(commands)
         if UiCommand.START in commands:
-            if self.state == State.SAFE_STOP:
+            if self.state in (State.SAFE_STOP, State.FINISHED):
                 self._enter(State.IDLE, now)
                 return True
             if self.state == State.IDLE and self.mode != RunMode.QUIZ_SIGNS:
@@ -238,6 +252,7 @@ class Behaviour:
             State.CROSS: self._on_cross,
             State.REACQUIRE: self._on_reacquire,
             State.SAFE_STOP: self._on_safe_stop,
+            State.FINISHED: self._on_finished,
         }.get(state, self._not_built)
 
     def _on_idle(self, front, side, lane, road_yaw, sign, imu, now):
@@ -501,6 +516,57 @@ class Behaviour:
             return State.SAFE_STOP
         return State.REACQUIRE
 
+    def _end_mat_ahead(self, front):
+        # Decision 041: END_FRONT_FRAMES new front frames in a row showing
+        # the end mat (FrontResult.end_mat), counted in _END_CHECK_STATES
+        # only and not while pivoting back to the road.
+        if self.state not in _END_CHECK_STATES or self.recovering or front is None:
+            self._end_front_run = 0
+            return False
+        if front.seq != self._end_front_seq:
+            self._end_front_seq = front.seq
+            self._end_front_run = self._end_front_run + 1 if front.end_mat else 0
+        return self._end_front_run >= self.cfg.END_FRONT_FRAMES
+
+    def _start_finish(self, road_yaw, now):
+        # FINISHED, driving onto the mat on road_yaw; with no road direction
+        # anchored this run there is nothing to hold, so stopped at once.
+        self._enter(State.FINISHED, now)
+        if road_yaw is None or not road_yaw.valid:
+            self.finish_phase = "stopped"
+            print("FINISHED: end mat ahead; no road direction to drive onto it by, stopped here")
+        else:
+            self.finish_phase = "onto_mat"
+            print("FINISHED: end mat ahead; driving onto it on road_yaw")
+
+    def _on_finished(self, front, side, lane, road_yaw, sign, imu, now):
+        # onto_mat: drive_for_state holds road_yaw at APPROACH_SPEED until
+        # the side camera reads the mat beside the robot (_on_end_mat), then
+        # stopped; END_ONTO_MAT_MAX_S of driving first: "end mat not
+        # reached". Stopped: until START or STOP (both -> IDLE).
+        if self.finish_phase != "onto_mat":
+            return State.FINISHED
+        if self._on_end_mat(side, now):
+            self.finish_phase = "stopped"
+            print(f"FINISHED: on the end mat after {self._moving_s:.1f} s; course complete")
+        elif self._moving_s > self.cfg.END_ONTO_MAT_MAX_S:
+            self._fault = "end mat not reached"
+            return State.SAFE_STOP
+        return State.FINISHED
+
+    def _on_end_mat(self, side, now):
+        # END_SIDE_FRAMES new, fresh side frames in a row with the band's
+        # road fraction at SIDE_ROAD_MIN_FRAC or more: the mat beside the
+        # robot. A stale or missing side frame restarts the count.
+        if not is_fresh(side, now, self.cfg) or side.road_frac is None:
+            self._end_side_run = 0
+            return False
+        if side.seq != self._end_side_seq:
+            self._end_side_seq = side.seq
+            on_mat = side.road_frac >= self.cfg.SIDE_ROAD_MIN_FRAC
+            self._end_side_run = self._end_side_run + 1 if on_mat else 0
+        return self._end_side_run >= self.cfg.END_SIDE_FRAMES
+
     def _on_safe_stop(self, front, side, lane, road_yaw, sign, imu, now):
         # Leaves only on a manual START (handled in _apply_commands).
         return State.SAFE_STOP
@@ -522,6 +588,9 @@ class Behaviour:
             self.turn_direction = self.yaw_target_deg = self.turn_phase = self._phase_t = None
             self.turn_heading_deg = self._road_deg = self._diagonal_s = None
             self._settled = 0
+        if state != State.FINISHED:
+            self.finish_phase = None
+        self._end_side_run = 0             # the front count carries across the check states
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
         self.approach_hold = False         # held for the rest of one APPROACH only

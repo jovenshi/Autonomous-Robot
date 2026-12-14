@@ -55,6 +55,7 @@ class State(Enum):
     CROSS = auto()
     REACQUIRE = auto()
     SAFE_STOP = auto()
+    FINISHED = auto()
 
 
 # States where the robot is moving and must keep seeing the lane.
@@ -137,6 +138,7 @@ class FrontMasks:
     red: Optional[np.ndarray]    # None unless built for sign reading
     scale: float               # full frame / lane copy
     mean_v: float              # mean V brightness, 0-255
+    grass: Optional[np.ndarray] = None   # grass hue (color.mask_grass); never road
 
 
 @dataclass(frozen=True)
@@ -202,6 +204,7 @@ class FrontResult:
     mean_v: float
     t: float
     seq: int
+    end_mat: bool = False              # the lane rows look like the end mat (color.end_mat_view)
 
 
 @dataclass(frozen=True)

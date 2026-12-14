@@ -1,6 +1,6 @@
 """Speaks a change of zone or of the voted sign, in the operator process.
 
-prepare() renders every phrase in SIGN_PHRASES and ZONE_PHRASES to a WAV in
+prepare() renders every phrase in SIGN_PHRASES, ZONE_PHRASES and STATE_PHRASES to a WAV in
 AUDIO_DIR once at start-up with text2wave (the voice USB_SoundController's own
 text-to-speech uses). Each file is named after its text, so a phrase changed in
 config.py is rendered again and an unchanged one is reused from the last run.
@@ -8,7 +8,8 @@ Playback goes through the course's USB_SoundController (not modified).
 
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
-news. A voted sign is spoken whenever it appears or changes.
+news. A voted sign is spoken whenever it appears or changes. A state in
+STATE_PHRASES (FINISHED: the end of the course) is spoken on entering it.
 
 One phrase at a time: USB_SoundController starts each sound at once on a free
 channel, so two phrases asked for together would talk over each other. The
@@ -37,7 +38,7 @@ class Announcer:
         self.clips = {}                  # (kind, member name) -> (path, seconds)
         self.pending = []                # (kind, member name), oldest first
         self.busy_until = 0.0
-        self.last = {"zone": None, "sign": None}
+        self.last = {"zone": None, "sign": None, "state": None}
 
     def prepare(self):
         # Renders missing WAVs, then opens the sound player. Any failure is
@@ -46,7 +47,8 @@ class Announcer:
             return
         folder = os.path.join(_HERE, self.cfg.AUDIO_DIR)
         os.makedirs(folder, exist_ok=True)
-        for kind, phrases in (("sign", self.cfg.SIGN_PHRASES), ("zone", self.cfg.ZONE_PHRASES)):
+        for kind, phrases in (("sign", self.cfg.SIGN_PHRASES), ("zone", self.cfg.ZONE_PHRASES),
+                              ("state", self.cfg.STATE_PHRASES)):
             for name, text in phrases.items():
                 clip = self._clip(folder, kind, name, text)
                 if clip is not None:
@@ -65,6 +67,8 @@ class Announcer:
         in_pass = location is not None and location.dist_to_centre_m is not None
         self._note("zone", location.zone if in_pass else None, speak_first=False)
         self._note("sign", vote.sign if vote is not None else None, speak_first=True)
+        state = packet.state if packet.state.name in self.cfg.STATE_PHRASES else None
+        self._note("state", state, speak_first=True)
         self._play_next(now)
 
     def close(self):

@@ -1,4 +1,4 @@
-# 044: Zones are shown and spoken in DRIVE
+# 047: Zones are shown and spoken in DRIVE
 
 - **Date:** 2026-12-14
 - **Status:** decided (the owner's call; to revisit after listening on the course)

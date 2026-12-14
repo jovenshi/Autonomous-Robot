@@ -506,7 +506,7 @@ finds.
 
 | Mode | What the robot does |
 | --- | --- |
-| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). No judging pause; zones are not shown or spoken |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 044) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 
@@ -907,9 +907,14 @@ A screen STOP is a convenience, not an emergency stop: a physical switch on
 motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
-Spoken: each zone change during a pass, each newly voted sign and the end of
-the course (`ZONE_PHRASES`, `SIGN_PHRASES`, `STATE_PHRASES`: FINISHED), one
-phrase at a time.
+Spoken: each zone change during a pass (DRIVE and the intersection quiz),
+each newly voted sign and the end of the course (`ZONE_PHRASES`,
+`SIGN_PHRASES`, `STATE_PHRASES`: FINISHED), one phrase at a time; at most one
+phrase of each kind waits, and a newer one replaces it. The quiz's judging
+pause leaves time for each zone's phrase. DRIVE has none: on a straight pass
+at 0.3 the zone phrases (1.0-1.8 s) outlast the short zones (PAUSE 0.35 s,
+TURN 0.5 s, EXITING 1.0 s), so Entering is spoken about 1.3 s late and Turn
+zone and Exiting are replaced unspoken (decision 044).
 
 ## Configuration variables
 

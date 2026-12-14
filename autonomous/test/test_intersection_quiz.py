@@ -182,16 +182,19 @@ def make_quiz_system(voter=None):
     )
 
 
-def run_quiz(start_s, seconds, capsys, end_s=None, mode=UiCommand.MODE_INTERSECTION, voter=None):
+def run_quiz(start_s, seconds, capsys, end_s=None, mode=UiCommand.MODE_INTERSECTION, voter=None,
+             ui_q=None):
     # The robot on its line at start_s; every loop the camera sees the
     # junction from where the robot really is, and it moves by the speed it
     # was sent, until it stops or passes end_s (LOCATION_PASS_END_M + 0.1 by
-    # default). mode: the run mode's UiCommand; voter: see make_quiz_system.
+    # default). mode: the run mode's UiCommand; voter: see make_quiz_system;
+    # ui_q: a queue standing in for the display's, to collect the UiPackets.
     # Returns (zones announced in order with the true s at each, states
     # seen, true s at the end, loops paused).
     end_s = config.LOCATION_PASS_END_M + 0.1 if end_s is None else end_s
     sys_ = make_quiz_system(voter)
     sys_.imu = object()                                       # an IMU is fitted; CROSS needs it (019)
+    sys_.ui_packet_q = ui_q
     sys_.commands.put(mode)
     sys_.commands.put(UiCommand.START)
     s_true, dt, zones, states, paused = start_s, 1.0 / config.CONTROL_HZ, [], [], 0

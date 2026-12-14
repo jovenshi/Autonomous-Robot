@@ -7,9 +7,10 @@ VISION_WORKER_ENABLED from the vision worker process (perception/worker.py),
 which reads the frames the camera thread shares (hal/shared_frame.py). The
 side camera (SIDE_CAM_ENABLED, if it opens) classes the ground in SIDE_BOX
 (perception/side_surface.py) for the location tracker, display and log.
-Modes: DRIVE (straight driving), QUIZ_INTERSECTION (drive through the
-junction reporting each zone; docs/DESIGN.md, Run modes and the behaviour
-state machine), QUIZ_SIGNS.
+Modes: DRIVE (the course: each junction's sign acted on, each zone
+reported), QUIZ_INTERSECTION (straight through every junction, reporting each
+zone with a judging pause; docs/DESIGN.md, Run modes and the behaviour state
+machine), QUIZ_SIGNS.
 
 RECORD (PS5 D-pad Up, r) records the run's camera frames (run_recorder.py)
 and STARTs it in the selected mode; RECORD again (or STOP, or the run ending)
@@ -56,7 +57,7 @@ from perception.pipeline import SignPacer, process_front_frame
 from perception.side_surface import process_side_frame
 from perception.signs import open_sign_model
 from perception.worker import start_worker, stop_worker, take_result
-from robot_types import (LANE_STATES, WAITING_STATES, LatestValue, RunMode, State, UiCommand,
+from robot_types import (LANE_STATES, WAITING_STATES, LatestValue, State, UiCommand,
                          VisionResult)
 from run_recorder import RunRecorder
 from tools.calib_status import startup_line
@@ -310,10 +311,6 @@ def control_step(sys, now):
     sys.behaviour.set_hand_driven(hand is not None)
     sys.saber.set(motor)                             # every loop, or the timeout stops the motors
     sys.last_drive = drive
-    # Zones are shown, spoken and printed in the intersection quiz only; DRIVE
-    # acts on the location (DECIDE) without announcing it.
-    in_quiz = sys.behaviour.mode == RunMode.QUIZ_INTERSECTION
-    quiz_location = sys.behaviour.location if in_quiz else None
     if sys.loop_log is not None:
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
                            side.surface if side is not None else None, sys.behaviour.stop_reason,
@@ -324,10 +321,12 @@ def control_step(sys, now):
         send(sys.ui_packet_q, make_ui_packet(sys, now, drive, motor, lane, road_yaw, imu_raw,
                                              vote, fps, overruns, warnings,
                                              _front_for_ui(sys, front, vision), side,
-                                             include_views, quiz_location,
+                                             include_views, sys.behaviour.location,
                                              sys.recorder.status() if sys.recorder is not None else None,
                                              hand is not None))
-    _report(sys, state, lane, imu, road_yaw, warnings, now, vote, quiz_location)
+    # Zones are shown, spoken and printed in DRIVE and the intersection quiz
+    # (Behaviour.location is None in Sign Reading); only the quiz pauses.
+    _report(sys, state, lane, imu, road_yaw, warnings, now, vote, sys.behaviour.location)
     _report_side_check(sys, location)
     sys.prev_state = state
 

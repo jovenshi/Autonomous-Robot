@@ -250,6 +250,25 @@ def test_control_step_logs_one_row_per_loop(system, tmp_path):
     assert float(rows[1][8]) == pytest.approx(system.last_drive.steer, abs=1e-6)
 
 
+def test_control_step_logs_yaw_off_road(with_imu):
+    # main logs the IMU's yaw minus road_yaw (decision 049), from off_road_deg.
+    from robot_types import LaneEstimate
+    written = []
+
+    class Capture:
+        def write(self, *args):
+            written.append(args)
+    with_imu.loop_log = Capture()
+    drive_once(with_imu, 1.0, imu_sample(1.0))                        # no road yet: empty
+    with_imu.road_yaw.update(imu_sample(1.0), LaneEstimate(0.0, 0.0, 0.9, 1.0),
+                             State.LANE_FOLLOW, 1.0)                  # road anchored at yaw 0
+    with_imu.imu_slot.set(imu_sample(1.05, yaw=25.0))                 # knocked 25 deg left
+    publish(with_imu, 1.05, line_offset_px=20)
+    main.control_step(with_imu, 1.05)
+    assert written[0][-1] is None
+    assert written[-1][-1] == pytest.approx(25.0)
+
+
 class FakeLog:
     def __init__(self, log):
         self.log = log

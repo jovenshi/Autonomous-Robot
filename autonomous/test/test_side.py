@@ -448,7 +448,10 @@ def test_control_loop_uses_the_side_camera(tmp_path):
     sys_.loop_log.close()
     with open(sys_.loop_log.path) as f:
         # no edge yet, no stop reason, not in REACQUIRE; the line
-        assert f.read().splitlines()[-1].endswith(",ROAD,,,,,0.05")
+        from loop_log import COLUMNS
+        row = dict(zip(COLUMNS, f.read().splitlines()[-1].split(",")))
+        tail = COLUMNS[COLUMNS.index("side_surface"):COLUMNS.index("axle_line_x_m") + 1]
+        assert [row[c] for c in tail] == ["ROAD", "", "", "", "", "0.05"]
     main.shutdown(sys_)
     assert sys_.side_cam.stopped
 

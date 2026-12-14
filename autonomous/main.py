@@ -45,7 +45,7 @@ from control.mixer import mix
 from estimation.health import check_health
 from estimation.lane_fusion import fuse_lane, is_fresh
 from estimation.location import LocationTracker
-from estimation.road_yaw import RoadYawTracker
+from estimation.road_yaw import RoadYawTracker, off_road_deg
 from hal.camera import CameraStream, CsiSource, UsbSource
 from hal.exposure import ExposureControl
 from hal.imu import ImuReader
@@ -312,9 +312,11 @@ def control_step(sys, now):
     sys.saber.set(motor)                             # every loop, or the timeout stops the motors
     sys.last_drive = drive
     if sys.loop_log is not None:
+        off = off_road_deg(imu, road_yaw)            # road_yaw minus yaw: the log keeps yaw minus road_yaw
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
                            side.surface if side is not None else None, sys.behaviour.stop_reason,
-                           sys.behaviour.reacquire_s, side.axle_line_x_m if side is not None else None)
+                           sys.behaviour.reacquire_s, side.axle_line_x_m if side is not None else None,
+                           -off if off is not None else None)
     if sys.ui_packet_q is not None:
         include_views = sys.ui_loops % cfg.UI_IMAGE_EVERY == 0
         sys.ui_loops += 1

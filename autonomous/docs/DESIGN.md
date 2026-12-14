@@ -380,7 +380,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone, sign and action phrases (every packet), one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit, with Ctrl-C ignored once shutdown starts so every step runs |
-| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
+| `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`), the side camera's line (`axle_line_x_m`) and the IMU's yaw minus `road_yaw` (`yaw_off_road_deg`, from `off_road_deg`; empty without a fresh IMU or an anchored road; decision 049) |
 
 ## Location service
 
@@ -1334,6 +1334,16 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 - [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if
   a front piece is added (the zones are taped at the rear axle, so they don't
   move).
+- [ ] **`RECOVER_DEG` (decision 049, option C):** 20° today. By the front
+  bands' geometry (not measured) the line leaves every band at about 16° off
+  the road, so a knock of about 16-20° loses the lane without starting the
+  recovery pivot. To set it: drive a few laps in DRIVE, run
+  `python -m tools.weave_report` on the loop logs, and read the off-road
+  numbers (the size of `yaw_off_road_deg` on LANE_FOLLOW rows: median, 99th
+  percentile, largest, share past `RECOVER_DEG`). The new value goes above the
+  largest seen on straights with nothing wrong, so ordinary weaving never
+  pivots, and below where the push test shows the lane dropping. If the two
+  overlap, it stays at 20°. Until then it is unchanged.
 
 ### Sources
 

@@ -53,14 +53,21 @@ def to_pause_zone(beh, sign, t=1.0):
 
 # ---------------------------------------------------------------- scripted
 
-@pytest.mark.parametrize("sign", [SignType.STRAIGHT, SignType.NONE, None])
-def test_straight_and_no_sign_cross_in_the_same_step(drive, sign):
-    # STRAIGHT -> CROSS (005); NONE or no vote -> DEFAULT_ACTION, STRAIGHT (004).
-    assert config.DEFAULT_ACTION == "STRAIGHT"
+def test_straight_crosses_in_the_same_step(drive):
+    # STRAIGHT -> CROSS (005).
+    sign = SignType.STRAIGHT
     assert to_pause_zone(drive, sign) == State.CROSS          # no loop in DECIDE (020)
     assert not drive.paused                                   # no judging pause in DRIVE
     assert drive_step(drive, 2.0, mid(4), sign) == State.CROSS
     assert drive_step(drive, 2.5, B[5] + 0.02, sign) == State.REACQUIRE
+
+
+@pytest.mark.parametrize("sign", [SignType.NONE, None])
+def test_no_sign_turns_right_in_the_same_step(drive, sign):
+    # NONE or no vote -> DEFAULT_ACTION, RIGHT (decision 042).
+    assert config.DEFAULT_ACTION == "RIGHT"
+    assert to_pause_zone(drive, sign) == State.TURN           # no loop in DECIDE (020)
+    assert drive.yaw_target_deg == drive._road_deg - config.TURN_ANGLE_DEG   # right: clockwise
 
 
 def test_pause_holds_then_crosses(drive, flags):
@@ -111,7 +118,7 @@ def test_a_weak_lane_on_the_approach_holds_road_yaw_to_the_junction(drive, capsy
     while t < 1.09 + 2 * config.LANE_LOST_TIMEOUT_S:
         t += 0.03
         assert approach_step(drive, t, mid(1), lateral=None, heading=None, conf=0.0) == State.APPROACH
-    assert approach_step(drive, t + 0.03, mid(2)) == State.CROSS  # no sign: DEFAULT_ACTION
+    assert approach_step(drive, t + 0.03, mid(2)) == State.TURN   # no sign: DEFAULT_ACTION (042)
     assert not drive.approach_hold
 
 
@@ -423,7 +430,7 @@ def test_stop_during_stop_hold(drive):
 
 # ---------------------------------------------------------------- sign reading (decisions 024, 038)
 
-def cross_to_continue(beh, t, sign=None):
+def cross_to_continue(beh, t, sign=SignType.STRAIGHT):
     # Through a junction on CROSS (or a PAUSE served) and back to
     # LANE_FOLLOW in its CONTINUE zone; returns the time.
     to_pause_zone(beh, sign, t)
@@ -449,7 +456,7 @@ def test_signs_read_for_the_junction_ahead(drive, flags):
     assert drive.state == State.LANE_FOLLOW and signs.is_set() # between passes
     drive_step(drive, 1.1, -1.34)
     assert signs.is_set()                                      # a pass, before READ_SIGN
-    drive_step(drive, 1.3, mid(1))
+    drive_step(drive, 1.3, mid(1), SignType.STRAIGHT)
     assert drive.state == State.APPROACH and signs.is_set()
     drive_step(drive, 1.4, mid(2))                             # DECIDE -> CROSS
     assert drive.state == State.CROSS and not signs.is_set()
@@ -498,7 +505,7 @@ def test_the_held_sign_outlives_a_lost_pass(drive):
 def test_a_used_sign_is_not_carried_to_the_next_junction(drive):
     t = cross_to_continue(drive, 1.0, SignType.PAUSE)          # PAUSE served, then CROSS
     drive_step(drive, t + 0.03, None)
-    assert to_pause_zone(drive, None, t + 1.0) == State.CROSS  # no sign: DEFAULT_ACTION
+    assert to_pause_zone(drive, None, t + 1.0) == State.TURN   # no sign: DEFAULT_ACTION (042)
 
 
 def test_a_new_run_clears_the_held_sign(drive):
@@ -506,7 +513,7 @@ def test_a_new_run_clears_the_held_sign(drive):
     drive_step(drive, 1.1, -1.1, commands=[UiCommand.STOP])
     drive_step(drive, 1.2, -1.1, commands=[UiCommand.START])
     drive_step(drive, 1.25, -1.1)
-    assert to_pause_zone(drive, None, 1.3) == State.CROSS
+    assert to_pause_zone(drive, None, 1.3) == State.TURN       # not STOP_HOLD: DEFAULT_ACTION (042)
 
 
 def test_quiz_reads_signs_through_the_run():

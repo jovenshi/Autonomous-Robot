@@ -8,8 +8,8 @@ Working now: IDLE, LANE_FOLLOW, SAFE_STOP (straight driving); in DRIVE,
 junctions by the voted sign (turn plan step 1): LANE_FOLLOW -> APPROACH when a
 pass starts -> DECIDE on reaching the PAUSE zone, resolved in the same step
 (decision 020) -> STOP_HOLD for STOP_HOLD_S then DECIDE again with the pause
-served (PAUSE, decision 009), CROSS (STRAIGHT, or DEFAULT_ACTION with no sign,
-decision 004), or TURN (LEFT, RIGHT: advance to TURN_PIVOT_S_M, or to the
+served (PAUSE, decision 009; then CROSS), CROSS (STRAIGHT), or TURN (LEFT,
+RIGHT, or DEFAULT_ACTION with no sign, decision 042: advance to TURN_PIVOT_S_M, or to the
 side camera's line with assist (b), decision 035; pivot to
 road_yaw +/- TURN_ANGLE_DEG, then REACQUIRE; turn step 2; faults in
 docs/DESIGN.md's Failure outcomes, turn step 3); FINISHED at the end of the
@@ -321,8 +321,9 @@ class Behaviour:
 
     def _decide(self, road_yaw, now):
         # DECIDE: this pass's latched sign (or none) -> the action, entered
-        # at once. PAUSE -> STOP_HOLD; STRAIGHT (and the UNKNOWN fallback,
-        # decision 004) -> CROSS (decision 005); LEFT, RIGHT -> TURN.
+        # at once. PAUSE -> STOP_HOLD; STRAIGHT (and a served PAUSE) -> CROSS
+        # (decision 005); LEFT, RIGHT (and the UNKNOWN fallback, DEFAULT_ACTION,
+        # decision 042) -> TURN.
         self._pass_decided = True
         vote, self._pass_sign = self._pass_sign, None   # used: never carried to the next junction
         action = choose_action(vote.sign if vote is not None else None, self._stop_done, self.cfg)
@@ -644,8 +645,12 @@ class Behaviour:
 
 
 def choose_action(sign, stop_done, cfg):
-    # Sign -> action. A PAUSE already served, or no sign -> DEFAULT_ACTION.
-    if sign == SignType.PAUSE and not stop_done:
+    # Sign -> action. This junction's PAUSE already served -> STRAIGHT (the
+    # course's Pause goes straight on after the stop; DECIDE has used the sign
+    # up by then, so it comes back as None); no sign -> DEFAULT_ACTION (042).
+    if stop_done:
+        return Action.STRAIGHT
+    if sign == SignType.PAUSE:
         return Action.PAUSE
     if sign in (SignType.LEFT, SignType.RIGHT, SignType.STRAIGHT):
         return Action[sign.name]

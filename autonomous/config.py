@@ -275,7 +275,7 @@ SIGNS_DATA_DIR = "signs_data"   # relative to autonomous/; crops from tools/coll
 SIGN_VOTES_NEEDED = 3           # frames
 SIGN_CLEAR_FRAMES = 5           # NONE results in a row before the voter drops its sign
 SIGN_BOX_FRAMES = 5             # recent boxes the voter reports the median of
-DEFAULT_ACTION = "STRAIGHT"     # name of an Action member
+DEFAULT_ACTION = "RIGHT"        # name of an Action member: no or an unread sign at DECIDE (decision 042)
 STOP_HOLD_S = 3.0               # s
 
 # ---------------------------------------------------------------- location zones and quiz modes

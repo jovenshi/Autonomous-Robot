@@ -1,6 +1,6 @@
 # Autonomous Driving System: Design
 
-Updated 2026-11-30. This file is the design: how the robot works now and what is
+Updated 2026-12-14. This file is the design: how the robot works now and what is
 planned. Settled decisions are in `docs/decisions/`; where the code differs from
 this file, `docs/BUILD_STATUS.md` says so. Items marked **(planned)** are not
 built yet; **(proposed)** names and values still need agreeing.
@@ -351,7 +351,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | --- | --- |
 | `SignVoter`: `add(obs)`, `decided()`, `reset()` | `SIGN_VOTES_NEEDED` in a row; holds the decision until `SIGN_CLEAR_FRAMES` NONE or another sign wins; median box |
 | `Behaviour(cfg, signs_enabled, exposure_hold, drift_request)`: `step(front, side, lane, road_yaw, sign, imu, commands, motor_error, now, location)` | Order: judging pause, commands, recovery, safety, the end of the course, then the state's handler. See Behaviour state machine |
-| `choose_action(sign, stop_done, cfg)` | Sign → action; a PAUSE already served or no sign → `DEFAULT_ACTION` |
+| `choose_action(sign, stop_done, cfg)` | Sign → action; this junction's PAUSE already served → STRAIGHT; no sign → `DEFAULT_ACTION` (RIGHT, decision 042) |
 
 ### control/
 
@@ -526,7 +526,7 @@ start before the pass.
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
 | LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). `road_yaw` anchored |
 | APPROACH | lane controller; once the fused lane conf drops below `LANE_CONF_WARN`, `hold_steer` on `road_yaw` until APPROACH ends, with no lane-lost stop meanwhile (a T-junction has no line beyond the cross road; needs a fresh IMU and `road_yaw`, decision 037) | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
-| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT), CROSS (STRAIGHT, or UNKNOWN's fallback) |
+| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT, or UNKNOWN's fallback, `DEFAULT_ACTION`), CROSS (STRAIGHT, or a PAUSE served) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
 | TURN | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Pivot settled → REACQUIRE, `road_yaw.after_turn` (Turn service) |
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
@@ -734,9 +734,9 @@ that leaves it.
 
 | Action | Service behaviour | Controller responsibility |
 | --- | --- | --- |
-| PAUSE | STOP_HOLD: speed 0 for `STOP_HOLD_S` (drift measured meanwhile) | Activate at DECIDE (PAUSE zone); then DECIDE again with the pause served: TURN or CROSS |
+| PAUSE | STOP_HOLD: speed 0 for `STOP_HOLD_S` (drift measured meanwhile) | Activate at DECIDE (PAUSE zone); then DECIDE again with the pause served: CROSS |
 | GO_STRAIGHT (`SignType.STRAIGHT`) | CROSS: `hold_steer` on `road_yaw` at `CROSS_SPEED` to the end of EXITING, then REACQUIRE (decision 005) | CROSS carries the robot through |
-| UNKNOWN (`SignType.NONE` or no vote at DECIDE) | Today: `DEFAULT_ACTION` (STRAIGHT) | The instructor-approved policy: open question (decision 004) |
+| UNKNOWN (`SignType.NONE` or no vote at DECIDE) | `DEFAULT_ACTION` (RIGHT): a right turn, as for a RIGHT sign | The owner's policy (decision 042) |
 
 ### Staged design (decision 002)
 
@@ -795,7 +795,7 @@ step.
      stopped loop between APPROACH and TURN or CROSS (decision 020). LEFT and
      RIGHT go to SAFE_STOP "turn not built" until step 2.
    - Tests: DRIVE with scripted locations: STRAIGHT → CROSS, PAUSE →
-     STOP_HOLD for `STOP_HOLD_S` → CROSS, NONE → `DEFAULT_ACTION`; the quiz is
+     STOP_HOLD for `STOP_HOLD_S` → CROSS, NONE → `DEFAULT_ACTION` (RIGHT since decision 042); the quiz is
      unchanged.
    - Done when: the closed-loop junction test (`test_intersection_quiz.py`
      style) passes in DRIVE for STRAIGHT and PAUSE.
@@ -977,7 +977,7 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "STRAIGHT", 3.0 s | modes, DECIDE, STOP_HOLD |
+| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.0 s | modes, DECIDE, STOP_HOLD |
 | `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3, 0.3 (cruise matches approach) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
@@ -1255,8 +1255,6 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 
 ## Assumptions and open questions
 
-- [ ] **UNKNOWN's policy:** the instructor's fallback for no or an unreadable
-  sign (decision 004). Today: `DEFAULT_ACTION`.
 - [ ] **Side camera:** whether the right drive wheel shows at the rear edge
   of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame

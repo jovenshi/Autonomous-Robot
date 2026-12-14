@@ -184,7 +184,7 @@ junction centre.
 | `SignObs` | `sign`, `score` (SVM margin), `bbox` (full-frame px), `roi`, `scores`, `annotations`, `t`, `seq` | `process_signs` → `SignVoter`, overlay |
 | `SignModel` | `hog`, `weights`, `biases`, `classes` | `load_sign_model` → `process_signs` |
 | `VisionResult` | `location`, `sign`, `t`, `seq` | `process_vision` → control loop |
-| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq`, `end_mat` (the lane rows look like the end mat) | front thread → front slot |
+| `FrontResult` | `view` (320 × 240), `lane`, `location`, `sign`, `mean_v`, `t`, `seq`, `end_mat` (the far rows look like the end mat) | front thread → front slot |
 | `SideResult` | `view` (upright, skirt greyed), `mean_v`, `t`, `seq`, `surface`, `annotations`, `road_frac`, `grass_v` (the band's grass reference, passed to the next frame), `axle_line_x_m` (the cross road's line ahead of the rear axle, m; None: not seen) | `process_side_frame` → location tracker, display, log |
 | `ImuSample` | `yaw_deg`, `yaw_rate_dps`, `valid`, `calib_gyro` (0-3), `drift_dps`, `t` | `ImuReader` → road yaw, behaviour, controllers |
 | `LaneEstimate` | `lateral_err_m`, `heading_err_rad`, `conf`, `t` | `fuse_lane` → controllers, behaviour, road yaw |
@@ -267,7 +267,7 @@ input. The serial timeout is not stored, so `open` sends it every run.
 | `roi_brightness(hsv, roi)` | Mean V |
 | `front_lane_roi(cfg, w, h)` | Rows covered by `FRONT_BANDS` |
 | `make_front_masks(frame, cfg, with_signs=False)` | Downscale and convert once; the grass mask once, shared by the road mask and `end_mat_view`; white and red only for sign frames |
-| `end_mat_view(masks, cfg)` | The lane rows look like the end mat: at most `END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (End of the course) |
+| `end_mat_view(masks, cfg)` | The far rows (the `END_FAR_BANDS` farthest `FRONT_BANDS`) look like the end mat: at most `END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (End of the course) |
 | `side_v_cut(v_band, grass_v, cfg)` | The side band's road cut and the grass reference for the next frame: Otsu on the band; two-toned (class means `SIDE_TWO_TONE_GAP_V` apart or more) → its cut, the light class is the grass; one tone → road only if darker than `SIDE_GRASS_REL` × the reference (None on the first frame: the band's median) |
 | `make_side_masks(image, cfg, grass_v=None)` | The upright side frame → (road mask, mean V, grass reference): dark by `side_v_cut`, saturation up to `SIDE_ROAD_S_MAX`; `SIDE_SKIRT` never road and left out of the mean V |
 
@@ -532,7 +532,7 @@ start before the pass.
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
 | REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service) |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
-| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped once the side camera reads it; `END_ONTO_MAT_MAX_S` of driving first → SAFE_STOP "end mat not reached". START → IDLE |
+| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS or REACQUIRE when the front camera sees the end mat (End of the course). Onto the mat → stopped `END_EXTRA_M` after the side camera reads it; `END_ONTO_MAT_MAX_S` of driving before it reads it → SAFE_STOP "end mat not reached". START → IDLE |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
 error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
@@ -553,14 +553,21 @@ half, the lane is built from false edges, and the mat's seam can start a false
 junction pass. Unhandled, one run ended in SAFE_STOP "wrong branch" and the
 other was stopped by hand.
 
-**The front cue** (`color.end_mat_view`, `FrontResult.end_mat`): the lane rows
-(`FRONT_BANDS`, 0.66-1.29 m ahead) with at most `END_GRASS_MAX_FRAC` grass,
-`END_YELLOW_MAX_FRAC` yellow and `END_BRIGHT_MAX_FRAC` brighter than
-`ROAD_V_T_MAX`. On the mat: 0.000 grass, at most 0.01% yellow, 0-8% bright (the
-carpet's edge in the top band). On the course: at least 0.10 grass (each
-recording's least 0.026-0.25). The brightness test rules out the other views
-with no grass and no yellow: the carpet (42-48% bright, a left turn at the
-mat's edge facing it), the test room's white floor and sun glare (85-100%).
+**The front cue** (`color.end_mat_view`, `FrontResult.end_mat`): the far rows
+(the `END_FAR_BANDS` = 2 farthest `FRONT_BANDS`, 1.10-1.29 m ahead) with at most
+`END_GRASS_MAX_FRAC` grass, `END_YELLOW_MAX_FRAC` yellow and
+`END_BRIGHT_MAX_FRAC` brighter than `ROAD_V_T_MAX` (decision 043). On the mat:
+0.000 grass, at most 0.01% yellow, 0-8% bright. On the course: at least 0.10
+grass (each recording's least 0.026-0.25). The brightness test rules out the
+other views with no grass and no yellow: the carpet (42-48% bright, a left turn
+at the mat's edge facing it), the test room's white floor and sun glare
+(85-100%). The far rows, not all the lane rows: the mat fills them about 1.3 s
+sooner, while the nearer rows still show the last mat's road, and the lane
+follows false edges as soon as the mat reaches the nearer rows. In no recording
+off the end mat do the two far bands look like it on 2 frames in a row; the
+farthest band alone does on 6 (`quiz_intersection_20261115_223531`). Well onto
+the mat the carpet beyond it comes into the far rows and the cue stops, long
+after FINISHED began.
 
 **Where it is looked for:** LANE_FOLLOW, APPROACH, CROSS and REACQUIRE, not
 while pivoting back to the road. Never in TURN: a pivot near the mat's edge
@@ -572,13 +579,15 @@ fault.
 **FINISHED** has two phases (`Behaviour.finish_phase`):
 
 1. **Onto the mat:** `hold_steer` on `road_yaw` at `APPROACH_SPEED`, as CROSS
-   does, since the lane on the mat is false. The front cue comes with the mat at
-   most 0.66 m ahead of the rear axle; the robot drives on until the side
-   camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
+   does, since the lane on the mat is false. The front cue comes with the mat's
+   near edge about 1.0-1.1 m ahead of the rear axle; the robot drives on until
+   the side camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
    `END_SIDE_FRAMES` new, fresh side frames in a row. The band runs along the
    robot just ahead of the rear axle, and until then it sees the last mat's
-   grass (0.00-0.12); on the mat it reads 0.66-1.00. In the recordings that is
-   about 0.5 m after the front cue. Not there within `END_ONTO_MAT_MAX_S` of
+   grass (0.00-0.12); on the mat it reads 0.66-1.00. It then drives on for
+   `END_EXTRA_M` (0.10 m), timed at `APPROACH_SPEED` as the left turn's
+   diagonal is (the learned speed, else `TURN_SPEED_FALLBACK_MPS_PER_UNIT`).
+   The side camera not reading the mat within `END_ONTO_MAT_MAX_S` of
    driving: SAFE_STOP "end mat not reached". With the IMU missing, invalid or
    stale: SAFE_STOP as in CROSS. With no road direction anchored this run, it
    stops at once.
@@ -587,11 +596,14 @@ fault.
 
 The end mat is about 1.5 m long (the user, 2026-12-13). The robot's front is
 0.33 m ahead of the rear axle, so it leaves the mat with the axle 1.17 m past
-the near edge. The normal stop comes about 0.5 m after the cue, which fires
-with the near edge at most 0.66 m ahead: the robot's front then sits about
-0.5 m onto the mat. `END_ONTO_MAT_MAX_S` (4.0 s) is at most 1.15 m at the
-fastest speed measured on the mat (0.96 m/s per unit), so even a cue that came
-late stops the robot before its front leaves the mat.
+the near edge. The side camera reads the mat with the axle a little past the
+near edge; `END_EXTRA_M` on, the robot's front sits about 0.5-0.6 m onto the
+mat. The cue fires with the near edge about 1.0-1.1 m ahead (at most 0.96 m if
+it came a band late), so the side camera's reading comes after about 1.1-1.2 m
+of driving (3.8-5.1 s at 0.235-0.288 m/s). `END_ONTO_MAT_MAX_S` (7.0 s) is at
+most 2.02 m at the fastest speed measured on the mat (0.96 m/s per unit),
+inside the 2.13 m from a cue 0.96 m short to the front leaving the mat, so the
+robot stops on the mat even if the side camera never reads it.
 
 ## Turn service
 
@@ -993,9 +1005,11 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the lane rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
+| `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the far rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
+| `END_FAR_BANDS` | 2 (tuned 2026-12-13 on every recording, decision 043) | `end_mat_view`: the far rows |
 | `END_FRONT_FRAMES`, `END_SIDE_FRAMES` | 5, 3 (start values) | the front cue; the side camera on the mat |
-| `END_ONTO_MAT_MAX_S` | 4.0 s of driving (start value: at most 1.15 m, inside the 1.17 m the 1.5 m end mat allows; still to check with a run onto the mat) | FINISHED → SAFE_STOP "end mat not reached" |
+| `END_EXTRA_M` | 0.10 m (the user, 2026-12-13) | FINISHED: driven on after the side camera reads the mat |
+| `END_ONTO_MAT_MAX_S` | 7.0 s of driving before the side camera reads the mat (start value: at most 2.02 m, inside the 2.13 m from a late cue to the front leaving the 1.5 m end mat; still to check with a run onto the mat) | FINISHED → SAFE_STOP "end mat not reached" |
 
 ### Turns and junction crossing
 

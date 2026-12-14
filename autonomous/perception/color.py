@@ -153,15 +153,22 @@ def make_front_masks(frame, cfg, with_signs=False):
 
 
 def end_mat_view(masks, cfg):
-    # True when the lane rows (front_lane_roi) look like the end of the
-    # course's black mat (docs/DESIGN.md, End of the course): at most
-    # END_GRASS_MAX_FRAC grass, END_YELLOW_MAX_FRAC yellow, and at most
-    # END_BRIGHT_MAX_FRAC brighter than ROAD_V_T_MAX (the carpet's light
-    # pattern, a white floor and sun glare have no grass or yellow either).
-    # Not from the road mask: a one-tone mat splits about in half at its
-    # Otsu cut.
+    # True when the far rows (the END_FAR_BANDS farthest FRONT_BANDS) look
+    # like the end of the course's black mat (docs/DESIGN.md, End of the
+    # course): at most END_GRASS_MAX_FRAC grass, END_YELLOW_MAX_FRAC yellow,
+    # and at most END_BRIGHT_MAX_FRAC brighter than ROAD_V_T_MAX (the
+    # carpet's light pattern, a white floor and sun glare have no grass or
+    # yellow either). The far rows, not all the lane rows: the mat fills
+    # them first, and the lane follows false edges once it reaches the
+    # nearer rows. Not from the road mask: a one-tone mat splits about in
+    # half at its Otsu cut. Uncalibrated bands: the whole lane ROI.
     height, width = masks.hsv.shape[:2]
-    _, y, _, h = front_lane_roi(cfg, width, height)
+    if cfg.FRONT_BANDS is None:
+        _, y, _, h = front_lane_roi(cfg, width, height)
+    else:
+        far = cfg.FRONT_BANDS[:cfg.END_FAR_BANDS]
+        y = min(band[0] for band in far)
+        h = max(band[1] for band in far) - y
     rows = slice(y, y + h)
     size = float(width * h)
     grass = np.count_nonzero(masks.grass[rows]) / size

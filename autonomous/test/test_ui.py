@@ -180,6 +180,83 @@ def test_last_view_kept_then_marked_stale(monkeypatch):
     assert marked == [pytest.approx(CFG.UI_VIEW_STALE_S + 0.5)]
 
 
+# ---------------------------------------------------------------- CAMERA: behaviour box
+
+def lines_for(state, **kw):
+    from ui.panels import behaviour_lines
+    return [text for text, _ in behaviour_lines(state, kw.pop("now", 10.0), CFG, **kw)]
+
+
+def test_behaviour_box_says_what_the_robot_is_doing():
+    from robot_types import Zone
+    assert lines_for(State.TURN, turn_direction=1, turn_phase="pivot1") == ["TURN LEFT · pivot 1"]
+    assert lines_for(State.TURN, turn_direction=-1, turn_phase="advance",
+                     zone=Zone.ENTERING, s=-0.30) == ["TURN RIGHT · advance",
+                                                      "Entering intersection   s -0.30 m"]
+    assert lines_for(State.TURN) == ["TURN"]                              # replay: not logged
+    assert lines_for(State.STOP_HOLD, state_t=8.0) == [f"PAUSE  {CFG.STOP_HOLD_S - 2.0:.1f} s"]
+    assert lines_for(State.STOP_HOLD, state_t=0.0) == ["PAUSE  0.0 s"]   # never below 0
+    assert lines_for(State.CROSS) == ["CROSS · straight on"]
+    assert lines_for(State.REACQUIRE) == ["REACQUIRE · finding the lane"]
+    assert lines_for(State.LANE_FOLLOW, recovering=True) == ["RECOVERING TO CENTRE"]
+    assert lines_for(State.SAFE_STOP, stop_reason="lane lost") == ["SAFE STOP", "lane lost"]
+    assert lines_for(State.FINISHED, finish_phase="onto_mat") == ["END MAT · driving onto it"]
+    assert lines_for(State.FINISHED, finish_phase="stopped") == ["FINISHED · end of the course"]
+    assert lines_for(State.IDLE) == ["IDLE"]
+
+
+def test_end_of_course_frames_the_view():
+    from ui.overlay import AMBER, GREEN
+    from ui.panels import finish_frame
+    assert finish_frame(State.FINISHED, "onto_mat") == AMBER
+    assert finish_frame(State.FINISHED, "stopped") == GREEN
+    assert finish_frame(State.CROSS) is None
+
+
+def test_behaviour_box_fits_left_of_the_side_inset():
+    # On the CAMERA view (front image 600 px wide, scale 600 / 320) the
+    # widest line, a long stop reason included, ends before the side inset.
+    from ui.overlay import BEHAVIOUR_MARGIN, BEHAVIOUR_SMALL, BEHAVIOUR_TEXT
+    from ui.screen import BANNER_H, GAP, INSET_FRAC
+    from ui.text import text_width
+    w, h = make_layout(CFG.DISPLAY_SIZE)["main"][2:]
+    h -= BANNER_H
+    cw = min(w, h * 4 // 3)
+    ih = int(w * INSET_FRAC) * 3 // 4
+    inset_x = w - ih * 240 // 320 - GAP - (w - cw) // 2          # in the front image
+    scale = cw / CFG.FRONT_LANE_SIZE[0]
+    big, small = int(BEHAVIOUR_TEXT * scale), int(BEHAVIOUR_SMALL * scale)
+    widest = max([text_width(t, big, bold=True) for t in ("REACQUIRE · finding the lane",
+                                                            "FINISHED · end of the course",
+                                                            "TURN RIGHT · diagonal")] +
+                 [text_width(r, small, bold=True) for r in CFG.STOP_REASON_PHRASES] +
+                 [text_width(f"{z}   s -1.00 m", small, bold=True) for z in CFG.ZONE_PHRASES.values()])
+    assert widest + 3 * int(BEHAVIOUR_MARGIN * scale) <= inset_x
+    assert big >= 20 and small >= 16                       # readable on the 7" screen
+
+
+def test_camera_view_draws_the_behaviour_box_under_the_vision_overlays():
+    from robot_types import LocationObs, Zone
+    from ui.overlay import draw_behaviour
+    screen, _ = screen_at(1.0)
+    front = synthetic_front(1.0, 1, 0.0, 0.0, CFG)
+    loc = LocationObs(Zone.TURN, True, True, 0.05, 1.0, "dashes", 0.0)
+    plain = bare_packet(t=1.0, state=State.LANE_FOLLOW, front=front)
+    turning = bare_packet(t=1.0, state=State.TURN, front=front, turn_direction=-1,
+                          turn_phase="pivot", location=loc)
+    screen.update(plain)
+    a = screen.draw(plain, "camera")
+    b = screen.draw(turning, "camera")
+    assert (a[60:110, 40:300] != b[60:110, 40:300]).any()   # the top-left box changes
+    done = bare_packet(t=1.0, state=State.FINISHED, front=front, finish_phase="stopped")
+    c = screen.draw(done, "camera")
+    x0 = (640 - 600) // 2
+    assert tuple(c[200, x0 + 1]) != tuple(a[200, x0 + 1])  # the frame round the image
+    img = blank()
+    draw_behaviour(img, [], 1.0)                             # nothing to say: nothing drawn
+    assert not img.any()
+
+
 def test_next_view_cycles_drive_camera_diagnostic():
     screen, _ = screen_at(0.0)
     screen.view = "drive"

@@ -121,6 +121,20 @@ def test_draws_with_loop_log_and_the_timeline_seeks(tmp_path):
             pb.tap((zx + zw // 2, zy + zh // 2))
 
 
+def test_front_image_carries_the_robots_behaviour_box(tmp_path):
+    # From the loop log: the state, since when, the zone and s.
+    from robot_types import State
+    pb = rs.Playback(make_recording(tmp_path), config, clock=Clock())
+    pb.index = 15
+    pb._process()
+    assert [t for t, _ in pb._behaviour_lines(State.LANE_FOLLOW)] == ["LANE FOLLOW",
+                                                                      "Read the sign   s -0.90 m"]
+    pb.index = 25
+    pb._process()
+    assert [t for t, _ in pb._behaviour_lines(State.SAFE_STOP)] == ["SAFE STOP", "Read the sign   s -0.90 m"]
+    assert pb.draw().shape == (480, 800, 3)
+
+
 def test_without_loop_log_shows_the_replays_own_numbers(tmp_path):
     pb = rs.Playback(make_recording(tmp_path, with_log=False, with_side=False), config,
                      clock=Clock())

@@ -1,4 +1,4 @@
-# 043: A pivot stopped short of the band is started again
+# 044: A pivot stopped short of the band is started again
 
 - **Date:** 2026-12-13
 - **Status:** decided; the two values are start values, to check on the mat

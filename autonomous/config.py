@@ -480,9 +480,9 @@ TURN_SPEED_FALLBACK_MPS_PER_UNIT = 0.78   # MEASURED on the mat 2026-11-15 (0.23
 TURN_KP = 0.008                 # steer per deg; 0.02 (full steer beyond 50 deg) overshot 3-16 deg on the mat, 2026-12-05 (decision 026)
 TURN_MIN_STEER = 0.053          # steer; MEASURED on the floor 2026-11-15, kept over the mat test's 0.077 (decision 032)
 TURN_MAX_STEER = 0.3            # steer; the pivot's cap (was 1.0). With TURN_KP 0.008: about 4 deg overshoot, no swing back, on the fitted pivot model (decision 026)
-TURN_STALL_DPS = 2.0            # deg/s; a pivot outside TURN_TOL_DEG turning slower than this has stopped (decision 043). Start value: at rest the
+TURN_STALL_DPS = 2.0            # deg/s; a pivot outside TURN_TOL_DEG turning slower than this has stopped (decision 044). Start value: at rest the
                                 # gyro reads within 0.2 deg/s; the stalled pivot 1s of 2026-12-10/13 read -0.6 to +0.1
-TURN_BREAKAWAY_STEER = 0.2      # steer; the floor for a stopped pivot, to start it again from rest (decision 043). Start value: the lowest step of the
+TURN_BREAKAWAY_STEER = 0.2      # steer; the floor for a stopped pivot, to start it again from rest (decision 044). Start value: the lowest step of the
                                 # mat steering test (calibration/steer_20261209_001134, from rest) that turned both ways: 0.1 turned one way only, 0.2 at 50-61 deg/s
 TURN_TOL_DEG = 3                # deg
 TURN_SETTLE_FRAMES = 3          # loops in a row within TURN_TOL_DEG before the pivot is done (start value, decision 017)

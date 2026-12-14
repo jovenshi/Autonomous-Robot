@@ -358,7 +358,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `LaneController.update(est, yaw_rate_dps, dt, speed)`, `reset()` | `KP_LAT`·lateral + `KH`·heading − `KD_YAW`·yaw rate, clamped then smoothed |
-| `turn_steer(yaw, target, yaw_rate, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, or `TURN_BREAKAWAY_STEER` while turning slower than `TURN_STALL_DPS` (stopped short: decision 043); inside it 0 (decision 026) |
+| `turn_steer(yaw, target, yaw_rate, cfg)` | P on yaw error (`TURN_KP`), capped at `TURN_MAX_STEER`; outside `TURN_TOL_DEG` at least `TURN_MIN_STEER`, or `TURN_BREAKAWAY_STEER` while turning slower than `TURN_STALL_DPS` (stopped short: decision 044); inside it 0 (decision 026) |
 | `turn_done(yaw, target, yaw_rate, settled, cfg)` | Baseline: within `TURN_TOL_DEG` and turning slower than `TURN_SETTLE_MAX_DPS` for `TURN_SETTLE_FRAMES` loops in a row → (done, settled) |
 | `lane_lined_up(lane, conf_min, cfg)` | A lane (`LaneEstimate` or `FrontLaneObs`) with conf ≥ `conf_min` and heading error under `TURN_HANDOFF_DEG`: REACQUIRE's handoff, assist (a) and `vision_turn_steer` |
 | `front_assist_done(yaw, target, lane, run, cfg)` | Assist (a): within `TURN_HANDOFF_DEG` of the target with the lane lined up at `TURN_HANDOFF_CONF`, `TURN_SETTLE_FRAMES` loops in a row → (done, run). Last pivot only, with `TURN_FRONT_ASSIST_ENABLED` |
@@ -690,7 +690,7 @@ point, so it is on the new road's line about 20 cm down the arm (decision 039).
    inside the band, so the pivot slows to a stop there. A pivot that stops
    outside the band (turning slower than `TURN_STALL_DPS`) gets at least
    `TURN_BREAKAWAY_STEER`, which starts it again from rest; once it turns,
-   the floor is `TURN_MIN_STEER` again (decision 043). `TURN_TIMEOUT_S`
+   the floor is `TURN_MIN_STEER` again (decision 044). `TURN_TIMEOUT_S`
    counts from the start of each pivot only (decision 017). With
    `TURN_FRONT_ASSIST_ENABLED` (assist (a), off), the last pivot also ends once
    it is within `TURN_HANDOFF_DEG` of the target and the front lane is lined up
@@ -739,7 +739,7 @@ that leaves it.
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; "lane lost" if no lane at all for `LANE_LOST_TIMEOUT_S` |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
 | Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
-| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1, and restarts a pivot stopped outside the band at `TURN_BREAKAWAY_STEER` (decision 043); `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
+| Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1, and restarts a pivot stopped outside the band at `TURN_BREAKAWAY_STEER` (decision 044); `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
 | Left turn's diagonal timed implausibly long (speed too low) | Checked when it is timed, against `TURN_DIAGONAL_MAX_S` | "diagonal over its time limit" |
 | Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
 | `road_yaw` never anchored this run, at TURN entry | Stop (an old anchor is fine: see Phases) | "no road direction" |
@@ -1018,7 +1018,7 @@ or the course; start values are marked; `None` means not measured.
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
 | `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
-| `TURN_STALL_DPS`, `TURN_BREAKAWAY_STEER` | 2°/s, 0.2 (start values, decision 043: the mat steering test's lowest step that turned both ways from rest) | `turn_steer` |
+| `TURN_STALL_DPS`, `TURN_BREAKAWAY_STEER` | 2°/s, 0.2 (start values, decision 044: the mat steering test's lowest step that turned both ways from rest) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
 | `TURN_PIVOT_S_M` | −0.08 m (MEASURED: the estimate reads 8 cm behind the axle at the centre, two left turns) | right turn's advance end |
 | `TURN_LEFT_PIVOT1_S_M`, `TURN_LEFT_PIVOT1_DEG`, `TURN_LEFT_DIAGONAL_M` | −0.21 m, 60°, 0.40 m (decision 039: 22 cm tape at −0.23, aimed at 20 cm) | left turn's two stages |

@@ -116,7 +116,7 @@ def test_turn_steer_direction_and_floor():
 
 
 def test_turn_steer_restarts_a_stopped_pivot():
-    # Decision 043: pivot 1 stopped 7.1 deg short with steer 0.057 below the
+    # Decision 044: pivot 1 stopped 7.1 deg short with steer 0.057 below the
     # mat's from-rest deadband (logs/run_20261213_200340) and timed out.
     # Stopped outside the band: at least TURN_BREAKAWAY_STEER, either way;
     # once turning again, back to P with the TURN_MIN_STEER floor.

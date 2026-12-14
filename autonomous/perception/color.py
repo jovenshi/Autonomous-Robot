@@ -45,11 +45,18 @@ def road_v_cut(hsv, roi, cfg):
     return int(min(max(otsu, cfg.ROAD_V_T_MIN), cfg.ROAD_V_T_MAX))
 
 
-def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None):
+def mask_grass(hsv, cfg):
+    # The front camera's grass: hue ROAD_GREEN_H_MIN-ROAD_GREEN_H_MAX with S
+    # at least ROAD_GREEN_S_MIN. Never road (mask_road), and its absence is
+    # half of the end mat's test (end_mat_view).
+    return cv2.inRange(hsv, (cfg.ROAD_GREEN_H_MIN, cfg.ROAD_GREEN_S_MIN, 0),
+                       (cfg.ROAD_GREEN_H_MAX, 255, 255))
+
+
+def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None, grass=None):
     # Dark and unsaturated: S up to s_max (default ROAD_S_MAX, the front
     # camera's; the side camera passes SIDE_ROAD_S_MAX) and V up to road_v_cut, and
-    # (drop_green) not green: hue ROAD_GREEN_H_MIN-ROAD_GREEN_H_MAX with S
-    # at least ROAD_GREEN_S_MIN. Grass a little duller and darker than
+    # (drop_green) not grass (mask_grass; pass grass if already made). Grass a little duller and darker than
     # usual passes the S and V test (the next mat beyond a seam,
     # run_20261116_145722: H 44-47, S 49-90, V 120-145) and widened the
     # road there into a false junction flare; the road's own hue is
@@ -65,9 +72,8 @@ def mask_road(hsv, roi, cfg, v_cut=None, drop_green=True, s_max=None):
     road = cv2.inRange(hsv, (0, 0, 0), (179, s_max, v_cut))
     if not drop_green:
         return road
-    green = cv2.inRange(hsv, (cfg.ROAD_GREEN_H_MIN, cfg.ROAD_GREEN_S_MIN, 0),
-                        (cfg.ROAD_GREEN_H_MAX, 255, 255))
-    return cv2.bitwise_and(road, cv2.bitwise_not(green))
+    grass = mask_grass(hsv, cfg) if grass is None else grass
+    return cv2.bitwise_and(road, cv2.bitwise_not(grass))
 
 
 def mask_dash(img, cfg):
@@ -132,16 +138,37 @@ def make_front_masks(frame, cfg, with_signs=False):
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     height, width = small.shape[:2]
     roi = front_lane_roi(cfg, width, height)
+    grass = mask_grass(hsv, cfg)
     return FrontMasks(
         bgr=small,
         hsv=hsv,
         yellow=mask_yellow(hsv, cfg),
-        road=mask_road(hsv, roi, cfg),
+        road=mask_road(hsv, roi, cfg, grass=grass),
         white=mask_white(hsv, cfg) if with_signs else None,
         red=mask_red(hsv, cfg) if with_signs else None,
         scale=frame.image.shape[1] / width,
         mean_v=roi_brightness(hsv, roi),
+        grass=grass,
     )
+
+
+def end_mat_view(masks, cfg):
+    # True when the lane rows (front_lane_roi) look like the end of the
+    # course's black mat (docs/DESIGN.md, End of the course): at most
+    # END_GRASS_MAX_FRAC grass, END_YELLOW_MAX_FRAC yellow, and at most
+    # END_BRIGHT_MAX_FRAC brighter than ROAD_V_T_MAX (the carpet's light
+    # pattern, a white floor and sun glare have no grass or yellow either).
+    # Not from the road mask: a one-tone mat splits about in half at its
+    # Otsu cut.
+    height, width = masks.hsv.shape[:2]
+    _, y, _, h = front_lane_roi(cfg, width, height)
+    rows = slice(y, y + h)
+    size = float(width * h)
+    grass = np.count_nonzero(masks.grass[rows]) / size
+    yellow = np.count_nonzero(masks.yellow[rows]) / size
+    bright = np.count_nonzero(masks.hsv[rows, :, 2] > cfg.ROAD_V_T_MAX) / size
+    return (grass <= cfg.END_GRASS_MAX_FRAC and yellow <= cfg.END_YELLOW_MAX_FRAC
+            and bright <= cfg.END_BRIGHT_MAX_FRAC)
 
 
 def side_v_cut(v_band, grass_v, cfg):

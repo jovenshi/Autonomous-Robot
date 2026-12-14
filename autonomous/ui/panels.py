@@ -23,7 +23,8 @@ from ui.overlay import (AMBER, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEX
                         deg)
 from ui.text import draw_text, text_width
 
-STATE_COLOURS = {State.IDLE: MUTED, State.LANE_FOLLOW: GREEN, State.SAFE_STOP: RED}
+STATE_COLOURS = {State.IDLE: MUTED, State.LANE_FOLLOW: GREEN, State.SAFE_STOP: RED,
+                 State.FINISHED: GREEN}
 ROW_H = 25                       # px per DIAGNOSTIC row
 ROW_TEXT = 17
 TITLE_TEXT = 13

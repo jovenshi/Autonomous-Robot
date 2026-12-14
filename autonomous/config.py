@@ -417,6 +417,34 @@ RECOVER_DEG = 20                # deg off the road's direction (IMU) at which th
 RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's value until decision 026 gave turns their own)
 
+# ---------------------------------------------------------------- end of the course (decision 041)
+# The course ends on a plain black mat: road-coloured, no line, no grass,
+# with the room's carpet beyond it. In LANE_FOLLOW, APPROACH, CROSS and
+# REACQUIRE (never TURN, never while pivoting back) END_FRONT_FRAMES front
+# frames in a row whose lane rows look like it (color.end_mat_view) ->
+# FINISHED: hold road_yaw at APPROACH_SPEED until END_SIDE_FRAMES side frames
+# in a row read the band as road (SIDE_ROAD_MIN_FRAC), then stop. From the
+# demo-room recordings of 2026-12-10 (demo_room_end_condition_*, and
+# demo_room_left_right_cross_165519 reaching the mat), surveyed against
+# every recording: on the black mat the lane rows are 0.000 grass (0.002 on
+# the frame the seam passes), at most 0.01% yellow and 0-8% brighter than
+# ROAD_V_T_MAX (the carpet's edge coming into the top band). Driving on the
+# course they are at least 0.10 grass (0.026-0.25 per recording's least);
+# the frames with no grass and no yellow off the end mat are the carpet
+# (42-48% bright, a left turn at the mat's edge), the test room's white
+# floor (85-98%) and sun glare (100%).
+END_GRASS_MAX_FRAC = 0.01       # share of the lane rows; TUNED as above
+END_YELLOW_MAX_FRAC = 0.001     # share of the lane rows; TUNED as above
+END_BRIGHT_MAX_FRAC = 0.2       # share of the lane rows brighter than ROAD_V_T_MAX; TUNED: mat 0-0.08, carpet 0.42 or more
+END_FRONT_FRAMES = 5            # front frames in a row (about 5 cm at APPROACH_SPEED). Start value: the mat gives 28-37 sampled frames in a row
+END_SIDE_FRAMES = 3             # new side frames in a row with the band at SIDE_ROAD_MIN_FRAC or more. Start value; the mat reads 0.66-1.00
+                                # once the robot is on it (the last mat's grass beside the robot reads 0.00-0.12 before)
+END_ONTO_MAT_MAX_S = 4.0        # s in FINISHED driving onto the mat -> SAFE_STOP 'end mat not reached'. Start value: the front cue
+                                # comes with the mat at most 0.66 m ahead (FRONT_BANDS' nearest); 161659 drove about 0.5 m from the cue
+                                # to the side's reading; 0.94 m at the slower measured 0.235 m/s. The end mat is about 1.5 m long (user,
+                                # 2026-12-13): the front (0.33 m ahead of the axle) leaves it 1.17 m past its near edge, and 4.0 s is at
+                                # most 1.15 m (0.96 m/s per unit at 0.3), so the robot stays on the mat even if the cue came late
+
 # ---------------------------------------------------------------- turns and junction crossing
 
 TURN_SPEED = 0.0                # 0 = pivot; above 0 gives an arc
@@ -613,4 +641,7 @@ ZONE_PHRASES = {                # Zone name -> label shown and spoken
     "TURN": "Turn zone",
     "EXITING": "Exiting intersection",
     "CONTINUE": "Continue travel",
+}
+STATE_PHRASES = {               # State name -> spoken on entering it (decision 041)
+    "FINISHED": "End of the course",
 }

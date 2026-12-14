@@ -5,7 +5,7 @@ and signs (process_vision) are read in the front camera thread, or, with
 VISION_WORKER_ENABLED, in the vision worker process (perception/worker.py),
 which calls the same process_vision on the frames the camera thread shares.
 """
-from perception.color import make_front_masks
+from perception.color import end_mat_view, make_front_masks
 from perception.front_lane import process_front_lane
 from perception.location import process_location
 from perception.signs import process_signs
@@ -79,4 +79,5 @@ def process_front_frame(frame, signs_enabled, cfg, tracker=None, sign_model=None
         mean_v=masks.mean_v,
         t=frame.t,
         seq=frame.seq,
+        end_mat=end_mat_view(masks, cfg),
     )

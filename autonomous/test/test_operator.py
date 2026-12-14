@@ -227,7 +227,8 @@ def test_prepare_renders_each_phrase_once_and_reuses_it(tmp_path):
     render = FakeRender()
     ready(tmp_path, render)
     assert sorted(render.texts) == sorted([*config.SIGN_PHRASES.values(),
-                                           *config.ZONE_PHRASES.values()])
+                                           *config.ZONE_PHRASES.values(),
+                                           *config.STATE_PHRASES.values()])
     again = FakeRender()
     ready(tmp_path, again)
     assert again.texts == []
@@ -245,6 +246,16 @@ def test_new_voted_sign_is_spoken_once(tmp_path):
     ann.update(bare_packet(sign_vote=vote(SignType.LEFT)), 21.0)   # shown again
     ann.update(bare_packet(sign_vote=vote(SignType.PAUSE)), 22.0)  # another sign wins
     assert player.played == ["sign_LEFT", "sign_LEFT", "sign_PAUSE"]
+
+
+def test_finished_is_spoken_once_on_entering_it(tmp_path):
+    # Decision 041: the end of the course is spoken as FINISHED is entered;
+    # other states are silent, and a new run's FINISHED is spoken again.
+    ann, player = ready(tmp_path)
+    for i, state in enumerate((State.CROSS, State.FINISHED, State.FINISHED, State.IDLE,
+                               State.LANE_FOLLOW, State.FINISHED)):
+        ann.update(bare_packet(state=state), 10.0 + 5 * i)
+    assert player.played == ["state_FINISHED", "state_FINISHED"]
 
 
 def test_zone_changes_are_spoken_in_order(tmp_path):

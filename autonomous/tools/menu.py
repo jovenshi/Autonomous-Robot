@@ -187,9 +187,20 @@ class MenuApp:
         return self.popen([sys.executable] + tool.args, cwd=AUTONOMOUS_DIR)
 
     def run_screen_tool(self, tool):
-        # Blocking: the display loop has released the screen.
-        code = subprocess.call([sys.executable] + tool.args, cwd=AUTONOMOUS_DIR)
+        # Blocking: the display loop has released the screen. A Ctrl-C in the
+        # terminal reaches the tool too, which shuts itself down (motors
+        # first); the menu waits for that instead of killing the tool
+        # (subprocess.call would after 0.25 s), then quits.
+        child, interrupted = self._start(tool), False
+        while True:
+            try:
+                code = child.wait()
+                break
+            except KeyboardInterrupt:
+                interrupted = True
         self.finished(tool, code)
+        if interrupted:
+            raise KeyboardInterrupt
 
 
 def _tile(img, rect, tool, wanted):

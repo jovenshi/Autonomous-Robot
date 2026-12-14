@@ -43,17 +43,20 @@ def stop_ui(process, cfg):
 def make_ui_packet(sys, now, drive, motor, lane, road_yaw, imu, sign_vote, fps, overruns,
                    warnings, front, side, include_views, location=None, recording=None,
                    manual=False):
-    # Arguments in UiPacket field order (state, stop_reason and mode come
-    # from sys.behaviour). Numbers every loop; camera results (with their
+    # Arguments in UiPacket field order (state, stop_reason, mode and what the
+    # behaviour is doing come from sys.behaviour). Numbers every loop; camera results (with their
     # views) only when include_views, so images go every UI_IMAGE_EVERY
     # loops. location: the LocationObs (DRIVE and QUIZ_INTERSECTION), else None.
     # recording: RecordStatus or None; manual: driven by hand this loop.
+    beh = sys.behaviour
     return UiPacket(
-        t=now, state=sys.behaviour.state, stop_reason=sys.behaviour.stop_reason,
+        t=now, state=beh.state, stop_reason=beh.stop_reason,
         drive=drive, motor=motor, lane=lane, road_yaw=road_yaw, imu=imu, sign_vote=sign_vote,
         fps=dict(fps), overruns=overruns, warnings=tuple(warnings),
         front=front if include_views else None, side=side if include_views else None,
-        mode=sys.behaviour.mode, location=location, recording=recording, manual=manual,
+        mode=beh.mode, location=location, recording=recording, manual=manual,
+        state_t=beh.state_t, turn_direction=beh.turn_direction, turn_phase=beh.turn_phase,
+        recovering=beh.recovering, finish_phase=beh.finish_phase,
     )
 
 

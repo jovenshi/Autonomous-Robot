@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import config  # noqa: E402
-from robot_types import LocationObs, SignType, SignVote, State, UiCommand, Zone  # noqa: E402
+from robot_types import LocationObs, RunMode, SignType, SignVote, State, UiCommand, Zone  # noqa: E402
 from test_ui import bare_packet, screen_at, tap  # noqa: E402
 from ui import announcer as announcer_mod  # noqa: E402
 from ui.announcer import Announcer, render_phrase, wav_seconds  # noqa: E402
@@ -228,7 +228,8 @@ def test_prepare_renders_each_phrase_once_and_reuses_it(tmp_path):
     ready(tmp_path, render)
     assert sorted(render.texts) == sorted([*config.SIGN_PHRASES.values(),
                                            *config.ZONE_PHRASES.values(),
-                                           *config.STATE_PHRASES.values()])
+                                           *config.STATE_PHRASES.values(),
+                                           *config.STOP_REASON_PHRASES.values()])
     again = FakeRender()
     ready(tmp_path, again)
     assert again.texts == []
@@ -252,10 +253,105 @@ def test_finished_is_spoken_once_on_entering_it(tmp_path):
     # Decision 041: the end of the course is spoken as FINISHED is entered;
     # other states are silent, and a new run's FINISHED is spoken again.
     ann, player = ready(tmp_path)
-    for i, state in enumerate((State.CROSS, State.FINISHED, State.FINISHED, State.IDLE,
+    for i, state in enumerate((State.APPROACH, State.FINISHED, State.FINISHED, State.IDLE,
                                State.LANE_FOLLOW, State.FINISHED)):
         ann.update(bare_packet(state=state), 10.0 + 5 * i)
     assert player.played == ["state_FINISHED", "state_FINISHED"]
+
+
+def states_spoken(tmp_path, steps, mode=RunMode.DRIVE, dt=0.03):
+    # Feeds one packet per (state, extra fields) step, dt apart (one control
+    # loop), then lets every queued phrase play. Returns what was played.
+    ann, player = ready(tmp_path)
+    t = 10.0
+    for state, kw in steps:
+        ann.update(bare_packet(t=t, state=state, mode=mode, **kw), t)
+        t += dt
+    for i in range(20):
+        ann.update(None, t + 2.0 * (i + 1))
+    return player.played
+
+
+def test_actions_are_spoken_through_a_turn(tmp_path):
+    # Decision 045: the direction comes in the packet; each change is spoken
+    # however close together, in order (never dropped). LANE_FOLLOW at the
+    # start and APPROACH are silent.
+    played = states_spoken(tmp_path, [(State.IDLE, {}), (State.LANE_FOLLOW, {}), (State.APPROACH, {}),
+                                      (State.TURN, {"turn_direction": -1}), (State.REACQUIRE, {}),
+                                      (State.LANE_FOLLOW, {}), (State.APPROACH, {}),
+                                      (State.TURN, {"turn_direction": 1})])
+    assert played == ["state_TURN_RIGHT", "state_REACQUIRE_FROM_TURN", "state_LANE_FOLLOW_FROM_REACQUIRE",
+                      "state_TURN_LEFT"]
+
+
+def test_pause_then_continuing_and_going_straight(tmp_path):
+    pause = states_spoken(tmp_path, [(State.APPROACH, {}), (State.STOP_HOLD, {}), (State.CROSS, {}),
+                                     (State.REACQUIRE, {}), (State.LANE_FOLLOW, {})])
+    assert pause == ["state_STOP_HOLD", "state_CROSS_FROM_STOP_HOLD", "state_LANE_FOLLOW_FROM_REACQUIRE"]
+    straight = states_spoken(tmp_path, [(State.APPROACH, {}), (State.CROSS, {}), (State.REACQUIRE, {})])
+    assert straight == ["state_CROSS"]                      # spoken as it drives on; REACQUIRE silent
+
+
+def test_recovery_pivot_is_spoken_once_as_it_starts(tmp_path):
+    played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}), (State.LANE_FOLLOW, {"recovering": True}),
+                                      (State.LANE_FOLLOW, {"recovering": True}), (State.LANE_FOLLOW, {}),
+                                      (State.LANE_FOLLOW, {"recovering": True})])
+    assert played == ["state_RECOVERING", "state_RECOVERING"]
+
+
+def test_safe_stop_speaks_its_reason_in_every_mode(tmp_path):
+    for mode in RunMode:
+        played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}),
+                                          (State.SAFE_STOP, {"stop_reason": "lane lost"})], mode)
+        assert played == ["stop_lane_lost"], mode
+    unknown = states_spoken(tmp_path, [(State.CROSS, {}), (State.SAFE_STOP, {"stop_reason": "new fault"})])
+    assert unknown[-1] == "state_SAFE_STOP"
+
+
+def test_actions_are_drive_only(tmp_path):
+    # The intersection quiz speaks its zones as before: no action phrases.
+    played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}), (State.APPROACH, {}), (State.CROSS, {}),
+                                      (State.REACQUIRE, {}), (State.LANE_FOLLOW, {"recovering": True}),
+                                      (State.FINISHED, {})], RunMode.QUIZ_INTERSECTION)
+    assert played == ["state_FINISHED"]
+
+
+def test_action_phrase_goes_before_a_waiting_zone(tmp_path):
+    ann, player = ready(tmp_path)
+    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.CONTINUE)), 9.0)
+    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.READ_SIGN)), 10.0)    # playing
+    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.PAUSE)), 10.1)        # waits
+    ann.update(bare_packet(state=State.STOP_HOLD, location=loc(Zone.PAUSE)), 10.2)       # waits, goes first
+    for t in (11.0, 12.0, 13.0):
+        ann.update(None, t)
+    assert player.played == ["zone_READ_SIGN", "state_STOP_HOLD", "zone_PAUSE"]
+
+
+def test_every_safe_stop_reason_has_a_phrase():
+    # The reasons are text in behavior/state_machine.py: each one given to
+    # SAFE_STOP (_enter, _fault, _check_safety's returns) needs a phrase.
+    import ast
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "behavior", "state_machine.py")
+    tree = ast.parse(open(path).read())
+
+    def texts(node):
+        # The text an expression can give: a string, or either branch of "a if c else b".
+        if isinstance(node, ast.IfExp):
+            return texts(node.body) | texts(node.orelse)
+        return {node.value} if isinstance(node, ast.Constant) and isinstance(node.value, str) else set()
+    reasons = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(getattr(t, "attr", None) == "_fault" for t in node.targets):
+            reasons |= texts(node.value)
+        elif isinstance(node, ast.Call) and getattr(node.func, "attr", None) == "_enter" \
+                and len(node.args) == 3 and "SAFE_STOP" in ast.dump(node.args[0]):
+            reasons |= texts(node.args[2])
+        elif isinstance(node, ast.FunctionDef) and node.name == "_check_safety":
+            reasons |= {r.value.value for r in ast.walk(node)
+                        if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)
+                        and isinstance(r.value.value, str)}
+    assert len(reasons) >= 13
+    assert reasons <= set(config.STOP_REASON_PHRASES), reasons - set(config.STOP_REASON_PHRASES)
 
 
 def test_zone_changes_are_spoken_in_order(tmp_path):

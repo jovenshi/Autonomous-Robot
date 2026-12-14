@@ -338,6 +338,13 @@ class UiPacket:
     location: Optional[LocationObs] = None
     recording: Optional[RecordStatus] = None   # None when not recording
     manual: bool = False               # driven by hand this loop (PS5 triggers and stick)
+    # What the behaviour is doing (Behaviour's fields of the same names), for
+    # the announcer and the CAMERA view:
+    state_t: float = 0.0               # when the state was entered
+    turn_direction: Optional[int] = None   # TURN: +1 left, -1 right
+    turn_phase: Optional[str] = None   # TURN: advance, pivot1, diagonal or pivot
+    recovering: bool = False           # pivoting back to the road (lane states)
+    finish_phase: Optional[str] = None # FINISHED: onto_mat or stopped
 
 
 # ---------------------------------------------------------------- slots

@@ -576,6 +576,9 @@ def test_drive_run_crosses_a_straight_junction(capsys, tmp_path):
     # one phrase at a time: a short zone can be replaced while it waits
     assert spoken[0] == "zone_READ_SIGN" and spoken[-1] == "zone_CONTINUE"
     assert [order.index(z) for z in spoken] == sorted(order.index(z) for z in spoken)
+    # what it does (decision 045): straight on as it drives, then the lane back
+    actions = [p for p in player.played if p.startswith("state_")]
+    assert actions == ["state_CROSS", "state_LANE_FOLLOW_FROM_REACQUIRE"]
 
 
 def test_drive_run_pauses_at_the_pause_zone_then_crosses(capsys):

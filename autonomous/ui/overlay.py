@@ -17,7 +17,7 @@ import numpy as np
 
 from perception.signs import normalise_crop, outline_box, scale_box, sign_label
 from robot_types import AnnotationKind
-from ui.text import draw_text
+from ui.text import draw_text, text_width
 
 # Theme (BGR): dark background, one accent per meaning.
 BG = (23, 20, 18)
@@ -35,6 +35,10 @@ PURPLE = (255, 140, 188)
 STRIP_H = 18                     # view px; status strip along the bottom of a view
 STRIP_TEXT = 12                  # view px; its text size
 SIGN_LABEL_TEXT = 16             # view px; the voted sign's label
+BEHAVIOUR_TEXT = 14              # view px; the behaviour box's action line
+BEHAVIOUR_SMALL = 11             # view px; its other lines (stop reason, zone and s)
+BEHAVIOUR_MARGIN = 6             # view px; the box's distance from the view's corner, and its padding
+FRAME_W = 4                      # view px; the border round the view at the end of the course
 
 
 def cm(metres):
@@ -96,6 +100,30 @@ def draw_sign_overlay(img, sign, vote, cfg, scale=1.0):
     below = y < size + 4                               # no room above the box
     draw_text(img, sign_label(vote.sign, cfg), (x, y + h + size if below else y - 6), size,
               GREEN, bold=True)
+
+
+def draw_behaviour(img, lines, scale=1.0, frame=None):
+    # What the robot is doing, in the top-left corner: lines [(text, colour)]
+    # (ui/panels.behaviour_lines), the first large, on a darkened box sized
+    # to the text. Drawn before the other overlays, so the sign box and label
+    # and the lane fit are drawn over it, never hidden. frame: a colour for a
+    # border round the whole view (the end of the course), or None.
+    if frame is not None:
+        h, w = img.shape[:2]
+        thick = max(2, int(FRAME_W * scale))
+        cv2.rectangle(img, (thick // 2, thick // 2), (w - 1 - thick // 2, h - 1 - thick // 2), frame, thick)
+    if not lines:
+        return
+    sizes = [int(BEHAVIOUR_TEXT * scale)] + [int(BEHAVIOUR_SMALL * scale)] * (len(lines) - 1)
+    m = int(BEHAVIOUR_MARGIN * scale)
+    width = max(text_width(text, size, bold=True) for (text, _), size in zip(lines, sizes)) + 2 * m
+    height = sum(int(size * 1.3) for size in sizes) + m
+    x1, y1 = min(img.shape[1], m + width), min(img.shape[0], m + height)
+    img[m:y1, m:x1] = (img[m:y1, m:x1] * 0.3).astype(img.dtype)
+    y = m
+    for (text, colour), size in zip(lines, sizes):
+        y += int(size * 1.3)
+        draw_text(img, text, (2 * m, y), size, colour, bold=True)
 
 
 def draw_sign_panel(img, rect, view, sign, vote, cfg):

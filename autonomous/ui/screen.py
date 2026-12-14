@@ -33,10 +33,11 @@ from robot_types import State, UiCommand
 from ui.announcer import Announcer
 from ui.gamepad import Gamepad
 from ui.overlay import (AMBER, BG, GREEN, LINE, MUTED, PANEL, RED, TEXT, draw_annotations,
-                        draw_front_overlay, draw_no_data, draw_sign_overlay,
+                        draw_behaviour, draw_front_overlay, draw_no_data, draw_sign_overlay,
                         draw_sign_panel, mark_stale)
-from ui.panels import (History, draw_status_banner, draw_chart, draw_header, draw_lane_gauge,
-                       draw_preflight, draw_status, draw_steer_bar, preflight, rec_time)
+from ui.panels import (History, behaviour_lines, draw_status_banner, draw_chart, draw_header,
+                       draw_lane_gauge, draw_preflight, draw_status, draw_steer_bar, finish_frame,
+                       preflight, rec_time)
 from ui.text import draw_text
 
 VIEWS = ("drive", "camera", "diagnostic")
@@ -139,8 +140,9 @@ class Screen:
         draw_chart(main, (GAP, 300, inner, h - 300 - GAP), self.history, self.cfg)
 
     def _draw_camera_view(self, main, packet):
-        # Front camera at 4:3, centred in the main area, with the sign box,
-        # label, crop and scores; side camera as an inset.
+        # Front camera at 4:3, centred in the main area, with what the robot
+        # is doing (top-left), the sign box, label, crop and scores; side
+        # camera as an inset.
         h, w = main.shape[:2]
         cw = min(w, h * 4 // 3)
         cx0 = (w - cw) // 2
@@ -178,6 +180,9 @@ class Screen:
         img[:] = cv2.resize(result.view, size, interpolation=cv2.INTER_LINEAR)
         scale = size[0] / result.view.shape[1]
         if kind == "front":
+            if packet is not None:                   # first: the vision overlays go over it
+                draw_behaviour(img, self._behaviour_lines(packet), scale,
+                               finish_frame(packet.state, packet.finish_phase))
             draw_front_overlay(img, result, scale)
             if result.location is not None:          # crossing line, flare, dashes
                 draw_annotations(img, result.location.annotations, scale)
@@ -189,6 +194,15 @@ class Screen:
         if age > self.cfg.UI_VIEW_STALE_S:
             mark_stale(img, age)
         return img
+
+    def _behaviour_lines(self, packet):
+        loc = packet.location
+        in_pass = loc is not None and loc.dist_to_centre_m is not None
+        return behaviour_lines(packet.state, packet.t, self.cfg, packet.state_t,
+                               packet.turn_direction, packet.turn_phase, packet.recovering,
+                               packet.finish_phase, packet.stop_reason,
+                               loc.zone if in_pass else None,
+                               -loc.dist_to_centre_m if in_pass else None)
 
     # ---------------------------------------------------------------- control column
 

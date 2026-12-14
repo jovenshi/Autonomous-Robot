@@ -11,7 +11,7 @@ def turn_steer(yaw_deg, target_deg, yaw_rate_dps, cfg):
     # below TURN_MIN_STEER (measured pivot deadband plus a margin), which
     # keeps a moving pivot going; stopped there (turning slower than
     # TURN_STALL_DPS) never below TURN_BREAKAWAY_STEER, which starts it
-    # again from rest (decision 043). Inside the band 0, so the robot slows
+    # again from rest (decision 044). Inside the band 0, so the robot slows
     # to a stop in the band instead of creeping through it (and coasting on).
     error = target_deg - yaw_deg
     if abs(error) < cfg.TURN_TOL_DEG:

@@ -379,7 +379,7 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
 | `Announcer`: `prepare`, `update`, `close` | Zone, sign and state phrases, one at a time |
-| `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit |
+| `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit, with Ctrl-C ignored once shutdown starts so every step runs |
 | `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
 
 ## Location service

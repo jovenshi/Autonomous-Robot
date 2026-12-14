@@ -22,12 +22,13 @@ Run from the autonomous/ folder:  python main.py
     s then Enter     STOP   (back to IDLE)
     r then Enter     RECORD (record and START; again: STOP and end the recording)
     1 / 2 / 3 Enter  mode: drive / intersection quiz / sign quiz (only in IDLE)
-    Ctrl-C           quit; motors are stopped first
+    Ctrl-C           quit; motors are stopped first (further Ctrl-C ignored while it shuts down)
 """
 import math
 import multiprocessing
 import os
 import queue
+import signal
 import threading
 import time
 from collections import deque
@@ -595,6 +596,9 @@ def main():
         print("\nStopping")
     finally:
         if system is not None:
+            # A second Ctrl-C would cut shutdown short: the cameras left
+            # running abort Python at exit, skipping multiprocessing's cleanup.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
             shutdown(system)
 
 

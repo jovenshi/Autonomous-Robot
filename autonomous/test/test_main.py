@@ -336,3 +336,19 @@ def test_shutdown_stops_display_before_camera(with_imu, monkeypatch):
     monkeypatch.setattr(main, "stop_ui", lambda process, cfg: order.append("ui_stop"))
     main.shutdown(with_imu)
     assert order == ["stop", "close", "imu_close", "ui_stop", "cam_stop"]
+
+
+def test_ctrl_c_is_ignored_while_shutting_down(system, monkeypatch):
+    # Ctrl-C ends run(); a second one must not interrupt shutdown.
+    events = []
+
+    def interrupted(sys):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(main, "startup_line", lambda cfg: "")
+    monkeypatch.setattr(main, "build_system", lambda cfg: system)
+    monkeypatch.setattr(main, "run", interrupted)
+    monkeypatch.setattr(main.signal, "signal", lambda sig, handler: events.append((sig, handler)))
+    monkeypatch.setattr(main, "shutdown", lambda sys: events.append("shutdown"))
+    main.main()
+    assert events == [(main.signal.SIGINT, main.signal.SIG_IGN), "shutdown"]

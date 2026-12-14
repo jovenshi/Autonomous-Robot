@@ -1,6 +1,8 @@
-"""Speaks a change of zone or of the voted sign, in the operator process.
+"""Speaks a change of zone, of the voted sign or of what the robot is doing,
+in the operator process.
 
-prepare() renders every phrase in SIGN_PHRASES, ZONE_PHRASES and STATE_PHRASES to a WAV in
+prepare() renders every phrase in SIGN_PHRASES, ZONE_PHRASES, STATE_PHRASES and
+STOP_REASON_PHRASES to a WAV in
 AUDIO_DIR once at start-up with text2wave (the voice USB_SoundController's own
 text-to-speech uses). Each file is named after its text, so a phrase changed in
 config.py is rendered again and an unchanged one is reused from the last run.
@@ -8,24 +10,38 @@ Playback goes through the course's USB_SoundController (not modified).
 
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
-news. A voted sign is spoken whenever it appears or changes. A state in
-STATE_PHRASES (FINISHED: the end of the course) is spoken on entering it.
+news. A voted sign is spoken whenever it appears or changes.
+
+What the robot does is spoken on each state change, from STATE_PHRASES: the
+most specific key with a phrase, of TURN_LEFT / TURN_RIGHT (the turn's
+direction), <state>_FROM_<last state> and <state>. So TURN says which way,
+CROSS after STOP_HOLD says "Continuing" and plain CROSS "Going straight",
+REACQUIRE after TURN "Turn complete", LANE_FOLLOW after REACQUIRE "Lane
+reacquired", and a state with no phrase (LANE_FOLLOW at a run's start) is
+silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
+reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
+spoken in DRIVE only, except SAFE_STOP and FINISHED (every mode). update()
+sees every packet (ui/screen.py), so no state change is missed.
 
 One phrase at a time: USB_SoundController starts each sound at once on a free
 channel, so two phrases asked for together would talk over each other. The
-announcer queues them, keeps at most one waiting per kind (a newer zone
-replaces a zone still waiting) and starts the next once the last one's length
-plus AUDIO_GAP_S has passed.
+announcer queues them and starts the next once the last one's length plus
+AUDIO_GAP_S has passed. What the robot does is never dropped and goes first;
+of zones and signs at most one waits per kind (a newer zone replaces a zone
+still waiting).
 """
 import os
 import subprocess
 import wave
 import zlib
 
+from robot_types import RunMode, State
 from ui.course import course_module
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
+_EVERY_MODE = ("SAFE_STOP", "FINISHED")   # state phrases spoken outside DRIVE too
+_ACTION_KINDS = ("state", "stop")         # never dropped, played before zones and signs
 
 
 class Announcer:
@@ -38,7 +54,8 @@ class Announcer:
         self.clips = {}                  # (kind, member name) -> (path, seconds)
         self.pending = []                # (kind, member name), oldest first
         self.busy_until = 0.0
-        self.last = {"zone": None, "sign": None, "state": None}
+        self.last = {"zone": None, "sign": None}
+        self.last_state, self.last_recovering = None, False
 
     def prepare(self):
         # Renders missing WAVs, then opens the sound player. Any failure is
@@ -48,7 +65,8 @@ class Announcer:
         folder = os.path.join(_HERE, self.cfg.AUDIO_DIR)
         os.makedirs(folder, exist_ok=True)
         for kind, phrases in (("sign", self.cfg.SIGN_PHRASES), ("zone", self.cfg.ZONE_PHRASES),
-                              ("state", self.cfg.STATE_PHRASES)):
+                              ("state", self.cfg.STATE_PHRASES),
+                              ("stop", self.cfg.STOP_REASON_PHRASES)):
             for name, text in phrases.items():
                 clip = self._clip(folder, kind, name, text)
                 if clip is not None:
@@ -60,15 +78,16 @@ class Announcer:
             self.enabled = False
 
     def update(self, packet, now):
-        # Called every display cycle with the newest UiPacket (or None).
-        if not self.enabled or self.player is None or packet is None:
+        # Called with every UiPacket in order (or None), and once per display
+        # cycle: queues what changed, then starts the next phrase if free.
+        if not self.enabled or self.player is None:
             return
-        location, vote = packet.location, packet.sign_vote
-        in_pass = location is not None and location.dist_to_centre_m is not None
-        self._note("zone", location.zone if in_pass else None, speak_first=False)
-        self._note("sign", vote.sign if vote is not None else None, speak_first=True)
-        state = packet.state if packet.state.name in self.cfg.STATE_PHRASES else None
-        self._note("state", state, speak_first=True)
+        if packet is not None:
+            location, vote = packet.location, packet.sign_vote
+            in_pass = location is not None and location.dist_to_centre_m is not None
+            self._note("zone", location.zone if in_pass else None, speak_first=False)
+            self._note("sign", vote.sign if vote is not None else None, speak_first=True)
+            self._note_action(packet)
         self._play_next(now)
 
     def close(self):
@@ -91,15 +110,44 @@ class Announcer:
         if key in self.clips:
             self.pending = [p for p in self.pending if p[0] != kind] + [key]
 
+    def _note_action(self, packet):
+        # A state change (or the recovery pivot starting) -> its phrase, queued
+        # behind any action phrase still waiting, never replaced.
+        state, last = packet.state, self.last_state
+        key = None
+        if state != last:
+            key = self._state_key(packet, last)
+        elif packet.recovering and not self.last_recovering:
+            key = ("state", "RECOVERING")
+        self.last_state, self.last_recovering = state, packet.recovering
+        if key is None or key not in self.clips:
+            return
+        if packet.mode == RunMode.DRIVE or key[0] == "stop" or key[1] in _EVERY_MODE:
+            self.pending.append(key)
+
+    def _state_key(self, packet, last):
+        # The most specific phrase for entering packet.state from last.
+        state = packet.state
+        if state == State.SAFE_STOP and ("stop", packet.stop_reason) in self.clips:
+            return "stop", packet.stop_reason
+        names = [state.name]
+        if last is not None:
+            names.insert(0, f"{state.name}_FROM_{last.name}")
+        if state == State.TURN and packet.turn_direction:
+            names.insert(0, "TURN_LEFT" if packet.turn_direction > 0 else "TURN_RIGHT")
+        return next((("state", n) for n in names if ("state", n) in self.clips), None)
+
     def _play_next(self, now):
         if not self.pending or now < self.busy_until:
             return
-        path, seconds = self.clips[self.pending.pop(0)]
+        first = next((i for i, p in enumerate(self.pending) if p[0] in _ACTION_KINDS), 0)
+        path, seconds = self.clips[self.pending.pop(first)]
         self.player.play_audio(path)
         self.busy_until = now + seconds + self.cfg.AUDIO_GAP_S
 
     def _clip(self, folder, kind, name, text):
         # (path, seconds) for one phrase, rendering it if missing; None on failure.
+        name = name.replace(" ", "_")      # stop reasons are text
         path = os.path.join(folder, f"{kind}_{name}_{zlib.crc32(text.encode()):08x}.wav")
         try:
             if not os.path.exists(path):

@@ -195,7 +195,7 @@ junction centre.
 | `MotorCmd` | `left`, `right` (-1 to 1) | `mix` → `SabertoothDriver` |
 | `ManualInput` | `r2`, `l2`, `stick_x`, `t` | operator process → `ManualControl` |
 | `RecordStatus` | `name`, `started_t`, `saved`, `dropped` | `RunRecorder` → display |
-| `UiPacket` | `t`, `state`, `stop_reason`, `drive`, `motor`, `lane`, `road_yaw`, `imu`, `sign_vote`, `fps`, `overruns`, `warnings`, `front`, `side`, `mode`, `location`, `recording`, `manual` | `make_ui_packet` → operator process |
+| `UiPacket` | `t`, `state`, `stop_reason`, `drive`, `motor`, `lane`, `road_yaw`, `imu`, `sign_vote`, `fps`, `overruns`, `warnings`, `front`, `side`, `mode`, `location`, `recording`, `manual`, and from `Behaviour`: `state_t`, `turn_direction`, `turn_phase`, `recovering`, `finish_phase` (decision 045) | `make_ui_packet` → operator process |
 
 **Enums:** `SignType` NONE, PAUSE, LEFT, RIGHT, STRAIGHT · `Action` PAUSE, LEFT,
 RIGHT, STRAIGHT · `State` IDLE, LANE_FOLLOW, APPROACH, DECIDE, STOP_HOLD, TURN,
@@ -374,11 +374,11 @@ flipped, held out by recording), copy `models/sign_svm.npz` to the Pi.
 | Function | Job |
 | --- | --- |
 | `start_ui`, `stop_ui`, `make_ui_packet`, `send`, `read_commands`, `read_ui` | Main-process side of the operator link |
-| `run_ui(packet_q, cmd_q, cfg)` | Operator process loop: newest packet → `Screen.draw` → input → announcer |
+| `run_ui(packet_q, cmd_q, cfg)` | Operator process loop: every packet → screen and announcer; newest → `Screen.draw` → input → next phrase |
 | `Screen`: `update`, `draw`, `next_view`, `handle_input` | Views DRIVE, CAMERA, DIAGNOSTIC; banner; control column |
 | `draw_annotations`, `draw_front_overlay`, `draw_sign_overlay`, `draw_sign_panel` | Overlays (also used by replay) |
 | `Gamepad.poll(events)` | PS5 buttons → `UiCommand`s (a held button once); triggers and stick → `ManualInput` |
-| `Announcer`: `prepare`, `update`, `close` | Zone, sign and state phrases, one at a time |
+| `Announcer`: `prepare`, `update`, `close` | Zone, sign and action phrases (every packet), one at a time |
 | `build_system`, `control_step`, `run`, `shutdown` | Build everything; one loop step; fixed rate; motors stopped first on exit, with Ctrl-C ignored once shutdown starts so every step runs |
 | `RunRecorder`, `LoopLog` | Run recordings (`tools/record.py` format); one CSV row per loop, ending with the SAFE_STOP reason (`stop_reason`), REACQUIRE's driving time (`reacquire_s`) and the side camera's line (`axle_line_x_m`) |
 
@@ -506,7 +506,7 @@ finds.
 
 | Mode | What the robot does |
 | --- | --- |
-| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 044) |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 047) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 
@@ -907,14 +907,39 @@ A screen STOP is a convenience, not an emergency stop: a physical switch on
 motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
-Spoken: each zone change during a pass (DRIVE and the intersection quiz),
-each newly voted sign and the end of the course (`ZONE_PHRASES`,
-`SIGN_PHRASES`, `STATE_PHRASES`: FINISHED), one phrase at a time; at most one
-phrase of each kind waits, and a newer one replaces it. The quiz's judging
-pause leaves time for each zone's phrase. DRIVE has none: on a straight pass
-at 0.3 the zone phrases (1.0-1.8 s) outlast the short zones (PAUSE 0.35 s,
-TURN 0.5 s, EXITING 1.0 s), so Entering is spoken about 1.3 s late and Turn
-zone and Exiting are replaced unspoken (decision 044).
+Spoken: each zone change during a pass (DRIVE and the intersection quiz,
+`ZONE_PHRASES`), each newly voted sign (`SIGN_PHRASES`) and what the robot
+does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
+
+| Change | Spoken | Key |
+| --- | --- | --- |
+| → STOP_HOLD | Pausing | `STOP_HOLD` |
+| → TURN | Turning left / Turning right (`UiPacket.turn_direction`) | `TURN_LEFT`, `TURN_RIGHT` |
+| → CROSS (STRAIGHT, as it drives on) | Going straight | `CROSS` |
+| STOP_HOLD → CROSS | Continuing | `CROSS_FROM_STOP_HOLD` |
+| TURN → REACQUIRE | Turn complete | `REACQUIRE_FROM_TURN` |
+| REACQUIRE → LANE_FOLLOW | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
+| the recovery pivot starts (`UiPacket.recovering`) | Recovering to centre | `RECOVERING` |
+| → SAFE_STOP | "Safe stop, " and the reason, else "Safe stop" | `STOP_REASON_PHRASES`, `SAFE_STOP` |
+| → FINISHED | End of the course | `FINISHED` |
+
+A state change speaks the most specific key with a phrase (direction, then
+`<state>_FROM_<last state>`, then the state), so LANE_FOLLOW at a run's start
+and REACQUIRE after CROSS are silent. These are spoken in DRIVE only, except
+SAFE_STOP and FINISHED (every mode): the intersection quiz speaks its zones as
+before. Every SAFE_STOP reason in `behavior/state_machine.py` has a
+`STOP_REASON_PHRASES` entry (a test checks). The display passes every packet
+to the announcer, so a short state (REACQUIRE, from 0.17 s) is never missed.
+
+One phrase at a time. What the robot does is never dropped and plays before
+any waiting zone or sign; of zones and signs at most one waits per kind, and a
+newer one replaces it. The quiz's judging pause leaves time for each zone's
+phrase. DRIVE has none: on a straight pass at 0.3 the zone phrases (1.0-1.8 s)
+outlast the short zones (PAUSE 0.35 s, TURN 0.5 s, EXITING 1.0 s), so Entering
+is spoken about 1.3 s late and Turn zone and Exiting are often replaced
+unspoken (decision 047); "Going straight" comes about 0.3 s after CROSS starts
+(behind Read the sign), and "Lane reacquired" up to about 1.8 s late (behind
+Exiting or Continue travel).
 
 ## Configuration variables
 
@@ -997,7 +1022,7 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.5 s (decision 043: inside the final's 3-5 s; above `IMU_DRIFT_SETTLE_S` + `IMU_STILL_S`, 2.5 s) | modes, DECIDE, STOP_HOLD |
+| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.5 s (decision 046: inside the final's 3-5 s; above `IMU_DRIFT_SETTLE_S` + `IMU_STILL_S`, 2.5 s) | modes, DECIDE, STOP_HOLD |
 | `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3, 0.3 (cruise matches approach) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |
@@ -1071,7 +1096,7 @@ or the course; start values are marked; `None` means not measured.
 | `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
-| `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES` | text | banner, speech |
+| `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
 | Annotation colours (`*_COLOUR`) | BGR | overlays |
 

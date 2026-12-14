@@ -278,7 +278,7 @@ SIGN_BOX_FRAMES = 5             # recent boxes the voter reports the median of
 DEFAULT_ACTION = "RIGHT"        # name of an Action member: no or an unread sign at DECIDE (decision 042)
 STOP_HOLD_S = 3.5               # s; the final's sheet wants a 3-5 s pause. The loop logs held 3.0 s for 3.00-3.03 s (7 pauses,
                                 # 2026-12-09/10), on the sheet's lower edge; 3.5 keeps it inside. Must stay above
-                                # IMU_DRIFT_SETTLE_S + IMU_STILL_S (2.5 s) so a pause gives a drift reading (decision 043)
+                                # IMU_DRIFT_SETTLE_S + IMU_STILL_S (2.5 s) so a pause gives a drift reading (decision 046)
 
 # ---------------------------------------------------------------- location zones and quiz modes
 # s is the rear axle's distance along the road from the junction centre, in
@@ -657,6 +657,33 @@ ZONE_PHRASES = {                # Zone name -> label shown and spoken
     "EXITING": "Exiting intersection",
     "CONTINUE": "Continue travel",
 }
-STATE_PHRASES = {               # State name -> spoken on entering it (decision 041)
+STATE_PHRASES = {               # spoken on a state change (decisions 041, 045): the most specific key of TURN_LEFT /
+                                # TURN_RIGHT, <state>_FROM_<last state>, <state>; RECOVERING as the pivot back starts.
+                                # DRIVE only, except SAFE_STOP and FINISHED (ui/announcer.py)
     "FINISHED": "End of the course",
+    "STOP_HOLD": "Pausing",
+    "TURN_LEFT": "Turning left",
+    "TURN_RIGHT": "Turning right",
+    "CROSS": "Going straight",
+    "CROSS_FROM_STOP_HOLD": "Continuing",
+    "REACQUIRE_FROM_TURN": "Turn complete",
+    "LANE_FOLLOW_FROM_REACQUIRE": "Lane reacquired",
+    "RECOVERING": "Recovering to centre",
+    "SAFE_STOP": "Safe stop",       # a reason with no STOP_REASON_PHRASES entry
+}
+STOP_REASON_PHRASES = {         # SAFE_STOP reason (Behaviour.stop_reason) -> spoken on entering it, every mode
+    "motor serial error": "Safe stop, motor error",
+    "IMU invalid": "Safe stop, I M U invalid",
+    "IMU data stale": "Safe stop, I M U data stale",
+    "lane lost": "Safe stop, lane lost",
+    "could not turn back to the road": "Safe stop, could not turn back to the road",
+    "no road direction": "Safe stop, no road direction",
+    "junction position lost": "Safe stop, junction position lost",
+    "advance did not reach the junction centre": "Safe stop, junction centre not reached",
+    "first pivot timeout": "Safe stop, first pivot timeout",
+    "turn timeout": "Safe stop, turn timeout",
+    "diagonal over its time limit": "Safe stop, diagonal too long",
+    "wrong branch": "Safe stop, wrong branch",
+    "lane not reacquired": "Safe stop, lane not reacquired",
+    "end mat not reached": "Safe stop, end mat not reached",
 }

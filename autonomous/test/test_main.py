@@ -291,6 +291,17 @@ def drain(q):
     return out
 
 
+def test_ui_packet_carries_what_the_behaviour_is_doing(system):
+    # Decision 045: the announcer and the CAMERA view read these.
+    from ui.link import make_ui_packet
+    beh = system.behaviour
+    beh.state_t, beh.turn_direction, beh.turn_phase = 4.5, -1, "pivot"
+    beh.recovering, beh.finish_phase = True, "onto_mat"
+    packet = make_ui_packet(system, 5.0, None, None, None, None, None, None, {}, 0, (), None, None, False)
+    assert (packet.state_t, packet.turn_direction, packet.turn_phase, packet.recovering,
+            packet.finish_phase) == (4.5, -1, "pivot", True, "onto_mat")
+
+
 def test_ui_packet_carries_the_motor_command_actually_sent(system):
     with_ui_queues(system)
     drive_once(system, 1.0)

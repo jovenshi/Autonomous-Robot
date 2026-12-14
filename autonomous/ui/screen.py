@@ -285,10 +285,10 @@ def run_ui(packet_q, cmd_q, cfg=None):
         period, next_t = 1.0 / cfg.UI_HZ, time.monotonic()
         while not screen.quit and os.getppid() == parent:
             next_t += period
-            _drain(packet_q, screen, next_t)
+            _drain(packet_q, screen, next_t, announcer)
             show(pygame, surface, screen.draw(screen.packet, screen.view))
             _read_input(pygame.event.get(), screen, gamepad, cmd_q)
-            announcer.update(screen.packet, time.monotonic())
+            announcer.update(None, time.monotonic())     # packets were noted in _drain
             next_t = max(next_t, time.monotonic())
     finally:
         announcer.close()
@@ -327,9 +327,10 @@ def show(pygame, surface, frame):
     pygame.display.flip()
 
 
-def _drain(packet_q, screen, until):
+def _drain(packet_q, screen, until, announcer=None):
     # Blocks in packet_q.get(timeout) (no busy wait), feeding every packet to
-    # the screen until the next redraw time.
+    # the screen and the announcer (so it sees every state change) until the
+    # next redraw time.
     while True:
         remaining = until - time.monotonic()
         try:
@@ -337,6 +338,8 @@ def _drain(packet_q, screen, until):
         except (queue.Empty, EOFError, OSError):
             return
         screen.update(packet)
+        if announcer is not None:
+            announcer.update(packet, time.monotonic())
         if remaining <= 0:
             return
 

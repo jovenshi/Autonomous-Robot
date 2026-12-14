@@ -1,4 +1,4 @@
-# 043: A PAUSE holds 3.5 s
+# 046: A PAUSE holds 3.5 s
 
 - **Date:** 2026-12-13
 - **Status:** decided (the owner's call)

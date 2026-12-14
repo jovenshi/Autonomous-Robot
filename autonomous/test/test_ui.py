@@ -246,6 +246,7 @@ def view_packet():
 class FakeSys:
     class behaviour:
         state, stop_reason, mode = State.LANE_FOLLOW, None, RunMode.QUIZ_SIGNS
+        state_t, turn_direction, turn_phase, recovering, finish_phase = 0.0, None, None, False, None
 
 
 def test_make_ui_packet_views_only_when_asked():

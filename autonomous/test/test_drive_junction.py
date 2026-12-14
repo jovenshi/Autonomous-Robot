@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import config  # noqa: E402
 from behavior.state_machine import Behaviour  # noqa: E402
 from robot_types import ImuSample, LaneEstimate, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
-from test_intersection_quiz import B, ROAD_AHEAD, loc, mid, run_quiz  # noqa: E402
+from test_intersection_quiz import B, ORDER, ROAD_AHEAD, loc, mid, run_quiz  # noqa: E402
 
 
 def vote(sign):
@@ -545,15 +545,37 @@ class FixedVoter:
         return vote(self.sign) if self.loops is None or self.calls <= self.loops else None
 
 
-def test_drive_run_crosses_a_straight_junction(capsys):
+def test_drive_run_crosses_a_straight_junction(capsys, tmp_path):
+    # DRIVE shows, speaks and prints each zone as the quiz does, with no
+    # judging pause.
+    import queue
+    from test_main import drain
+    from test_operator import ready
+    from ui.panels import zone_label
+    ui_q = queue.Queue()
     zones, states, s_end, paused = run_quiz(-1.6, 40.0, capsys, mode=UiCommand.MODE_DRIVE,
-                                            voter=FixedVoter(SignType.STRAIGHT))
+                                            voter=FixedVoter(SignType.STRAIGHT), ui_q=ui_q)
     assert states[:4] == [State.LANE_FOLLOW, State.APPROACH, State.CROSS, State.REACQUIRE]
     assert State.SAFE_STOP not in states and State.IDLE not in states
     assert paused == 0 and s_end >= config.LOCATION_PASS_END_M
     out = capsys.readouterr().out
     assert "DECIDE: STRAIGHT" in out
-    assert not any(line.startswith("Zone: ") for line in out.splitlines())   # quiz only
+    reported = [line.split("  (")[0] for line in out.splitlines() if line.startswith("Zone: ")]
+    assert reported == [f"Zone: {config.ZONE_PHRASES[z.name]}" for z in ORDER[1:]]
+    packets = drain(ui_q)
+    shown = [zone_label(p, config) for p in packets]
+    shown = [z for i, z in enumerate(shown) if z is not None and (i == 0 or z != shown[i - 1])]
+    assert shown == [f"Zone: {config.ZONE_PHRASES[z.name]}" for z in ORDER]   # the banner
+    ann, player = ready(tmp_path)
+    for p in packets:
+        ann.update(p, p.t)
+    for t in range(10):
+        ann.update(packets[-1], packets[-1].t + 1 + t)          # let the last phrase play
+    order = [f"zone_{z.name}" for z in ORDER[1:]]
+    spoken = [z for z in player.played if z.startswith("zone_")]
+    # one phrase at a time: a short zone can be replaced while it waits
+    assert spoken[0] == "zone_READ_SIGN" and spoken[-1] == "zone_CONTINUE"
+    assert [order.index(z) for z in spoken] == sorted(order.index(z) for z in spoken)
 
 
 def test_drive_run_pauses_at_the_pause_zone_then_crosses(capsys):

@@ -59,7 +59,7 @@ def draw_header(img, rect, packet):
 
 def draw_status_banner(img, rect, packet, cfg):
     # The run mode on every view ("Sign Reading", ...), and on the right
-    # the zone during a junction pass (intersection quiz), else the voted sign.
+    # the zone during a junction pass (DRIVE and the intersection quiz), else the voted sign.
     x, y, w, h = rect
     img[y:y + h, x:x + w] = PANEL
     cv2.line(img, (x, y + h - 1), (x + w, y + h - 1), LINE, 1)

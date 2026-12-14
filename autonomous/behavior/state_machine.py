@@ -65,7 +65,7 @@ class Behaviour:
         self._start_requested = False
         self._lane_seen_t = 0.0
         self._recover_t = None             # when the current pivot back to the road began
-        self.location = None               # newest LocationObs (intersection quiz only)
+        self.location = None               # newest LocationObs (DRIVE and the intersection quiz; None in Sign Reading)
         self.paused = False                # judging pause: drive_for_state stops the robot
         self._zone = None                  # zone last seen, for the judging pause
         self._pause_until = None

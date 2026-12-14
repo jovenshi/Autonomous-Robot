@@ -46,7 +46,7 @@ def make_ui_packet(sys, now, drive, motor, lane, road_yaw, imu, sign_vote, fps, 
     # Arguments in UiPacket field order (state, stop_reason and mode come
     # from sys.behaviour). Numbers every loop; camera results (with their
     # views) only when include_views, so images go every UI_IMAGE_EVERY
-    # loops. location: the LocationObs in QUIZ_INTERSECTION, else None.
+    # loops. location: the LocationObs (DRIVE and QUIZ_INTERSECTION), else None.
     # recording: RecordStatus or None; manual: driven by hand this loop.
     return UiPacket(
         t=now, state=sys.behaviour.state, stop_reason=sys.behaviour.stop_reason,

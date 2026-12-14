@@ -278,7 +278,7 @@ SIGN_BOX_FRAMES = 5             # recent boxes the voter reports the median of
 DEFAULT_ACTION = "RIGHT"        # name of an Action member: no or an unread sign at DECIDE (decision 042)
 STOP_HOLD_S = 3.5               # s; the final's sheet wants a 3-5 s pause. The loop logs held 3.0 s for 3.00-3.03 s (7 pauses,
                                 # 2026-12-09/10), on the sheet's lower edge; 3.5 keeps it inside. Must stay above
-                                # IMU_DRIFT_SETTLE_S + IMU_STILL_S (2.5 s) so a pause gives a drift reading (decision 043)
+                                # IMU_DRIFT_SETTLE_S + IMU_STILL_S (2.5 s) so a pause gives a drift reading (decision 046)
 
 # ---------------------------------------------------------------- location zones and quiz modes
 # s is the rear axle's distance along the road from the junction centre, in

@@ -506,7 +506,7 @@ finds.
 
 | Mode | What the robot does |
 | --- | --- |
-| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 044) |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 047) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 
@@ -914,7 +914,7 @@ phrase of each kind waits, and a newer one replaces it. The quiz's judging
 pause leaves time for each zone's phrase. DRIVE has none: on a straight pass
 at 0.3 the zone phrases (1.0-1.8 s) outlast the short zones (PAUSE 0.35 s,
 TURN 0.5 s, EXITING 1.0 s), so Entering is spoken about 1.3 s late and Turn
-zone and Exiting are replaced unspoken (decision 044).
+zone and Exiting are replaced unspoken (decision 047).
 
 ## Configuration variables
 
@@ -997,7 +997,7 @@ or the course; start values are marked; `None` means not measured.
 
 | Variable | Value | Used by |
 | --- | --- | --- |
-| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.5 s (decision 043: inside the final's 3-5 s; above `IMU_DRIFT_SETTLE_S` + `IMU_STILL_S`, 2.5 s) | modes, DECIDE, STOP_HOLD |
+| `START_MODE`, `DEFAULT_ACTION`, `STOP_HOLD_S` | "DRIVE", "RIGHT" (decision 042), 3.5 s (decision 046: inside the final's 3-5 s; above `IMU_DRIFT_SETTLE_S` + `IMU_STILL_S`, 2.5 s) | modes, DECIDE, STOP_HOLD |
 | `CRUISE_SPEED`, `APPROACH_SPEED`, `CROSS_SPEED`, `REACQUIRE_SPEED` | 0.3, 0.3, 0.3, 0.3 (cruise matches approach) | `target_speed` |
 | `KP_LAT`, `KH`, `KD_YAW`, `STEER_SMOOTH`, `STEER_MAX` | 2.0, 0.8, 0.004, 0.5, 0.6 | `LaneController` |
 | `LANE_STEER_SPEED_RATIO`, `LANE_GAIN_SPEED_SCALING`, `LANE_GAIN_MIN_SPEED` | 0.7, False, 0.2 | lane steer |

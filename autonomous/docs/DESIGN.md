@@ -894,6 +894,27 @@ Views cycle DRIVE (lane gauge, steer bar, pre-flight list, strip chart) →
 CAMERA (front view with annotations, side inset, sign panel) → DIAGNOSTIC (every
 number, with a QUIZ section).
 
+**CAMERA view, the behaviour box** (decision 048): top-left on the front
+image, on a darkened box sized to its text, first line 14 view px (26 px on
+the screen), then 11 (20 px). It is drawn first, so the sign box and label, the
+lane fit and the centreline are drawn over it and never hidden.
+`ui/panels.behaviour_lines` builds the text, `ui/overlay.draw_behaviour` draws
+it; replay (`tools/replay_screen.py`) draws the same from its loop log row.
+
+| State | First line | Then |
+| --- | --- | --- |
+| TURN | TURN LEFT / RIGHT · advance, pivot 1, diagonal or pivot | zone, s |
+| STOP_HOLD | PAUSE and the seconds left of `STOP_HOLD_S` | zone, s |
+| CROSS, REACQUIRE | CROSS · straight on; REACQUIRE · finding the lane | zone, s |
+| the recovery pivot | RECOVERING TO CENTRE | |
+| SAFE_STOP | SAFE STOP | the reason |
+| FINISHED | END MAT · driving onto it (amber border round the image); FINISHED · end of the course (green border) | |
+| others | the state | zone, s in a pass |
+
+Replay has what the loop log records: state (and since when, for the
+countdown), stop reason, zone and s; the turn's direction and phase, the
+recovery pivot and the finish phase are on the robot's screen only.
+
 | Control | PS5 | Display keyboard | Terminal (main.py) |
 | --- | --- | --- | --- |
 | START (IDLE; SAFE_STOP and FINISHED → IDLE; ignored elsewhere) | Cross | Space | Enter |

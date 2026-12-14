@@ -17,7 +17,10 @@ touched.
 Telemetry is the robot's own, from the loop log of the run (meta.json names
 it; recordings made by main.py, RECORD): state, speed, steer, lane, yaw,
 zone, s and sign at each frame's time, and a timeline of state, steer, speed
-and lateral error with a playhead (tap it to jump there). Recordings made by
+and lateral error with a playhead (tap it to jump there). The front camera
+carries the robot's behaviour box as on its CAMERA view (state, the pause's
+countdown, stop reason, zone and s; the turn's direction and phase and the
+recovery pivot aren't in the loop log). Recordings made by
 tools/record.py have no loop log: the panel then shows the replay's own lane
 measurement and junction location (s only moves on camera fixes: no speed
 command was recorded).
@@ -47,13 +50,13 @@ from perception.front_lane import LaneTracker  # noqa: E402
 from perception.pipeline import SignPacer, process_front_frame  # noqa: E402
 from perception.side_surface import process_side_frame  # noqa: E402
 from perception.signs import open_sign_model, sign_label  # noqa: E402
-from robot_types import State  # noqa: E402
+from robot_types import State, Zone as ZoneName  # noqa: E402
 from tools.guide_draw import Button, Zone, clip_text, draw_button, hit  # noqa: E402
 from tools.recording import load_frame, read_index, read_meta  # noqa: E402
 from ui.overlay import (AMBER, BG, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEXT,  # noqa: E402
-                        YELLOW, draw_annotations, draw_front_overlay, draw_no_data,
+                        YELLOW, draw_annotations, draw_behaviour, draw_front_overlay, draw_no_data,
                         draw_sign_overlay)
-from ui.panels import state_colour  # noqa: E402
+from ui.panels import behaviour_lines, finish_frame, state_colour  # noqa: E402
 from ui.text import draw_text, text_width  # noqa: E402
 
 AUTONOMOUS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -281,11 +284,28 @@ class Playback:
         result = self.front
         img[:] = cv2.resize(result.view, size, interpolation=cv2.INTER_LINEAR)
         scale = size[0] / result.view.shape[1]
+        state = self.row.get("state") if self.row is not None else None
+        if state in State.__members__:               # the robot's behaviour box, as on its screen
+            draw_behaviour(img, self._behaviour_lines(State[state]), scale, finish_frame(State[state]))
         draw_front_overlay(img, result, scale)
         if result.location is not None:
             draw_annotations(img, result.location.annotations, scale)
         draw_sign_overlay(img, result.sign, None, self.cfg, scale)
         return img
+
+    def _behaviour_lines(self, state):
+        # What the loop log has: the state (since when, for the pause's
+        # countdown), the stop reason, the zone and s. The turn's direction
+        # and phase, the recovery pivot and the finish phase aren't logged.
+        row = self.row
+        i = bisect.bisect_left(self.log_times, row["t"])
+        while i > 0 and self.log[i - 1].get("state") == row.get("state"):
+            i -= 1
+        zone = row.get("zone", "")
+        return behaviour_lines(state, row["t"], self.cfg, state_t=self.log_times[i],
+                               stop_reason=row.get("stop_reason") or None,
+                               zone=ZoneName[zone] if zone in ZoneName.__members__ else None,
+                               s=_f(row, "s"))
 
     def _side_image(self, size):
         img = np.zeros((size[1], size[0], 3), np.uint8)

@@ -30,8 +30,59 @@ ROW_TEXT = 17
 TITLE_TEXT = 13
 
 
+TURN_PHASE_LABELS = {"advance": "advance", "pivot1": "pivot 1", "diagonal": "diagonal", "pivot": "pivot"}
+ACTION_LABELS = {State.CROSS: "CROSS · straight on", State.REACQUIRE: "REACQUIRE · finding the lane",
+                 State.LANE_FOLLOW: "LANE FOLLOW", State.APPROACH: "APPROACH"}
+
+
 def state_colour(state):
     return STATE_COLOURS.get(state, TEXT)
+
+
+# ---------------------------------------------------------------- CAMERA (behaviour box)
+
+def behaviour_lines(state, now, cfg, state_t=None, turn_direction=None, turn_phase=None,
+                    recovering=False, finish_phase=None, stop_reason=None, zone=None, s=None):
+    # The CAMERA view's behaviour box (ui/overlay.draw_behaviour; replay
+    # passes what its loop log has, the rest None): [(text, colour)], the
+    # action first, then SAFE_STOP's reason, then the zone and s in a pass.
+    lines = [_action_line(state, now, cfg, state_t, turn_direction, turn_phase, recovering,
+                          finish_phase)]
+    if state == State.SAFE_STOP and stop_reason:
+        lines.append((stop_reason, RED))
+    if zone is not None and s is not None:
+        lines.append((f"{cfg.ZONE_PHRASES[zone.name]}   s {s:+.2f} m", YELLOW))
+    return lines
+
+
+def _action_line(state, now, cfg, state_t, turn_direction, turn_phase, recovering, finish_phase):
+    # (text, colour): TURN with its direction and phase, STOP_HOLD's
+    # countdown, the recovery pivot, the end of the course, else the state.
+    if recovering:
+        return "RECOVERING TO CENTRE", AMBER
+    if state == State.TURN:
+        text = "TURN" + {1: " LEFT", -1: " RIGHT"}.get(turn_direction, "")
+        if turn_phase:
+            text += f" · {TURN_PHASE_LABELS.get(turn_phase, turn_phase)}"
+        return text, BLUE
+    if state == State.STOP_HOLD:
+        left = "" if state_t is None else f"  {max(0.0, cfg.STOP_HOLD_S - (now - state_t)):.1f} s"
+        return f"PAUSE{left}", AMBER
+    if state == State.FINISHED:
+        if finish_phase == "onto_mat":
+            return "END MAT · driving onto it", AMBER
+        return ("FINISHED · end of the course" if finish_phase == "stopped" else "FINISHED"), GREEN
+    if state == State.SAFE_STOP:
+        return "SAFE STOP", RED
+    return ACTION_LABELS.get(state, state.name.replace("_", " ")), state_colour(state)
+
+
+def finish_frame(state, finish_phase=None):
+    # The border round the CAMERA view at the end of the course: amber while
+    # driving onto the end mat, green once stopped there; else None.
+    if state != State.FINISHED:
+        return None
+    return AMBER if finish_phase == "onto_mat" else GREEN
 
 
 # ---------------------------------------------------------------- DRIVE

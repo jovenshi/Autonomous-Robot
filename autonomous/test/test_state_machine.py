@@ -101,14 +101,14 @@ def test_stale_imu_does_not_stop_lane_following(b):
     assert step(b, 2.0, imu_s=imu(t=1.0)) == State.LANE_FOLLOW
 
 
-@pytest.mark.parametrize("state", [State.TURN, State.CROSS])
+@pytest.mark.parametrize("state", [State.TURN, State.CROSS, State.SEARCH])
 def test_stale_imu_stops_imu_steered_states(b, state):
     b._enter(state, 1.0)
     assert step(b, 2.0, imu_s=imu(t=1.0)) == State.SAFE_STOP
     assert b.stop_reason == "IMU data stale"
 
 
-@pytest.mark.parametrize("state", [State.TURN, State.CROSS])
+@pytest.mark.parametrize("state", [State.TURN, State.CROSS, State.SEARCH])
 @pytest.mark.parametrize("sample", [None, ImuSample(0.0, 0.0, False, 3, 0.0, 2.0)])
 def test_missing_or_invalid_imu_stops_imu_steered_states(b, state, sample):
     # Decision 019; BUILD_STATUS row 4.
@@ -256,11 +256,13 @@ def test_start_while_running_does_nothing(b):
     assert step(b, 1.5, START) == State.LANE_FOLLOW
 
 
-def test_lane_lost_still_stops_when_facing_the_road(b):
+def test_lane_lost_when_facing_the_road_searches(b):
+    # Under RECOVER_DEG there is no pivot back: the lane lost, SEARCH
+    # (decision 049; test_lane_search.py).
     from robot_types import RoadYaw
     road = RoadYaw(yaw_deg=0.0, t_anchor=0.0, valid=True)
     start(b, 1.0)
     t = 1.1 + config.LANE_LOST_TIMEOUT_S + 0.1
     straight = ImuSample(5.0, 0.0, True, 3, 0.0, t)
     assert b.step(None, None, lane(ok=False, t=t), road, None, straight, [], False, t) \
-        == State.SAFE_STOP
+        == State.SEARCH

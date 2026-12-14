@@ -418,6 +418,7 @@ LANE_CONF_WARN = 0.4            # fused lane conf below this -> LANE_CONF_LOW
 RECOVER_DEG = 20                # deg off the road's direction (IMU) at which the robot pivots back
 RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's value until decision 026 gave turns their own)
+LANE_SEARCH_TIMEOUT_S = 5.0     # s in SEARCH (judging pauses not counted) without the lane back -> SAFE_STOP 'lane lost'. START VALUE: the owner's policy (decision 049), not a measurement
 
 # ---------------------------------------------------------------- end of the course (decision 041)
 # The course ends on a plain black mat: road-coloured, no line, no grass,
@@ -668,6 +669,8 @@ STATE_PHRASES = {               # spoken on a state change (decisions 041, 045):
     "CROSS_FROM_STOP_HOLD": "Continuing",
     "REACQUIRE_FROM_TURN": "Turn complete",
     "LANE_FOLLOW_FROM_REACQUIRE": "Lane reacquired",
+    "SEARCH": "Searching for the lane",
+    "LANE_FOLLOW_FROM_SEARCH": "Lane found",
     "RECOVERING": "Recovering to centre",
     "SAFE_STOP": "Safe stop",       # a reason with no STOP_REASON_PHRASES entry
 }

@@ -38,5 +38,7 @@ configuration tables. Code: `perception/color.py` (`mask_grass`,
 `end_mat_view`), `FrontResult.end_mat`, `behavior/state_machine.py`
 (FINISHED), `control/command.py`, the announcer and the panel colour.
 
-Still to measure: the end mat's length (for `END_ONTO_MAT_MAX_S`), a run onto
-the mat on the robot, and the cue in sunny light.
+The end mat is about 1.5 m long (the user, 2026-12-13). The robot's front
+leaves it with the rear axle 1.17 m past the near edge, and
+`END_ONTO_MAT_MAX_S` = 4.0 s is at most 1.15 m at 0.3. Still to measure: a run
+onto the mat on the robot, and the cue in sunny light.

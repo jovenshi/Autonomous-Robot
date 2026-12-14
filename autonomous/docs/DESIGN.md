@@ -585,9 +585,13 @@ fault.
 2. **Stopped:** speed 0 until START or STOP (both → IDLE). Shown in green and
    spoken ("End of the course", `STATE_PHRASES`) on entry.
 
-The robot's front is 0.33 m ahead of the rear axle, so the robot stops with
-all of it on the mat as long as the mat runs on for its length plus the time
-limit's margin past the near edge (open question: the end mat's length).
+The end mat is about 1.5 m long (the user, 2026-12-13). The robot's front is
+0.33 m ahead of the rear axle, so it leaves the mat with the axle 1.17 m past
+the near edge. The normal stop comes about 0.5 m after the cue, which fires
+with the near edge at most 0.66 m ahead: the robot's front then sits about
+0.5 m onto the mat. `END_ONTO_MAT_MAX_S` (4.0 s) is at most 1.15 m at the
+fastest speed measured on the mat (0.96 m/s per unit), so even a cue that came
+late stops the robot before its front leaves the mat.
 
 ## Turn service
 
@@ -988,7 +992,7 @@ or the course; start values are marked; `None` means not measured.
 | --- | --- | --- |
 | `END_GRASS_MAX_FRAC`, `END_YELLOW_MAX_FRAC`, `END_BRIGHT_MAX_FRAC` | 0.01, 0.001, 0.2 of the lane rows (tuned on the 2026-12-10 demo-room recordings, surveyed against every recording) | `end_mat_view` |
 | `END_FRONT_FRAMES`, `END_SIDE_FRAMES` | 5, 3 (start values) | the front cue; the side camera on the mat |
-| `END_ONTO_MAT_MAX_S` | 4.0 s of driving (start value: 0.94 m at the slower measured 0.235 m/s; check against the end mat's length) | FINISHED → SAFE_STOP "end mat not reached" |
+| `END_ONTO_MAT_MAX_S` | 4.0 s of driving (start value: at most 1.15 m, inside the 1.17 m the 1.5 m end mat allows; still to check with a run onto the mat) | FINISHED → SAFE_STOP "end mat not reached" |
 
 ### Turns and junction crossing
 
@@ -1257,10 +1261,9 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
   of the view.
 - [ ] **Side camera exposure:** auto (aperture priority), gain 0, dynamic frame
   rate on. The 2026-11-16 side frames are almost black: check the live view.
-- [ ] **End mat:** its length from the near edge (and whether it is the same
-  mat on the demo course), to check `END_ONTO_MAT_MAX_S` keeps the robot on it;
-  and the end cue in sunny afternoon light (the 2026-12-10 recordings were
-  cloudy).
+- [ ] **End mat:** a run onto it on the robot (where it stops, the time from
+  the cue to the side camera's reading, for `END_ONTO_MAT_MAX_S`); and the end
+  cue in sunny afternoon light (the 2026-12-10 recordings were cloudy).
 - [ ] **Robot front:** the front is 0.33 m ahead of the rear axle; re-measure if
   a front piece is added (the zones are taped at the rear axle, so they don't
   move).

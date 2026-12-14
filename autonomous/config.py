@@ -441,7 +441,9 @@ END_SIDE_FRAMES = 3             # new side frames in a row with the band at SIDE
                                 # once the robot is on it (the last mat's grass beside the robot reads 0.00-0.12 before)
 END_ONTO_MAT_MAX_S = 4.0        # s in FINISHED driving onto the mat -> SAFE_STOP 'end mat not reached'. Start value: the front cue
                                 # comes with the mat at most 0.66 m ahead (FRONT_BANDS' nearest); 161659 drove about 0.5 m from the cue
-                                # to the side's reading; 0.94 m at the slower measured 0.235 m/s. Check against the end mat's length
+                                # to the side's reading; 0.94 m at the slower measured 0.235 m/s. The end mat is about 1.5 m long (user,
+                                # 2026-12-13): the front (0.33 m ahead of the axle) leaves it 1.17 m past its near edge, and 4.0 s is at
+                                # most 1.15 m (0.96 m/s per unit at 0.3), so the robot stays on the mat even if the cue came late
 
 # ---------------------------------------------------------------- turns and junction crossing
 

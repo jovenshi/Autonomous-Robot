@@ -641,6 +641,20 @@ AUDIO_DIR = "audio"             # relative to autonomous/; phrases rendered to W
 AUDIO_TTS_SCALE = 2.0           # text2wave -scale; as USB_SoundController.play_text_to_speech
 AUDIO_RENDER_TIMEOUT_S = 10.0   # s; one phrase's text2wave render at start-up
 AUDIO_GAP_S = 0.2               # s; silence between two queued phrases
+# Offset recovery phrases, Lane Centering only (decision 053): "Correcting left / right"
+# once the fused lane lateral is past OFF_CENTRE_M for OFF_CENTRE_S, then "Centred" once
+# it is back within CENTRED_M for CENTRED_S. Only in LANE_FOLLOW outside a junction pass,
+# never in SEARCH or the recovery pivot. START VALUES, the owner's choice from the
+# recorded spread on straights (settled LANE_FOLLOW at 0.3, 69 logs: |lateral| p95 3.1 cm,
+# rows past 4 cm are one-frame glitches of up to 0.23 s); NOT MEASURED as offset starts.
+# To measure: Lane Centering, offset starts of 5, 10 and 15 cm left and right, each with
+# a recording (Triangle); in the loop log, lateral_err_m over time shows how far and how
+# long it is off and when it settles; set the limits so every offset start speaks
+# Correcting once and Centred once, and a plain centred start says neither.
+OFF_CENTRE_M = 0.05             # m; START VALUE
+OFF_CENTRE_S = 0.3              # s; START VALUE
+CENTRED_M = 0.025               # m; START VALUE
+CENTRED_S = 0.5                 # s; START VALUE
 MODE_LABELS = {                 # RunMode name -> banner on every view
     "DRIVE": "Drive",
     "QUIZ_INTERSECTION": "Intersection Detection",
@@ -686,6 +700,9 @@ STATE_PHRASES = {               # spoken on a state change (decisions 041, 045):
     "SEARCH": "Searching for the lane",
     "LANE_FOLLOW_FROM_SEARCH": "Lane found",
     "RECOVERING": "Recovering to centre",
+    "CORRECTING_LEFT": "Correcting left",    # Lane Centering's offset phrases (decision 053):
+    "CORRECTING_RIGHT": "Correcting right",  # the way it steers back (right of the line -> left)
+    "CENTRED": "Centred",
     "SAFE_STOP": "Safe stop",       # a reason with no STOP_REASON_PHRASES entry
 }
 STOP_REASON_PHRASES = {         # SAFE_STOP reason (Behaviour.stop_reason) -> spoken on entering it, every mode

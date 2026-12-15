@@ -513,7 +513,7 @@ finds.
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 | MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050) |
-| LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's path (`DRIVE_MODES`): lane following, APPROACH's hold, SEARCH, the recovery pivot and the end of the course as in DRIVE, but no signs read and DECIDE always CROSS (as for a STRAIGHT sign, whatever was read, an empty junction too). No judging pause. Each zone shown, spoken and printed, and what the robot does spoken, as in DRIVE (decisions 050, 051) |
+| LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's path (`DRIVE_MODES`): lane following, APPROACH's hold, SEARCH, the recovery pivot and the end of the course as in DRIVE, but no signs read and DECIDE always CROSS (as for a STRAIGHT sign, whatever was read, an empty junction too). No judging pause. Each zone shown, spoken and printed, and what the robot does spoken, as in DRIVE, and an offset from the line: Correcting left / right, then Centred (decisions 050, 051, 053) |
 
 Modes change only in IDLE; DRIVE, Sign Reading and the two station modes are
 picked with the D-pad, the intersection quiz on the keyboards only (decision 050).
@@ -1006,8 +1006,20 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 | the recovery pivot starts (`UiPacket.recovering`) | Recovering to centre | `RECOVERING` |
 | → SEARCH | Searching for the lane | `SEARCH` |
 | SEARCH → LANE_FOLLOW | Lane found | `LANE_FOLLOW_FROM_SEARCH` |
+| LANE_CENTRE only: the lane lateral past `OFF_CENTRE_M` for `OFF_CENTRE_S` | Correcting left (right of the line) / Correcting right (left of it): the way it steers back | `CORRECTING_LEFT`, `CORRECTING_RIGHT` |
+| LANE_CENTRE only: then back within `CENTRED_M` for `CENTRED_S` | Centred | `CENTRED` |
 | → SAFE_STOP | "Safe stop, " and the reason, else "Safe stop" | `STOP_REASON_PHRASES`, `SAFE_STOP` |
 | → FINISHED | End of the course | `FINISHED` |
+
+The offset phrases (decision 053) are worked out in the announcer from each
+packet's fused lane lateral, in LANE_FOLLOW outside a junction pass and not
+during the recovery pivot (SEARCH is another state); anywhere else the check
+starts again, silent. The gap between the two limits (2.5-5 cm) and the hold
+times keep it from repeating at either limit, and one-frame lane glitches
+(up to 0.23 s on the recorded straights) from speaking at all. Simulated
+offset starts: 10 and 15 cm say Correcting 0.3 s after START and Centred 0.5 s
+after the lateral is back within 2.5 cm (about 2.9 and 4.1 s in); a 5 cm start
+peaks at 5.0 cm and says neither.
 
 A state change speaks the most specific key with a phrase (direction, then
 `<state>_FROM_<last state>`, then the state), so LANE_FOLLOW at a run's start
@@ -1190,6 +1202,7 @@ or the course; start values are marked; `None` means not measured.
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
 | `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
+| `OFF_CENTRE_M`, `OFF_CENTRE_S`, `CENTRED_M`, `CENTRED_S` | 0.05 m for 0.3 s; 0.025 m for 0.5 s: Lane Centering's offset phrases. Start values, not measured (decision 053) | speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
 | Annotation colours (`*_COLOUR`) | BGR | overlays |
 
@@ -1420,6 +1433,13 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
 - [ ] **Station 4 start distance:** at least 1.5 m (rear axle) from what is
   recorded; how far back each sign still reads, and where each leaves the
   view, is to measure (Run modes, Lining up a one-junction run).
+- [ ] **Offset phrase limits** (`OFF_CENTRE_M`, `CENTRED_M` and their hold
+  times, decision 053): start values from the recorded spread on straights.
+  To measure: Lane Centering, offset starts of 5, 10 and 15 cm left and right,
+  each recorded (Triangle); in the loop log `lateral_err_m` shows how far and
+  how long it is off and when it settles. Set them so every offset start
+  speaks Correcting once and Centred once and a centred start says neither (a
+  5 cm start sits at the 5 cm limit and may say nothing).
 - [ ] **DRIVE speech:** Entering and Exiting only (decision 052); to hear on
   the course over the motors, at 0.3.
 

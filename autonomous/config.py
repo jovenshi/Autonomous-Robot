@@ -707,8 +707,10 @@ ZONE_STRIP_LABELS = {           # Zone name -> its cell in the banner's zone str
     "EXITING": "Exit",
     "CONTINUE": "Cont.",
 }
-DRIVE_SPOKEN_ZONES = ("ENTERING", "EXITING")   # Zone names spoken in DRIVE (every zone is still shown);
-                                # the owner's policy, decision 052. Other modes speak every zone
+DRIVE_SPOKEN_ZONES = {          # Zone name -> spoken in DRIVE; the rest are silent (every zone is still shown,
+    "ENTERING": "Entering",     # with ZONE_PHRASES). The owner's policy: these two zones (decision 052), without
+    "EXITING": "Exiting",       # "intersection" (decision 060). Other modes speak ZONE_PHRASES
+}
 LANE_CENTRE_SPOKEN_ZONES = ()   # Zone names spoken in Lane Centering: none (every zone is still shown);
                                 # the owner's policy, decision 058
 DRIVE_SILENT_STATES = ("LANE_FOLLOW_FROM_REACQUIRE",)   # STATE_PHRASES keys not spoken in DRIVE

@@ -252,6 +252,7 @@ def test_prepare_renders_each_phrase_once_and_reuses_it(tmp_path):
     ready(tmp_path, render)
     assert sorted(render.texts) == sorted([*config.SIGN_PHRASES.values(),
                                            *config.ZONE_PHRASES.values(),
+                                           *config.DRIVE_SPOKEN_ZONES.values(),
                                            *config.STATE_PHRASES.values(),
                                            *config.STOP_REASON_PHRASES.values()])
     again = FakeRender()
@@ -466,8 +467,9 @@ EVERY_ZONE = RunMode.DRIVE_PAUSED        # a mode that speaks every zone (DRIVE:
 
 
 def test_drive_and_lane_centre_speak_only_their_zones_every_mode_else_all(tmp_path):
-    # Decision 052: DRIVE speaks DRIVE_SPOKEN_ZONES (Entering and Exiting);
-    # 058: Lane Centering none; the quiz and Drive with Pauses every zone.
+    # Decision 052: DRIVE speaks DRIVE_SPOKEN_ZONES (Entering and Exiting,
+    # without "intersection": 060); 058: Lane Centering none; the quiz and
+    # Drive with Pauses every zone, in ZONE_PHRASES' words.
     for mode in (RunMode.DRIVE, RunMode.LANE_CENTRE, RunMode.QUIZ_INTERSECTION, RunMode.DRIVE_PAUSED):
         ann, player = ready(tmp_path)
         for i, zone in enumerate(ORDER):
@@ -475,7 +477,8 @@ def test_drive_and_lane_centre_speak_only_their_zones_every_mode_else_all(tmp_pa
         ann.update(None, 40.0)
         every = [f"zone_{z.name}" for z in ORDER[1:]]
         if mode == RunMode.DRIVE:
-            assert player.played == ["zone_ENTERING", "zone_EXITING"]
+            assert player.played == ["drive_zone_ENTERING", "drive_zone_EXITING"]
+            assert config.DRIVE_SPOKEN_ZONES == {"ENTERING": "Entering", "EXITING": "Exiting"}
         elif mode == RunMode.LANE_CENTRE:
             assert player.played == []
         else:

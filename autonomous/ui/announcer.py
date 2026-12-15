@@ -1,8 +1,8 @@
 """Speaks a change of zone, of the voted sign or of what the robot is doing,
 in the operator process.
 
-prepare() renders every phrase in SIGN_PHRASES, ZONE_PHRASES, STATE_PHRASES and
-STOP_REASON_PHRASES to a WAV in
+prepare() renders every phrase in SIGN_PHRASES, ZONE_PHRASES, DRIVE_SPOKEN_ZONES,
+STATE_PHRASES and STOP_REASON_PHRASES to a WAV in
 AUDIO_DIR once at start-up with text2wave (the voice USB_SoundController's own
 text-to-speech uses). Each file is named after its text, so a phrase changed in
 config.py is rendered again and an unchanged one is reused from the last run.
@@ -11,6 +11,7 @@ Playback goes through the course's USB_SoundController (not modified).
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
 news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052),
+in its own words, "Entering" and "Exiting" (060),
 in LANE_CENTRE only those in LANE_CENTRE_SPOKEN_ZONES, none (058);
 Drive with Pauses speaks every zone, as the quiz does (057). A voted sign is spoken whenever it appears or changes.
 
@@ -89,6 +90,7 @@ class Announcer:
         folder = os.path.join(_HERE, self.cfg.AUDIO_DIR)
         os.makedirs(folder, exist_ok=True)
         for kind, phrases in (("sign", self.cfg.SIGN_PHRASES), ("zone", self.cfg.ZONE_PHRASES),
+                              ("drive_zone", self.cfg.DRIVE_SPOKEN_ZONES),
                               ("state", self.cfg.STATE_PHRASES),
                               ("stop", self.cfg.STOP_REASON_PHRASES)):
             for name, text in phrases.items():
@@ -112,7 +114,8 @@ class Announcer:
             in_pass = location is not None and location.dist_to_centre_m is not None
             only = {RunMode.DRIVE: self.cfg.DRIVE_SPOKEN_ZONES,
                     RunMode.LANE_CENTRE: self.cfg.LANE_CENTRE_SPOKEN_ZONES}.get(packet.mode)
-            self._note("zone", location.zone if in_pass else None, speak_first=False, only=only)
+            self._note("zone", location.zone if in_pass else None, speak_first=False, only=only,
+                       clip_kind="drive_zone" if packet.mode == RunMode.DRIVE else None)
             self._note("sign", vote.sign if vote is not None else None, speak_first=True)
             self._note_action(packet)
             self._note_offset(packet)
@@ -125,20 +128,22 @@ class Announcer:
             self.player.close()
             self.player = None
 
-    def _note(self, kind, value, speak_first, only=None):
+    def _note(self, kind, value, speak_first, only=None, clip_kind=None):
         # A new zone or voted sign queues its phrase; None (no pass, vote
         # cleared) is silent but lets the same value be spoken again later.
         # speak_first False: a value right after None only sets the baseline.
         # only: the member names spoken (None: all); the rest are silent.
+        # clip_kind: the clips to speak it with, if not kind's own (DRIVE's
+        # zones, decision 060); it still waits as one of kind.
         previous = self.last[kind]
         if value == previous:
             return
         self.last[kind] = value
         if previous is None and not speak_first:
             return
-        key = (kind, value.name) if value is not None else None
+        key = (clip_kind or kind, value.name) if value is not None else None
         if key in self.clips and (only is None or value.name in only):
-            self.pending = [p for p in self.pending if p[0] != kind] + [key]
+            self.pending = [p for p in self.pending if p[0] not in (kind, key[0])] + [key]
 
     def _note_action(self, packet):
         # The override switched, then a state change (or the recovery pivot

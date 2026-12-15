@@ -207,7 +207,8 @@ ROAD, YELLOW (YELLOW: the side camera seeing the crossing line, for assist b) ·
 IMU_DRIFT_HIGH, ROAD_YAW_STALE, CAM_FPS_LOW, CAM_TOO_DARK, CAM_TOO_BRIGHT,
 LANE_CONF_LOW, LOOP_OVERRUN, MOTOR_SERIAL_ERROR, VISION_STALE · `UiCommand`
 START, STOP, NEXT_VIEW, MODE_DRIVE, MODE_INTERSECTION, MODE_SIGNS, MODE_MANUAL, MODE_LANE,
-RECORD.
+RECORD. `DRIVE_MODES` = DRIVE, LANE_CENTRE: the modes on DRIVE's path
+(DECIDE at each junction, what the robot does spoken).
 
 **`LatestValue[T]`** holds one item behind a lock (slots `front`, `side`,
 `imu`). Three `threading.Event` flags carry decisions to other threads:
@@ -512,7 +513,7 @@ finds.
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 | MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050) |
-| LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's lane following, SEARCH, recovery pivot and end of the course, but no signs read and every junction straight on (DECIDE always CROSS), with no judging pause (decision 050) |
+| LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's path (`DRIVE_MODES`): lane following, APPROACH's hold, SEARCH, the recovery pivot and the end of the course as in DRIVE, but no signs read and DECIDE always CROSS (as for a STRAIGHT sign, whatever was read, an empty junction too). No judging pause. Each zone shown, spoken and printed, and what the robot does spoken, as in DRIVE (decisions 050, 051) |
 
 Modes change only in IDLE; DRIVE, Sign Reading and the two station modes are
 picked with the D-pad, the intersection quiz on the keyboards only (decision 050).
@@ -530,9 +531,9 @@ start before the pass.
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
 | IDLE | none | 0 | START once `calib_gyro` = 3 (or after `IMU_CALIB_WAIT_S`, or with no IMU) → LANE_FOLLOW. Measures drift |
-| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). Lane lost for `LANE_LOST_TIMEOUT_S` with a fresh IMU and `road_yaw` → SEARCH. `road_yaw` anchored |
-| APPROACH | lane controller; once the fused lane conf drops below `LANE_CONF_WARN`, `hold_steer` on `road_yaw` until APPROACH ends, with no lane-lost stop meanwhile (a T-junction has no line beyond the cross road; needs a fresh IMU and `road_yaw`, decision 037) | `APPROACH_SPEED` | DRIVE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
-| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT, or UNKNOWN's fallback, `DEFAULT_ACTION`), CROSS (STRAIGHT, or a PAUSE served) |
+| LANE_FOLLOW | lane controller | `CRUISE_SPEED` | A pass reaches READ_SIGN → APPROACH (DRIVE and LANE_CENTRE: a pass first placed further on → APPROACH too, so DECIDE runs, but never a pass already decided: a turn hands back near s = 0, still in that pass; quiz: from ENTERING → CROSS). Lane lost for `LANE_LOST_TIMEOUT_S` with a fresh IMU and `road_yaw` → SEARCH. `road_yaw` anchored |
+| APPROACH | lane controller; once the fused lane conf drops below `LANE_CONF_WARN`, `hold_steer` on `road_yaw` until APPROACH ends, with no lane-lost stop meanwhile (a T-junction has no line beyond the cross road; needs a fresh IMU and `road_yaw`, decision 037) | `APPROACH_SPEED` | DRIVE and LANE_CENTRE: `pause_point_ready` → DECIDE. Quiz: ENTERING → CROSS. Pass lost → LANE_FOLLOW |
+| DECIDE | — | — | Same step: `choose_action(the pass's held sign, stop_done)` → STOP_HOLD (PAUSE), TURN (LEFT, RIGHT, or UNKNOWN's fallback, `DEFAULT_ACTION`), CROSS (STRAIGHT, or a PAUSE served). LANE_CENTRE: always CROSS (decision 051) |
 | STOP_HOLD | none | 0 | `STOP_HOLD_S` → DECIDE with the pause served. Measures drift |
 | TURN | advance: `hold_steer`; pivot: `turn_steer` | advance: `APPROACH_SPEED`; pivot: `TURN_SPEED` (0) | Pivot settled → REACQUIRE, `road_yaw.after_turn` (Turn service) |
 | CROSS | `hold_steer` on `road_yaw` | `CROSS_SPEED` | End of EXITING → REACQUIRE; `CROSS_TIMEOUT_S` of driving or pass lost → REACQUIRE |
@@ -970,9 +971,9 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 
 A state change speaks the most specific key with a phrase (direction, then
 `<state>_FROM_<last state>`, then the state), so LANE_FOLLOW at a run's start
-and REACQUIRE after CROSS are silent. These are spoken in DRIVE only, except
-SAFE_STOP and FINISHED (every mode): the intersection quiz speaks its zones as
-before. Every SAFE_STOP reason in `behavior/state_machine.py` has a
+and REACQUIRE after CROSS are silent. These are spoken in DRIVE and LANE_CENTRE
+only (`DRIVE_MODES`, decision 051), except SAFE_STOP and FINISHED (every mode):
+the intersection quiz speaks its zones as before. Every SAFE_STOP reason in `behavior/state_machine.py` has a
 `STOP_REASON_PHRASES` entry (a test checks). The display passes every packet
 to the announcer, so a short state (REACQUIRE, from 0.17 s) is never missed.
 
@@ -984,7 +985,9 @@ outlast the short zones (PAUSE 0.35 s, TURN 0.5 s, EXITING 1.0 s), so Entering
 is spoken about 1.3 s late and Turn zone and Exiting are often replaced
 unspoken (decision 047); "Going straight" comes about 0.3 s after CROSS starts
 (behind Read the sign), and "Lane reacquired" up to about 1.8 s late (behind
-Exiting or Continue travel).
+Exiting or Continue travel). LANE_CENTRE is the same: every junction is a
+straight pass at 0.3 with no judging pause, so some zone phrases are replaced
+unspoken, and the action phrases still go first (decision 051).
 
 ## Configuration variables
 

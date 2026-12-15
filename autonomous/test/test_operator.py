@@ -332,12 +332,18 @@ def test_safe_stop_speaks_its_reason_in_every_mode(tmp_path):
     assert unknown[-1] == "state_SAFE_STOP"
 
 
-def test_actions_are_drive_only(tmp_path):
+@pytest.mark.parametrize("mode, spoken", [
+    (RunMode.QUIZ_INTERSECTION, ["state_FINISHED"]),
+    (RunMode.LANE_CENTRE, ["state_CROSS", "state_LANE_FOLLOW_FROM_REACQUIRE", "state_RECOVERING",
+                           "state_SEARCH", "state_LANE_FOLLOW_FROM_SEARCH", "state_FINISHED"])])
+def test_actions_are_spoken_in_drive_modes_only(tmp_path, mode, spoken):
     # The intersection quiz speaks its zones as before: no action phrases.
+    # Lane Centering speaks them as DRIVE does (decision 051).
     played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}), (State.APPROACH, {}), (State.CROSS, {}),
-                                      (State.REACQUIRE, {}), (State.LANE_FOLLOW, {"recovering": True}),
-                                      (State.FINISHED, {})], RunMode.QUIZ_INTERSECTION)
-    assert played == ["state_FINISHED"]
+                                      (State.REACQUIRE, {}), (State.LANE_FOLLOW, {}),
+                                      (State.LANE_FOLLOW, {"recovering": True}), (State.SEARCH, {}),
+                                      (State.LANE_FOLLOW, {}), (State.FINISHED, {})], mode)
+    assert played == spoken
 
 
 def test_action_phrase_goes_before_a_waiting_zone(tmp_path):

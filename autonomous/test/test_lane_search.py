@@ -162,16 +162,18 @@ def test_drive_pivots_to_road_yaw_then_stands_still(beh):
 
 # ---------------------------------------------------------------- closed loop
 
-def run_straight(seconds, knock_deg=0.0, knock_t=None, dark=(), shove_m=0.0):
+def run_straight(seconds, knock_deg=0.0, knock_t=None, dark=(), shove_m=0.0, mode=UiCommand.MODE_DRIVE):
     # The robot lane-following a straight road (no junction) from s = -3 m:
     # every loop the front camera sees the road from the robot's real pose,
     # and the robot model (tools/lane_sim Plant) moves it by the wheel
     # commands. knock_deg (+ = left) is added to its heading at knock_t, and
     # shove_m (+ = right) to its lateral offset; in
     # each (start, end) of dark no new front frame arrives (the lane drops
-    # out). Returns (states seen, the system, the plant).
+    # out). mode: the run mode's UiCommand. Returns (states seen, the
+    # system, the plant).
     sys_ = make_quiz_system()
     sys_.imu = object()                                       # an IMU is fitted
+    sys_.commands.put(mode)
     sys_.commands.put(UiCommand.START)
     plant = Plant(config, DT)
     mps = plant.values["SPEED_MPS_PER_UNIT"]

@@ -148,21 +148,17 @@ def test_sign_quiz_stays_idle_with_signs_on(beh):
     assert b.mode == RunMode.DRIVE and not signs_on.is_set()
 
 
-@pytest.mark.parametrize("command, mode", [(UiCommand.MODE_MANUAL, RunMode.MANUAL_COURSE),
-                                           (UiCommand.MODE_LANE, RunMode.LANE_CENTRE)])
-def test_station_modes_stay_idle_with_signs_off(beh, command, mode):
+def test_manual_course_stays_idle_with_signs_off(beh):
     # Decision 050: the Manual Course never starts a run (hand driving only)
-    # and has no location; Lane Centering ignores START until its driving is
-    # built (plan step 2).
+    # and has no location.
     b, signs_on = beh
-    step(b, 1.0, [command])
-    assert b.mode == mode and not signs_on.is_set()
+    step(b, 1.0, [UiCommand.MODE_MANUAL])
+    assert b.mode == RunMode.MANUAL_COURSE and not signs_on.is_set()
     for t in (1.1, 1.2, 5.0):
         assert step(b, t, START) == State.IDLE
     obs = LocationObs(Zone.READ_SIGN, False, False, 1.0, 0.8, "crossing", 0.0)
     b.step(None, None, None, None, None, None, [], False, 6.0, obs)
-    assert (b.location is None) == (mode == RunMode.MANUAL_COURSE)
-    assert not signs_on.is_set()
+    assert b.location is None and not signs_on.is_set()
 
 
 def test_mode_changes_only_in_idle(beh):

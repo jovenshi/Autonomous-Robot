@@ -110,6 +110,11 @@ class RunMode(Enum):
     LANE_CENTRE = auto()       # Station 3: lane centring and the end mat (decision 050)
 
 
+# Modes driven on DRIVE's path: DECIDE at each junction, and what the robot
+# does spoken (decision 045). LANE_CENTRE decides CROSS at every one (051).
+DRIVE_MODES = (RunMode.DRIVE, RunMode.LANE_CENTRE)
+
+
 class Surface(Enum):
     GRASS = auto()
     ROAD = auto()

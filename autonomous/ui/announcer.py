@@ -20,7 +20,8 @@ REACQUIRE after TURN "Turn complete", LANE_FOLLOW after REACQUIRE "Lane
 reacquired", and a state with no phrase (LANE_FOLLOW at a run's start) is
 silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
 reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
-spoken in DRIVE only, except SAFE_STOP and FINISHED (every mode). update()
+spoken in DRIVE and LANE_CENTRE only (DRIVE_MODES), except SAFE_STOP and
+FINISHED (every mode). update()
 sees every packet (ui/screen.py), so no state change is missed.
 
 One phrase at a time: USB_SoundController starts each sound at once on a free
@@ -35,12 +36,12 @@ import subprocess
 import wave
 import zlib
 
-from robot_types import RunMode, State
+from robot_types import DRIVE_MODES, State
 from ui.course import course_module
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
-_EVERY_MODE = ("SAFE_STOP", "FINISHED")   # state phrases spoken outside DRIVE too
+_EVERY_MODE = ("SAFE_STOP", "FINISHED")   # state phrases spoken outside DRIVE_MODES too
 _ACTION_KINDS = ("state", "stop")         # never dropped, played before zones and signs
 
 
@@ -122,7 +123,7 @@ class Announcer:
         self.last_state, self.last_recovering = state, packet.recovering
         if key is None or key not in self.clips:
             return
-        if packet.mode == RunMode.DRIVE or key[0] == "stop" or key[1] in _EVERY_MODE:
+        if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
             self.pending.append(key)
 
     def _state_key(self, packet, last):

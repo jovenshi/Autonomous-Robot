@@ -24,7 +24,9 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
-has no judging pause. QUIZ_SIGNS and MANUAL_COURSE stay in IDLE. A lane lost in LANE_FOLLOW
+has no judging pause. LANE_CENTRE (Station 3, decision 051) runs on DRIVE's
+path (DRIVE_MODES) with no signs read and DECIDE always CROSS. QUIZ_SIGNS and
+MANUAL_COURSE stay in IDLE. A lane lost in LANE_FOLLOW
 or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
 (decision 049: pivot to face road_yaw, wait for the lane, then LANE_FOLLOW).
 """
@@ -32,16 +34,15 @@ or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
 from control.turn_controller import front_assist_done, lane_lined_up, turn_done
 from estimation.lane_fusion import is_fresh
 from estimation.road_yaw import off_road_deg
-from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
+from robot_types import DRIVE_MODES, LANE_STATES, Action, RunMode, SignType, State, UiCommand, Zone
 
 _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
                   UiCommand.MODE_INTERSECTION: RunMode.QUIZ_INTERSECTION,
                   UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS,
                   UiCommand.MODE_MANUAL: RunMode.MANUAL_COURSE,
                   UiCommand.MODE_LANE: RunMode.LANE_CENTRE}
-# Modes that never start a run: the robot stays in IDLE, driven by hand if at
-# all. LANE_CENTRE until its driving is built (decision 050, plan step 2).
-_NO_START_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE, RunMode.LANE_CENTRE)
+# Modes that never start a run: the robot stays in IDLE, driven by hand if at all.
+_NO_START_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE)
 # Modes with no location service: Behaviour.location is None.
 _NO_LOCATION_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE)
 
@@ -292,27 +293,27 @@ class Behaviour:
 
     def _on_lane_follow(self, front, side, lane, road_yaw, sign, imu, now):
         # On to APPROACH as a pass starts (in the intersection quiz straight
-        # to CROSS if it is first seen from ENTERING on; in DRIVE always
+        # to CROSS if it is first seen from ENTERING on; in DRIVE_MODES always
         # APPROACH, so DECIDE still runs). After REACQUIRE the robot drives on
-        # here, through CONTINUE, to the next junction. DRIVE: a pass already
+        # here, through CONTINUE, to the next junction. DRIVE_MODES: a pass already
         # decided isn't approached again. A turn hands back to LANE_FOLLOW
         # near s = 0, still in the TURN or EXITING zone of the same pass, and
         # APPROACH would DECIDE again on the held sign and turn a second time.
-        if self.mode == RunMode.DRIVE and self._pass_decided:
+        if self.mode in DRIVE_MODES and self._pass_decided:
             return State.LANE_FOLLOW
         target = self._pass_target()
         if target in (State.APPROACH, State.CROSS):
-            return State.APPROACH if self.mode == RunMode.DRIVE else target
+            return State.APPROACH if self.mode in DRIVE_MODES else target
         return State.LANE_FOLLOW
 
     def _on_approach(self, front, side, lane, road_yaw, sign, imu, now):
-        # Lane control at APPROACH_SPEED. DRIVE: DECIDE on reaching the PAUSE
+        # Lane control at APPROACH_SPEED. DRIVE_MODES: DECIDE on reaching the PAUSE
         # zone (decision 009). Quiz: on through READ_SIGN and PAUSE, CROSS
         # from ENTERING. Back to LANE_FOLLOW if the pass is lost.
         target = self._pass_target()
         if target is None:
             return State.LANE_FOLLOW
-        if self.mode == RunMode.DRIVE:
+        if self.mode in DRIVE_MODES:
             return State.DECIDE if self.location.pause_point_ready else State.APPROACH
         return target
 
@@ -346,10 +347,14 @@ class Behaviour:
         # DECIDE: this pass's latched sign (or none) -> the action, entered
         # at once. PAUSE -> STOP_HOLD; STRAIGHT (and a served PAUSE) -> CROSS
         # (decision 005); LEFT, RIGHT (and the UNKNOWN fallback, DEFAULT_ACTION,
-        # decision 042) -> TURN.
+        # decision 042) -> TURN. LANE_CENTRE (decision 051): every junction
+        # as a STRAIGHT sign, whatever was read, so nothing turns the robot.
         self._pass_decided = True
         vote, self._pass_sign = self._pass_sign, None   # used: never carried to the next junction
-        action = choose_action(vote.sign if vote is not None else None, self._stop_done, self.cfg)
+        sign = vote.sign if vote is not None else None
+        if self.mode == RunMode.LANE_CENTRE:
+            sign = SignType.STRAIGHT
+        action = choose_action(sign, self._stop_done, self.cfg)
         print(f"DECIDE: {action.name}")
         if action == Action.PAUSE:
             self._enter(State.STOP_HOLD, now)
@@ -686,13 +691,14 @@ class Behaviour:
         # Signs are read all the time in QUIZ_SIGNS, and through a whole
         # intersection quiz run (READ_SIGN starts when the sign leaves the
         # view, so it must be watched from the start); in DRIVE over the
-        # reading window of each pass (_reading_signs, decision 024).
+        # reading window of each pass (_reading_signs, decision 024); never
+        # in the other modes (MANUAL_COURSE, LANE_CENTRE: decision 051).
         if self.mode == RunMode.QUIZ_SIGNS:
             on = True
         elif self.mode == RunMode.QUIZ_INTERSECTION:
             on = self.state in _MOVING_STATES
         else:
-            on = self._reading_signs()
+            on = self.mode == RunMode.DRIVE and self._reading_signs()
         self._set_flag(self.signs_enabled, on)
 
     @staticmethod

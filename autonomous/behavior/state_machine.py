@@ -29,7 +29,9 @@ pause at each zone change, except those met in TURN. LANE_CENTRE (Station 3, dec
 path (DRIVE_MODES) with no signs read and DECIDE always CROSS. QUIZ_SIGNS and
 MANUAL_COURSE stay in IDLE. A lane lost in LANE_FOLLOW
 or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
-(decision 049: pivot to face road_yaw, wait for the lane, then LANE_FOLLOW).
+(decisions 049, 059: hold road_yaw for SEARCH_HOLD_M, then pivot to face it
+and wait for the lane; LANE_FOLLOW once it is back). The override (a toggle,
+decision 059) takes the hold's cap and the stopped search away.
 """
 
 from control.turn_controller import front_assist_done, lane_lined_up, turn_done
@@ -95,7 +97,9 @@ class Behaviour:
         self.hand_driven = False           # driven by hand (control/manual.py) this loop
         self.recovering = False            # pivoting back to the road: decided here, done by drive_for_state
         self.approach_hold = False         # APPROACH: the lane went weak; drive_for_state holds road_yaw (037)
-        self.search_pivot = False          # SEARCH: pivoting to face road_yaw (until turn_done), then still (049)
+        self.search_phase = None           # SEARCH: "hold" (road_yaw, driving), "pivot" (to face it), "wait" (049, 059)
+        self._search_hold_s = None         # SEARCH: _moving_s at which the hold ends (its cap; once ended, when it did)
+        self.override = False              # operator's toggle: no "lane lost" stop, the hold uncapped (059)
         # This turn only (Turn service, Contract), cleared on leaving TURN:
         self.turn_direction = None         # +1 left, -1 right
         self.yaw_target_deg = None         # road_yaw +/- TURN_ANGLE_DEG, set on entry
@@ -151,8 +155,7 @@ class Behaviour:
         if self.state in _MOVING_STATES or self.finish_phase == "onto_mat":
             reason = self._check_safety(lane, imu, motor_error, now)
             if reason == "lane lost" and self._can_search(imu, road_yaw, now):
-                self._enter(State.SEARCH, now)
-                print(f"SEARCH: lane lost; pivoting {off_road_deg(imu, road_yaw):+.1f} deg to face the road")
+                self._start_search(imu, road_yaw, now)
                 return self.state
             if reason is not None:
                 self._enter(State.SAFE_STOP, now, reason)
@@ -173,6 +176,10 @@ class Behaviour:
         # IDLE is remembered for _on_idle, except in _NO_START_MODES, where
         # the robot never moves. A mode command is obeyed only in IDLE. True if
         # the state changed here.
+        if UiCommand.OVERRIDE in commands:
+            self.override = not self.override
+            print("Override on: no 'lane lost' stop; a lost lane holds road_yaw with no cap" if self.override
+                  else "Override off")
         if UiCommand.STOP in commands and self.state != State.IDLE:
             self._enter(State.IDLE, now)
             return True
@@ -339,14 +346,15 @@ class Behaviour:
         # DRIVE (decision 038): signs are read in LANE_FOLLOW between passes
         # and once the pass is past its junction (decided, TURN zone on), for
         # the next junction; in a pass not yet decided, in LANE_FOLLOW and
-        # APPROACH until DECIDE.
+        # APPROACH until DECIDE. SEARCH's hold reads as LANE_FOLLOW (059).
         loc = self.location
-        if self.state not in (State.LANE_FOLLOW, State.APPROACH) or loc is None:
+        following = self.state == State.LANE_FOLLOW or self._search_holding()
+        if not (following or self.state == State.APPROACH) or loc is None:
             return False
         if loc.dist_to_centre_m is None:
-            return self.state == State.LANE_FOLLOW
+            return following
         if self._pass_decided:
-            return self.state == State.LANE_FOLLOW and loc.turn_point_ready
+            return following and loc.turn_point_ready
         return True
 
     def _decide(self, road_yaw, now):
@@ -556,35 +564,75 @@ class Behaviour:
             return State.SAFE_STOP
         return State.REACQUIRE
 
-    def _on_search(self, front, side, lane, road_yaw, sign, imu, now):
-        # Decision 049: stopped, drive_for_state pivots to face road_yaw
-        # (turn_steer) until turn_done, then holds still. LANE_FOLLOW after
-        # REACQUIRE_FRAMES loops in a row with the lane lined up at
-        # REACQUIRE_CONF (during the pivot or after it); main resets the lane
-        # controller on that entry. LANE_SEARCH_TIMEOUT_S of searching
-        # (pauses not counted): "lane lost". The IMU is checked fresh and
-        # valid before every SEARCH step (_IMU_STEER_STATES).
+    def _start_search(self, imu, road_yaw, now):
+        # Decision 059: SEARCH starts with the hold, drive_for_state on
+        # road_yaw at APPROACH_SPEED, for SEARCH_HOLD_M timed as the left
+        # turn's diagonal (_approach_time_s), or SEARCH_HOLD_MAX_S of driving
+        # if sooner; with the override on, not capped.
         cfg = self.cfg
-        if self.search_pivot and road_yaw is not None and road_yaw.valid:
+        self._enter(State.SEARCH, now)
+        hold_s, mps, source = self._approach_time_s(cfg.SEARCH_HOLD_M)
+        self._search_hold_s = min(hold_s, cfg.SEARCH_HOLD_MAX_S)
+        print(f"SEARCH: lane lost, the road {off_road_deg(imu, road_yaw):+.1f} deg away; holding road_yaw for "
+              f"{cfg.SEARCH_HOLD_M:.2f} m ({hold_s:.2f} s at {mps:.3f} m/s per unit, {source}; "
+              f"at most {cfg.SEARCH_HOLD_MAX_S:.1f} s)" + (", no cap: override on" if self.override else ""))
+
+    def _search_holding(self):
+        return self.state == State.SEARCH and self.search_phase == "hold"
+
+    def _on_search(self, front, side, lane, road_yaw, sign, imu, now):
+        # Decisions 049, 059. The hold: a junction pass reached -> as
+        # LANE_FOLLOW would (APPROACH, which holds road_yaw on the weak lane,
+        # 037); its cap -> stopped, drive_for_state pivots to face road_yaw
+        # (turn_steer) until turn_done, then waits. The override switched on
+        # in the stopped search holds again. LANE_FOLLOW after REACQUIRE_FRAMES
+        # loops in a row with the lane lined up at REACQUIRE_CONF, in any
+        # phase; main resets the lane controller on that entry.
+        # LANE_SEARCH_TIMEOUT_S of the stopped search (pauses not counted):
+        # "lane lost". The IMU is checked fresh and valid before every SEARCH
+        # step (_IMU_STEER_STATES).
+        cfg = self.cfg
+        if self.search_phase == "hold":
+            target = self._on_lane_follow(front, side, lane, road_yaw, sign, imu, now)
+            if target != State.LANE_FOLLOW:
+                print(f"SEARCH: a junction pass while holding road_yaw -> {target.name}")
+                return target
+            if not self.override and self._moving_s >= self._search_hold_s:
+                self._end_search_hold(imu, road_yaw)
+        elif self.override:
+            self.search_phase = "hold"
+            print("SEARCH: override on; holding road_yaw again")
+        elif self.search_phase == "pivot" and road_yaw is not None and road_yaw.valid:
             done, self._settled = turn_done(imu.yaw_deg, road_yaw.yaw_deg, imu.yaw_rate_dps,
                                             self._settled, cfg)
             if done:
-                self.search_pivot = False
+                self.search_phase = "wait"
                 print(f"SEARCH: facing the road at yaw {imu.yaw_deg:+.1f} (road {road_yaw.yaw_deg:+.1f})")
         self._reacquire_run = self._reacquire_run + 1 if lane_lined_up(lane, cfg.REACQUIRE_CONF, cfg) else 0
         if self._reacquire_run >= cfg.REACQUIRE_FRAMES:
             print(f"SEARCH: lane found after {self._moving_s:.1f} s")
             return State.LANE_FOLLOW
-        if self._moving_s > cfg.LANE_SEARCH_TIMEOUT_S:
+        if self.search_phase != "hold" and self._moving_s > self._search_hold_s + cfg.LANE_SEARCH_TIMEOUT_S:
             self._fault = "lane lost"
             return State.SAFE_STOP
         return State.SEARCH
 
+    def _end_search_hold(self, imu, road_yaw):
+        # The hold's cap reached without the lane: the stopped search, whose
+        # LANE_SEARCH_TIMEOUT_S counts from here.
+        cap = "time cap" if self._search_hold_s >= self.cfg.SEARCH_HOLD_MAX_S else "distance cap"
+        driven_m = self._moving_s / self._approach_time_s(1.0)[0]
+        off = off_road_deg(imu, road_yaw)
+        self.search_phase, self._search_hold_s, self._settled = "pivot", self._moving_s, 0
+        print(f"SEARCH: hold ended after {self._moving_s:.1f} s, about {driven_m:.2f} m ({cap}); pivoting "
+              + (f"{off:+.1f} deg " if off is not None else "") + "to face the road")
+
     def _end_mat_ahead(self, front):
         # Decision 041: END_FRONT_FRAMES new front frames in a row showing
         # the end mat (FrontResult.end_mat), counted in _END_CHECK_STATES
-        # only and not while pivoting back to the road.
-        if self.state not in _END_CHECK_STATES or self.recovering or front is None:
+        # and SEARCH's hold (059) only, and not while pivoting back to the road.
+        checked = self.state in _END_CHECK_STATES or self._search_holding()
+        if not checked or self.recovering or front is None:
             self._end_front_run = 0
             return False
         if front.seq != self._end_front_seq:
@@ -666,7 +714,7 @@ class Behaviour:
         if state not in LANE_STATES:
             self.recovering = False        # the pivot back is for lane states only
         self.approach_hold = False         # held for the rest of one APPROACH only
-        self.search_pivot = state == State.SEARCH
+        self.search_phase = "hold" if state == State.SEARCH else None
         self._moving_s, self._reacquire_run, self._wrong_run = 0.0, 0, 0
         if state == State.IDLE:
             self._start_requested = False

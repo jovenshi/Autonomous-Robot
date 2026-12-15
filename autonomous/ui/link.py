@@ -15,7 +15,8 @@ from ui.screen import run_ui
 # Commands the control loop acts on; NEXT_VIEW stays in the UI.
 _MAIN_COMMANDS = (UiCommand.START, UiCommand.STOP, UiCommand.MODE_DRIVE,
                   UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS, UiCommand.MODE_MANUAL,
-                  UiCommand.MODE_LANE, UiCommand.MODE_DRIVE_PAUSED, UiCommand.RECORD)
+                  UiCommand.MODE_LANE, UiCommand.MODE_DRIVE_PAUSED, UiCommand.RECORD,
+                  UiCommand.OVERRIDE)
 
 
 def start_ui(cfg):
@@ -58,6 +59,7 @@ def make_ui_packet(sys, now, drive, motor, lane, road_yaw, imu, sign_vote, fps, 
         mode=beh.mode, location=location, recording=recording, manual=manual,
         state_t=beh.state_t, turn_direction=beh.turn_direction, turn_phase=beh.turn_phase,
         recovering=beh.recovering, finish_phase=beh.finish_phase,
+        search_phase=beh.search_phase, override=beh.override,
     )
 
 

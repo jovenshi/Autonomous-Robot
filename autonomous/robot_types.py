@@ -56,7 +56,7 @@ class State(Enum):
     REACQUIRE = auto()
     SAFE_STOP = auto()
     FINISHED = auto()
-    SEARCH = auto()                # lane lost: pivoting to face road_yaw, waiting for the lane (decision 049)
+    SEARCH = auto()                # lane lost: holding road_yaw, then pivoting to face it and waiting for the lane (decisions 049, 059)
 
 
 # States where the robot is moving and must keep seeing the lane.
@@ -90,6 +90,7 @@ class UiCommand(Enum):
     MODE_LANE = auto()         # Station 3: Lane Centering
     MODE_DRIVE_PAUSED = auto() # Drive with Pauses (decision 057)
     RECORD = auto()            # not recording: record and START; recording: STOP (ends both)
+    OVERRIDE = auto()          # toggle: no 'lane lost' stop, the lost-lane hold uncapped (decision 059)
 
 
 class Zone(Enum):
@@ -358,6 +359,8 @@ class UiPacket:
     turn_phase: Optional[str] = None   # TURN: advance, pivot1, diagonal or pivot
     recovering: bool = False           # pivoting back to the road (lane states)
     finish_phase: Optional[str] = None # FINISHED: onto_mat or stopped
+    search_phase: Optional[str] = None # SEARCH: hold, pivot or wait (decision 059)
+    override: bool = False             # the override is on (decision 059)
 
 
 # ---------------------------------------------------------------- slots

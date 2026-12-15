@@ -21,7 +21,10 @@ CROSS after STOP_HOLD says "Continuing" and plain CROSS "Going straight",
 REACQUIRE after TURN "Turn complete", LANE_FOLLOW after REACQUIRE "Lane
 reacquired" (not in DRIVE or DRIVE_PAUSED: DRIVE_SILENT_STATES, decisions
 056, 057), and a state
-with no phrase (LANE_FOLLOW at a run's start) is silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
+with no phrase (LANE_FOLLOW at a run's start) is silent. RECOVERING is spoken as the recovery pivot starts, SEARCH_PIVOT as SEARCH's
+hold ends without the lane (SEARCH again if the override restarts the hold),
+and OVERRIDE_ON / OVERRIDE_OFF, in every mode, as the override is switched
+(decision 059). SAFE_STOP speaks its
 reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
 spoken in DRIVE, LANE_CENTRE and DRIVE_PAUSED only (DRIVE_MODES), except SAFE_STOP and
 FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
@@ -52,7 +55,10 @@ from ui.f1_sounds import F1Schedule
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
-_EVERY_MODE = ("SAFE_STOP", "FINISHED")   # state phrases spoken outside DRIVE_MODES too
+_EVERY_MODE = ("SAFE_STOP", "FINISHED", "OVERRIDE_ON", "OVERRIDE_OFF")   # state phrases spoken outside DRIVE_MODES too
+# SEARCH's phase within the state (decision 059): the hold starting again
+# (the override switched on) and its end without the lane are spoken.
+_SEARCH_PHASE_KEYS = {"hold": "SEARCH", "pivot": "SEARCH_PIVOT"}
 _ACTION_KINDS = ("state", "stop")         # never dropped, played before zones and signs
 
 
@@ -68,6 +74,7 @@ class Announcer:
         self.busy_until = 0.0
         self.last = {"zone": None, "sign": None}
         self.last_state, self.last_recovering = None, False
+        self.last_search_phase, self.last_override = None, False
         self.f1 = {}                     # Station 2: F1_FILES name -> (path, seconds)
         self.f1_schedule = F1Schedule(cfg, (), rng)
         self._f1_on, self._f1_until = False, 0.0   # Manual Course in IDLE; the sound playing ends
@@ -134,21 +141,29 @@ class Announcer:
             self.pending = [p for p in self.pending if p[0] != kind] + [key]
 
     def _note_action(self, packet):
-        # A state change (or the recovery pivot starting) -> its phrase, queued
-        # behind any action phrase still waiting, never replaced.
+        # The override switched, then a state change (or the recovery pivot
+        # starting, or SEARCH's hold ending or starting again) -> its phrase,
+        # queued behind any action phrase still waiting, never replaced.
         state, last = packet.state, self.last_state
-        key = None
+        keys = []
+        if packet.override != self.last_override:
+            keys.append(("state", "OVERRIDE_ON" if packet.override else "OVERRIDE_OFF"))
         if state != last:
-            key = self._state_key(packet, last)
+            keys.append(self._state_key(packet, last))
         elif packet.recovering and not self.last_recovering:
-            key = ("state", "RECOVERING")
+            keys.append(("state", "RECOVERING"))
+        elif state == State.SEARCH and packet.search_phase != self.last_search_phase:
+            name = _SEARCH_PHASE_KEYS.get(packet.search_phase)
+            keys.append(("state", name) if name else None)
         self.last_state, self.last_recovering = state, packet.recovering
-        if key is None or key not in self.clips:
-            return
-        if packet.mode in (RunMode.DRIVE, RunMode.DRIVE_PAUSED) and key[1] in self.cfg.DRIVE_SILENT_STATES:
-            return
-        if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
-            self.pending.append(key)
+        self.last_search_phase, self.last_override = packet.search_phase, packet.override
+        for key in keys:
+            if key is None or key not in self.clips:
+                continue
+            if packet.mode in (RunMode.DRIVE, RunMode.DRIVE_PAUSED) and key[1] in self.cfg.DRIVE_SILENT_STATES:
+                continue
+            if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
+                self.pending.append(key)
 
     def _note_offset(self, packet):
         # Lane Centering (decision 053): Correcting left / right once the lane

@@ -1,7 +1,7 @@
 # 049: Recovering from a disruption instead of stopping
 
 - **Date:** 2026-12-14
-- **Status:** decided (the owner's call: options A and C; the shape, a new State SEARCH)
+- **Status:** decided (the owner's call: options A and C; the shape, a new State SEARCH); A's standing still superseded by 059 (SEARCH holds `road_yaw` first)
 
 ## Decision
 

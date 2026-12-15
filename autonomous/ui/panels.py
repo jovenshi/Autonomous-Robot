@@ -43,12 +43,13 @@ def state_colour(state):
 # ---------------------------------------------------------------- CAMERA (behaviour box)
 
 def behaviour_lines(state, now, cfg, state_t=None, turn_direction=None, turn_phase=None,
-                    recovering=False, finish_phase=None, stop_reason=None, zone=None, s=None):
+                    recovering=False, finish_phase=None, stop_reason=None, zone=None, s=None,
+                    search_phase=None):
     # The CAMERA view's behaviour box (ui/overlay.draw_behaviour; replay
     # passes what its loop log has, the rest None): [(text, colour)], the
     # action first, then SAFE_STOP's reason, then the zone and s in a pass.
     lines = [_action_line(state, now, cfg, state_t, turn_direction, turn_phase, recovering,
-                          finish_phase)]
+                          finish_phase, search_phase)]
     if state == State.SAFE_STOP and stop_reason:
         lines.append((stop_reason, RED))
     if zone is not None and s is not None:
@@ -56,11 +57,15 @@ def behaviour_lines(state, now, cfg, state_t=None, turn_direction=None, turn_pha
     return lines
 
 
-def _action_line(state, now, cfg, state_t, turn_direction, turn_phase, recovering, finish_phase):
+def _action_line(state, now, cfg, state_t, turn_direction, turn_phase, recovering, finish_phase,
+                 search_phase=None):
     # (text, colour): TURN with its direction and phase, STOP_HOLD's
-    # countdown, the recovery pivot, the end of the course, else the state.
+    # countdown, the recovery pivot, SEARCH's hold, the end of the course,
+    # else the state.
     if recovering:
         return "RECOVERING TO CENTRE", AMBER
+    if state == State.SEARCH and search_phase == "hold":
+        return "HOLDING HEADING", AMBER       # decision 059; then SEARCHING
     if state == State.TURN:
         text = "TURN" + {1: " LEFT", -1: " RIGHT"}.get(turn_direction, "")
         if turn_phase:
@@ -110,9 +115,10 @@ def draw_header(img, rect, packet):
 
 
 def draw_status_banner(img, rect, packet, cfg):
-    # The run mode on every view ("Sign Reading", ...), and on the right
-    # the zone strip during a junction pass (every mode with a location;
-    # decision 052), else the voted sign.
+    # The run mode on every view ("Sign Reading", ...), then OVERRIDE while
+    # the override is on (decision 059), and on the right the zone strip
+    # during a junction pass (every mode with a location; decision 052),
+    # else the voted sign.
     x, y, w, h = rect
     img[y:y + h, x:x + w] = PANEL
     cv2.line(img, (x, y + h - 1), (x + w, y + h - 1), LINE, 1)
@@ -120,17 +126,19 @@ def draw_status_banner(img, rect, packet, cfg):
         return
     label = cfg.MODE_LABELS[packet.mode.name]
     draw_text(img, label, (x + 12, y + h - 9), 20, TEXT, bold=True)
+    left = x + 12 + text_width(label, 20, bold=True) + 16
     if packet.recording is not None:
         # Red dot, REC and the time, after the mode name.
-        rx = x + 12 + text_width(label, 20, bold=True) + 22
+        rx = left + 6
         cv2.circle(img, (rx, y + h // 2), 6, RED, -1, cv2.LINE_AA)
         draw_text(img, f"REC {rec_time(packet.recording, packet.t)}", (rx + 12, y + h - 9), 18,
                   RED, bold=True)
+        left += 22 + 12 + text_width(f"REC {rec_time(packet.recording, packet.t)}", 18, bold=True)
+    if packet.override:
+        draw_text(img, "OVERRIDE", (left, y + h - 9), 18, AMBER, bold=True)
+        left += text_width("OVERRIDE", 18, bold=True) + 16
     loc = packet.location
     if loc is not None and loc.dist_to_centre_m is not None:
-        left = x + 12 + text_width(label, 20, bold=True) + 16
-        if packet.recording is not None:
-            left += 22 + 12 + text_width(f"REC {rec_time(packet.recording, packet.t)}", 18, bold=True)
         draw_zone_strip(img, (left, y + 3, x + w - 8 - left, h - 7), loc.zone.name,
                         -loc.dist_to_centre_m, cfg)
         return

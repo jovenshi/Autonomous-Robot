@@ -232,13 +232,15 @@ def _build_side_camera(cfg, slot, recorder=None):
 
 _KEYS = {"s": UiCommand.STOP, "r": UiCommand.RECORD, "1": UiCommand.MODE_DRIVE,
          "2": UiCommand.MODE_INTERSECTION, "3": UiCommand.MODE_SIGNS,
-         "4": UiCommand.MODE_MANUAL, "5": UiCommand.MODE_LANE, "6": UiCommand.MODE_DRIVE_PAUSED}
+         "4": UiCommand.MODE_MANUAL, "5": UiCommand.MODE_LANE, "6": UiCommand.MODE_DRIVE_PAUSED,
+         "o": UiCommand.OVERRIDE}
 
 
 def _start_keyboard(commands):
     # Terminal stand-in for the display: Enter = START, "s" + Enter = STOP,
     # "r" + Enter = RECORD, 1-6 + Enter = drive / intersection quiz / sign quiz /
-    # manual course / lane centring / drive with pauses mode.
+    # manual course / lane centring / drive with pauses mode, "o" + Enter =
+    # the override on / off (decision 059).
     def read_keys():
         while True:
             try:
@@ -321,7 +323,7 @@ def control_step(sys, now):
         sys.loop_log.write(now, state, lane, imu, drive, sys.behaviour.mode, location, vote,
                            side.surface if side is not None else None, sys.behaviour.stop_reason,
                            sys.behaviour.reacquire_s, side.axle_line_x_m if side is not None else None,
-                           -off if off is not None else None)
+                           -off if off is not None else None, sys.behaviour.override)
     if sys.ui_packet_q is not None:
         include_views = sys.ui_loops % cfg.UI_IMAGE_EVERY == 0
         sys.ui_loops += 1
@@ -593,12 +595,13 @@ def main():
             print(f"Side fixes off: {', '.join(unmeasured_side_edges(config))} not measured on this mount "
                   "(python -m tools.side_fixes RECORDING --tape START)")
         system = build_system(config)
-        print("Ready. Enter = START, s + Enter = STOP, r + Enter = RECORD and START, Ctrl-C = quit")
+        print("Ready. Enter = START, s + Enter = STOP, r + Enter = RECORD and START, "
+              "o + Enter = override on / off, Ctrl-C = quit")
         print("Modes: 1 + Enter = drive, 2 = intersection quiz, 3 = sign quiz, "
               "4 = manual course, 5 = lane centring, 6 = drive with pauses")
         print("PS5: Cross = START, R1 = STOP, Triangle = RECORD and START (again: STOP); "
               "D-pad: Left manual course, Up lane centring, Right drive, Down sign reading; "
-              "Square drive with pauses; "
+              "Square drive with pauses; Circle override on / off; "
               "stopped: R2 / L2 + left stick drive by hand")
         run(system)
     except KeyboardInterrupt:

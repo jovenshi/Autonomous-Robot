@@ -10,7 +10,7 @@ Playback goes through the course's USB_SoundController (not modified).
 
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
-news. A voted sign is spoken whenever it appears or changes.
+news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052). A voted sign is spoken whenever it appears or changes.
 
 What the robot does is spoken on each state change, from STATE_PHRASES: the
 most specific key with a phrase, of TURN_LEFT / TURN_RIGHT (the turn's
@@ -36,7 +36,7 @@ import subprocess
 import wave
 import zlib
 
-from robot_types import DRIVE_MODES, State
+from robot_types import DRIVE_MODES, RunMode, State
 from ui.course import course_module
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
@@ -86,7 +86,8 @@ class Announcer:
         if packet is not None:
             location, vote = packet.location, packet.sign_vote
             in_pass = location is not None and location.dist_to_centre_m is not None
-            self._note("zone", location.zone if in_pass else None, speak_first=False)
+            only = self.cfg.DRIVE_SPOKEN_ZONES if packet.mode == RunMode.DRIVE else None
+            self._note("zone", location.zone if in_pass else None, speak_first=False, only=only)
             self._note("sign", vote.sign if vote is not None else None, speak_first=True)
             self._note_action(packet)
         self._play_next(now)
@@ -97,10 +98,11 @@ class Announcer:
             self.player.close()
             self.player = None
 
-    def _note(self, kind, value, speak_first):
+    def _note(self, kind, value, speak_first, only=None):
         # A new zone or voted sign queues its phrase; None (no pass, vote
         # cleared) is silent but lets the same value be spoken again later.
         # speak_first False: a value right after None only sets the baseline.
+        # only: the member names spoken (None: all); the rest are silent.
         previous = self.last[kind]
         if value == previous:
             return
@@ -108,7 +110,7 @@ class Announcer:
         if previous is None and not speak_first:
             return
         key = (kind, value.name) if value is not None else None
-        if key in self.clips:
+        if key in self.clips and (only is None or value.name in only):
             self.pending = [p for p in self.pending if p[0] != kind] + [key]
 
     def _note_action(self, packet):

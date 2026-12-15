@@ -15,9 +15,11 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import config  # noqa: E402
+import main  # noqa: E402
 from behavior.state_machine import Behaviour  # noqa: E402
-from robot_types import ImuSample, LaneEstimate, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
-from test_intersection_quiz import B, ORDER, ROAD_AHEAD, loc, mid, run_quiz  # noqa: E402
+from robot_types import Frame, ImuSample, LaneEstimate, RoadYaw, SignType, SignVote, State, UiCommand  # noqa: E402
+from test_intersection_quiz import (B, ORDER, ROAD_AHEAD, loc, mid, run_quiz, strips_shown,  # noqa: E402
+                                    whole_pass_strips)
 
 
 def vote(sign):
@@ -546,12 +548,11 @@ class FixedVoter:
 
 
 def test_drive_run_crosses_a_straight_junction(capsys, tmp_path):
-    # DRIVE shows, speaks and prints each zone as the quiz does, with no
-    # judging pause.
+    # DRIVE shows and prints each zone as the quiz does, with no judging
+    # pause, and speaks Entering and Exiting (decision 052).
     import queue
     from test_main import drain
     from test_operator import ready
-    from ui.panels import zone_label
     ui_q = queue.Queue()
     zones, states, s_end, paused = run_quiz(-1.6, 40.0, capsys, mode=UiCommand.MODE_DRIVE,
                                             voter=FixedVoter(SignType.STRAIGHT), ui_q=ui_q)
@@ -563,22 +564,16 @@ def test_drive_run_crosses_a_straight_junction(capsys, tmp_path):
     reported = [line.split("  (")[0] for line in out.splitlines() if line.startswith("Zone: ")]
     assert reported == [f"Zone: {config.ZONE_PHRASES[z.name]}" for z in ORDER[1:]]
     packets = drain(ui_q)
-    shown = [zone_label(p, config) for p in packets]
-    shown = [z for i, z in enumerate(shown) if z is not None and (i == 0 or z != shown[i - 1])]
-    assert shown == [f"Zone: {config.ZONE_PHRASES[z.name]}" for z in ORDER]   # the banner
+    assert strips_shown(packets) == whole_pass_strips()             # the banner's strip
     ann, player = ready(tmp_path)
     for p in packets:
         ann.update(p, p.t)
     for t in range(10):
         ann.update(packets[-1], packets[-1].t + 1 + t)          # let the last phrase play
-    order = [f"zone_{z.name}" for z in ORDER[1:]]
-    spoken = [z for z in player.played if z.startswith("zone_")]
-    # one phrase at a time: a short zone can be replaced while it waits
-    assert spoken[0] == "zone_READ_SIGN" and spoken[-1] == "zone_CONTINUE"
-    assert [order.index(z) for z in spoken] == sorted(order.index(z) for z in spoken)
+    # decision 052: only Entering and Exiting are spoken in DRIVE, neither replaced;
     # what it does (decision 045): straight on as it drives, then the lane back
-    actions = [p for p in player.played if p.startswith("state_")]
-    assert actions == ["state_CROSS", "state_LANE_FOLLOW_FROM_REACQUIRE"]
+    assert [p for p in player.played if not p.startswith("sign_")] == \
+        ["state_CROSS", "zone_ENTERING", "zone_EXITING", "state_LANE_FOLLOW_FROM_REACQUIRE"]
 
 
 def test_drive_run_pauses_at_the_pause_zone_then_crosses(capsys):
@@ -601,6 +596,48 @@ def test_drive_run_holds_a_sign_seen_only_early(capsys):
     assert State.STOP_HOLD in states and State.SAFE_STOP not in states
     assert voter.calls > 10                                    # it was read on past the drop
     assert "DECIDE: PAUSE" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("second, action", [(None, "RIGHT"), (SignType.STRAIGHT, "STRAIGHT")])
+def test_stop_then_start_clears_the_last_runs_sign_pass_and_road(capsys, second, action):
+    # Station 4: one junction per run, then STOP (R1) and the robot is carried
+    # back. The next run keeps nothing of the last: not its held LEFT (with no
+    # sign read now, DEFAULT_ACTION turns right), not its pass, not its road
+    # direction.
+    from test_intersection_quiz import MPS_PER_UNIT, junction_scene, make_quiz_system, process_front_frame
+    from test_state_machine import imu
+    voter = FixedVoter(SignType.LEFT)
+    sys_ = make_quiz_system(voter)
+    sys_.imu = object()                                        # an IMU is fitted
+    clock = {"t": 1.0, "s": -1.6, "seq": 0}
+
+    def loop(commands=()):
+        clock["t"] += 1.0 / config.CONTROL_HZ
+        clock["seq"] += 1
+        for command in commands:
+            sys_.commands.put(command)
+        frame = Frame(junction_scene(clock["s"]), clock["t"], clock["seq"], "front")
+        sys_.front_slot.set(process_front_frame(frame, False, config))
+        sys_.imu_slot.set(imu(t=clock["t"]))
+        main.control_step(sys_, clock["t"])
+        clock["s"] += sys_.last_drive.speed * MPS_PER_UNIT / config.CONTROL_HZ
+        return sys_.behaviour
+
+    beh = loop([UiCommand.START])
+    while beh.state != State.APPROACH:
+        beh = loop()
+    assert beh._pass_sign.sign == SignType.LEFT and beh.location.dist_to_centre_m is not None
+    assert sys_.road_yaw.get().valid
+    assert loop([UiCommand.STOP]).state == State.IDLE
+    voter.sign, clock["s"] = second, -1.6                      # a new sign (or none); carried back
+    voter.loops = None if second is not None else 0
+    capsys.readouterr()
+    beh = loop([UiCommand.START])
+    assert beh.state == State.LANE_FOLLOW and beh._pass_sign is None
+    assert sys_.locator.s is None and not sys_.road_yaw.get().valid
+    while beh.state in (State.LANE_FOLLOW, State.APPROACH):
+        beh = loop()
+    assert f"DECIDE: {action}" in capsys.readouterr().out
 
 
 ESTIMATE_SHORT_M = 0.08    # the location estimate reads this much short near the centre (TURN_PIVOT_S_M)

@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import config  # noqa: E402
 from robot_types import LocationObs, RunMode, SignType, SignVote, State, UiCommand, Zone  # noqa: E402
+from test_intersection_quiz import ORDER  # noqa: E402
 from test_ui import bare_packet, screen_at, tap  # noqa: E402
 from ui import announcer as announcer_mod  # noqa: E402
 from ui.announcer import Announcer, render_phrase, wav_seconds  # noqa: E402
@@ -348,10 +349,10 @@ def test_actions_are_spoken_in_drive_modes_only(tmp_path, mode, spoken):
 
 def test_action_phrase_goes_before_a_waiting_zone(tmp_path):
     ann, player = ready(tmp_path)
-    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.CONTINUE)), 9.0)
-    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.READ_SIGN)), 10.0)    # playing
-    ann.update(bare_packet(state=State.APPROACH, location=loc(Zone.PAUSE)), 10.1)        # waits
-    ann.update(bare_packet(state=State.STOP_HOLD, location=loc(Zone.PAUSE)), 10.2)       # waits, goes first
+    ann.update(bare_packet(mode=EVERY_ZONE, state=State.APPROACH, location=loc(Zone.CONTINUE)), 9.0)
+    ann.update(bare_packet(mode=EVERY_ZONE, state=State.APPROACH, location=loc(Zone.READ_SIGN)), 10.0)    # playing
+    ann.update(bare_packet(mode=EVERY_ZONE, state=State.APPROACH, location=loc(Zone.PAUSE)), 10.1)        # waits
+    ann.update(bare_packet(mode=EVERY_ZONE, state=State.STOP_HOLD, location=loc(Zone.PAUSE)), 10.2)       # waits, goes first
     for t in (11.0, 12.0, 13.0):
         ann.update(None, t)
     assert player.played == ["zone_READ_SIGN", "state_STOP_HOLD", "zone_PAUSE"]
@@ -384,30 +385,48 @@ def test_every_safe_stop_reason_has_a_phrase():
     assert reasons <= set(config.STOP_REASON_PHRASES), reasons - set(config.STOP_REASON_PHRASES)
 
 
+EVERY_ZONE = RunMode.LANE_CENTRE         # a mode that speaks every zone (DRIVE: decision 052)
+
+
+def test_drive_speaks_only_its_zones_but_every_mode_else_speaks_all(tmp_path):
+    # Decision 052: DRIVE speaks DRIVE_SPOKEN_ZONES (Entering and Exiting);
+    # the quiz and Lane Centering every zone.
+    for mode in (RunMode.DRIVE, RunMode.QUIZ_INTERSECTION, RunMode.LANE_CENTRE):
+        ann, player = ready(tmp_path)
+        for i, zone in enumerate(ORDER):
+            ann.update(bare_packet(mode=mode, location=loc(zone)), 10.0 + 3 * i)
+        ann.update(None, 40.0)
+        every = [f"zone_{z.name}" for z in ORDER[1:]]
+        if mode == RunMode.DRIVE:
+            assert player.played == ["zone_ENTERING", "zone_EXITING"]
+        else:
+            assert player.played == every, mode
+
+
 def test_zone_changes_are_spoken_in_order(tmp_path):
     # The first zone of a pass (Continue travel, before Read the sign) is the
     # baseline, not news; no pass at all is silent.
     ann, player = ready(tmp_path)
-    ann.update(bare_packet(location=loc(Zone.CONTINUE, None)), 8.0)       # no pass yet
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.CONTINUE, None)), 8.0)       # no pass yet
     zones = (Zone.CONTINUE, Zone.READ_SIGN, Zone.READ_SIGN, Zone.PAUSE, Zone.ENTERING)
     for i, zone in enumerate(zones):
-        ann.update(bare_packet(location=loc(zone)), 10.0 + 2 * i)
-    ann.update(bare_packet(location=None), 20.0)
+        ann.update(bare_packet(mode=EVERY_ZONE, location=loc(zone)), 10.0 + 2 * i)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=None), 20.0)
     assert player.played == ["zone_READ_SIGN", "zone_PAUSE", "zone_ENTERING"]
 
 
 def test_a_pass_starting_mid_zone_is_not_announced_until_it_changes(tmp_path):
     ann, player = ready(tmp_path)
-    ann.update(bare_packet(location=loc(Zone.READ_SIGN)), 10.0)
-    ann.update(bare_packet(location=loc(Zone.PAUSE)), 12.0)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN)), 10.0)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.PAUSE)), 12.0)
     assert player.played == ["zone_PAUSE"]
 
 
 def test_phrases_never_overlap(tmp_path):
     # Zone and sign in one packet: the sign waits for the zone's length + gap.
     ann, player = ready(tmp_path)
-    ann.update(bare_packet(location=loc(Zone.CONTINUE)), 9.0)            # pass baseline
-    packet = bare_packet(location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT))
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.CONTINUE)), 9.0)            # pass baseline
+    packet = bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT))
     ann.update(packet, 10.0)
     assert player.played == ["zone_READ_SIGN"]
     ann.update(packet, 10.0 + 0.5 + config.AUDIO_GAP_S - 0.01)
@@ -418,11 +437,11 @@ def test_phrases_never_overlap(tmp_path):
 
 def test_newer_value_replaces_one_still_waiting(tmp_path):
     ann, player = ready(tmp_path)
-    ann.update(bare_packet(location=loc(Zone.CONTINUE)), 9.0)            # pass baseline
-    ann.update(bare_packet(location=loc(Zone.READ_SIGN)), 10.0)
-    ann.update(bare_packet(location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.LEFT)), 10.1)
-    ann.update(bare_packet(location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT)), 10.2)
-    ann.update(bare_packet(location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT)), 11.0)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.CONTINUE)), 9.0)            # pass baseline
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN)), 10.0)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.LEFT)), 10.1)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT)), 10.2)
+    ann.update(bare_packet(mode=EVERY_ZONE, location=loc(Zone.READ_SIGN), sign_vote=vote(SignType.RIGHT)), 11.0)
     assert player.played == ["zone_READ_SIGN", "sign_RIGHT"]
 
 

@@ -135,6 +135,21 @@ def test_front_image_carries_the_robots_behaviour_box(tmp_path):
     assert pb.draw().shape == (480, 800, 3)
 
 
+def test_telemetry_draws_the_robots_zone_strip(tmp_path):
+    # Decision 052: the banner's zone strip, from the loop log's zone and s.
+    pb = rs.Playback(make_recording(tmp_path), config, clock=Clock())
+    pb.index = 5
+    pb._process()
+    assert pb._zone_and_s() == ("", None)
+    without = pb.draw()[rs.TELEMETRY_RECT[1] + 24:rs.TELEMETRY_RECT[1] + 44, rs.TELEMETRY_RECT[0]:]
+    pb.index = 15
+    pb._process()
+    assert pb._zone_and_s() == ("READ_SIGN", -0.9)
+    with_strip = pb.draw()[rs.TELEMETRY_RECT[1] + 24:rs.TELEMETRY_RECT[1] + 44, rs.TELEMETRY_RECT[0]:]
+    assert (with_strip == rs.YELLOW).all(axis=2).sum() > 100       # the current zone's cell
+    assert (without == rs.YELLOW).all(axis=2).sum() == 0
+
+
 def test_without_loop_log_shows_the_replays_own_numbers(tmp_path):
     pb = rs.Playback(make_recording(tmp_path, with_log=False, with_side=False), config,
                      clock=Clock())

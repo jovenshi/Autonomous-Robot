@@ -111,7 +111,8 @@ def draw_header(img, rect, packet):
 
 def draw_status_banner(img, rect, packet, cfg):
     # The run mode on every view ("Sign Reading", ...), and on the right
-    # the zone during a junction pass (DRIVE and the intersection quiz), else the voted sign.
+    # the zone strip during a junction pass (every mode with a location;
+    # decision 052), else the voted sign.
     x, y, w, h = rect
     img[y:y + h, x:x + w] = PANEL
     cv2.line(img, (x, y + h - 1), (x + w, y + h - 1), LINE, 1)
@@ -125,9 +126,13 @@ def draw_status_banner(img, rect, packet, cfg):
         cv2.circle(img, (rx, y + h // 2), 6, RED, -1, cv2.LINE_AA)
         draw_text(img, f"REC {rec_time(packet.recording, packet.t)}", (rx + 12, y + h - 9), 18,
                   RED, bold=True)
-    zone = zone_label(packet, cfg)
-    if zone is not None:
-        draw_text(img, zone, (x + w - 12, y + h - 9), 20, YELLOW, bold=True, align="right")
+    loc = packet.location
+    if loc is not None and loc.dist_to_centre_m is not None:
+        left = x + 12 + text_width(label, 20, bold=True) + 16
+        if packet.recording is not None:
+            left += 22 + 12 + text_width(f"REC {rec_time(packet.recording, packet.t)}", 18, bold=True)
+        draw_zone_strip(img, (left, y + 3, x + w - 8 - left, h - 7), loc.zone.name,
+                        -loc.dist_to_centre_m, cfg)
         return
     vote = packet.sign_vote
     if vote is not None:
@@ -141,12 +146,47 @@ def rec_time(rec, now):
     return f"{s // 60}:{s % 60:02d}"
 
 
-def zone_label(packet, cfg):
-    # "Zone: Turn zone" during a junction pass, else None.
-    loc = packet.location
-    if loc is None or loc.dist_to_centre_m is None:
-        return None
-    return f"Zone: {cfg.ZONE_PHRASES[loc.zone.name]}"
+STRIP_ZONES = ("READ_SIGN", "PAUSE", "ENTERING", "TURN", "EXITING", "CONTINUE")   # a pass, in driving order
+
+
+def zone_strip(zone, s):
+    # A junction pass's zones (names, STRIP_ZONES) -> [(name, "done" | "now" |
+    # "todo")], decision 052. Zones only move forward, so every zone before
+    # the current one was passed, even one shown too briefly to read or
+    # skipped. CONTINUE before the junction (s < 0) is the pass's start:
+    # nothing passed yet, none current.
+    now = -1 if zone == "CONTINUE" and s is not None and s < 0 else STRIP_ZONES.index(zone)
+    return [(name, "done" if i < now else "now" if i == now else "todo")
+            for i, name in enumerate(STRIP_ZONES)]
+
+
+def draw_zone_strip(img, rect, zone, s, cfg):
+    # The pass as six cells (ZONE_STRIP_LABELS): the current one filled
+    # yellow, passed ones green with a tick, the rest muted. The label size
+    # shrinks to fit the cells (the robot's banner and replay's panel).
+    x, y, w, h = rect
+    cells = zone_strip(zone, s)
+    cell_w = w // len(cells)
+    labels = [cfg.ZONE_STRIP_LABELS[name] for name, _ in cells]
+    size = 16
+    while size > 10 and max(text_width(t, size, bold=True) for t in labels) > cell_w - 16:
+        size -= 1
+    for i, ((_, status), text) in enumerate(zip(cells, labels)):
+        cx = x + i * cell_w
+        mid = cx + cell_w // 2
+        base = y + (h + size * 7 // 10) // 2
+        if status == "now":
+            cv2.rectangle(img, (cx + 1, y), (cx + cell_w - 2, y + h - 1), YELLOW, -1)
+            draw_text(img, text, (mid, base), size, PANEL, bold=True, align="centre")
+        elif status == "done":
+            tw = text_width(text, size, bold=True)
+            tx = mid - (tw + 10) // 2
+            ty = y + h // 2
+            cv2.polylines(img, [np.array([(tx, ty), (tx + 3, ty + 3), (tx + 8, ty - 3)], np.int32)],
+                          False, GREEN, 2, cv2.LINE_AA)
+            draw_text(img, text, (tx + 11, base), size, GREEN, bold=True)
+        else:
+            draw_text(img, text, (mid, base), size, MUTED)
 
 
 def quiz_rows(packet, cfg):

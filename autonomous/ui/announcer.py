@@ -17,8 +17,8 @@ most specific key with a phrase, of TURN_LEFT / TURN_RIGHT (the turn's
 direction), <state>_FROM_<last state> and <state>. So TURN says which way,
 CROSS after STOP_HOLD says "Continuing" and plain CROSS "Going straight",
 REACQUIRE after TURN "Turn complete", LANE_FOLLOW after REACQUIRE "Lane
-reacquired", and a state with no phrase (LANE_FOLLOW at a run's start) is
-silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
+reacquired" (not in DRIVE: DRIVE_SILENT_STATES, decision 056), and a state
+with no phrase (LANE_FOLLOW at a run's start) is silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
 reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
 spoken in DRIVE and LANE_CENTRE only (DRIVE_MODES), except SAFE_STOP and
 FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
@@ -140,6 +140,8 @@ class Announcer:
             key = ("state", "RECOVERING")
         self.last_state, self.last_recovering = state, packet.recovering
         if key is None or key not in self.clips:
+            return
+        if packet.mode == RunMode.DRIVE and key[1] in self.cfg.DRIVE_SILENT_STATES:
             return
         if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
             self.pending.append(key)

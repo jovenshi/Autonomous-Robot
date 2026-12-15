@@ -1004,7 +1004,7 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 | → CROSS (STRAIGHT, as it drives on) | Going straight | `CROSS` |
 | STOP_HOLD → CROSS | Continuing | `CROSS_FROM_STOP_HOLD` |
 | TURN → REACQUIRE | Turn complete | `REACQUIRE_FROM_TURN` |
-| REACQUIRE → LANE_FOLLOW | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
+| REACQUIRE → LANE_FOLLOW (not in DRIVE: `DRIVE_SILENT_STATES`, decision 056) | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
 | the recovery pivot starts (`UiPacket.recovering`) | Recovering to centre | `RECOVERING` |
 | → SEARCH | Searching for the lane | `SEARCH` |
 | SEARCH → LANE_FOLLOW | Lane found | `LANE_FOLLOW_FROM_SEARCH` |
@@ -1050,8 +1050,8 @@ newer one replaces it. The quiz's judging pause leaves time for each zone's
 phrase. DRIVE has none, and speaks only Entering and Exiting, so neither is
 replaced: on a straight pass at 0.3, simulated with the robot's WAVs, "Going
 straight" starts with CROSS, "Entering intersection" about 1.0 s into its
-1.5 s zone and "Exiting intersection" about 0.8 s into its 1.0 s zone, then
-"Lane reacquired" about 1.7 s after the lane is back (decision 052).
+1.5 s zone and "Exiting intersection" about 0.8 s into its 1.0 s zone
+(decision 052); the lane coming back is silent in DRIVE (decision 056).
 LANE_CENTRE speaks every zone with no judging pause: the zone phrases
 (1.0-1.8 s) outlast the short zones (PAUSE 0.35 s, TURN 0.5 s, EXITING 1.0 s),
 so Entering is spoken about 1.3 s late and Turn zone and Exiting are replaced
@@ -1217,6 +1217,7 @@ or the course; start values are marked; `None` means not measured.
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
 | `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
+| `DRIVE_SILENT_STATES` | LANE_FOLLOW_FROM_REACQUIRE: `STATE_PHRASES` keys not spoken in DRIVE; the owner's policy (decision 056) | speech |
 | `F1_INTERVAL_S`, `F1_DIR`, `F1_FILES`, `F1_VOLUME` | (8, 15) s; "f1"; the owner's WAVs by name; 0.7. The owner's policy values (decisions 054, 055) | Station 2's F1 sounds |
 | `OFF_CENTRE_M`, `OFF_CENTRE_S`, `CENTRED_M`, `CENTRED_S` | 0.05 m for 0.3 s; 0.025 m for 0.5 s: Lane Centering's offset phrases. Start values, not measured (decision 053) | speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |

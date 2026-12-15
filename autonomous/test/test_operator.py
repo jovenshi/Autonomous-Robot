@@ -302,14 +302,14 @@ def test_actions_are_spoken_through_a_turn(tmp_path):
                                       (State.TURN, {"turn_direction": -1}), (State.REACQUIRE, {}),
                                       (State.LANE_FOLLOW, {}), (State.APPROACH, {}),
                                       (State.TURN, {"turn_direction": 1})])
-    assert played == ["state_TURN_RIGHT", "state_REACQUIRE_FROM_TURN", "state_LANE_FOLLOW_FROM_REACQUIRE",
-                      "state_TURN_LEFT"]
+    # Lane reacquired is not spoken in DRIVE (decision 056).
+    assert played == ["state_TURN_RIGHT", "state_REACQUIRE_FROM_TURN", "state_TURN_LEFT"]
 
 
 def test_pause_then_continuing_and_going_straight(tmp_path):
     pause = states_spoken(tmp_path, [(State.APPROACH, {}), (State.STOP_HOLD, {}), (State.CROSS, {}),
                                      (State.REACQUIRE, {}), (State.LANE_FOLLOW, {})])
-    assert pause == ["state_STOP_HOLD", "state_CROSS_FROM_STOP_HOLD", "state_LANE_FOLLOW_FROM_REACQUIRE"]
+    assert pause == ["state_STOP_HOLD", "state_CROSS_FROM_STOP_HOLD"]
     straight = states_spoken(tmp_path, [(State.APPROACH, {}), (State.CROSS, {}), (State.REACQUIRE, {})])
     assert straight == ["state_CROSS"]                      # spoken as it drives on; REACQUIRE silent
 

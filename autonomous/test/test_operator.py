@@ -92,7 +92,8 @@ def test_each_button_sends_its_command(pad):
     gamepad, ps5 = pad
     assert press(gamepad, ps5, "reqTriangle") == [UiCommand.RECORD]     # decision 050
     assert press(gamepad, ps5, "reqOptions") == [UiCommand.NEXT_VIEW]
-    for freed in ("reqCircle", "reqSquare", "reqL1"):           # not in PS5_BUTTONS
+    assert press(gamepad, ps5, "reqSquare") == [UiCommand.MODE_DRIVE_PAUSED]   # decision 057
+    for freed in ("reqCircle", "reqL1"):                        # not in PS5_BUTTONS
         assert press(gamepad, ps5, freed) == []
 
 

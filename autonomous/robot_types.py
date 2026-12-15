@@ -88,6 +88,7 @@ class UiCommand(Enum):
     MODE_SIGNS = auto()
     MODE_MANUAL = auto()       # Station 2: Manual Course
     MODE_LANE = auto()         # Station 3: Lane Centering
+    MODE_DRIVE_PAUSED = auto() # Drive with Pauses (decision 057)
     RECORD = auto()            # not recording: record and START; recording: STOP (ends both)
 
 
@@ -108,11 +109,13 @@ class RunMode(Enum):
     QUIZ_SIGNS = auto()
     MANUAL_COURSE = auto()     # Station 2: hand driving only (decision 050)
     LANE_CENTRE = auto()       # Station 3: lane centring and the end mat (decision 050)
+    DRIVE_PAUSED = auto()      # DRIVE with the quiz's judging pause, none in TURN (decision 057)
 
 
 # Modes driven on DRIVE's path: DECIDE at each junction, and what the robot
 # does spoken (decision 045). LANE_CENTRE decides CROSS at every one (051).
-DRIVE_MODES = (RunMode.DRIVE, RunMode.LANE_CENTRE)
+# DRIVE_PAUSED is DRIVE with a judging pause at each zone change (057).
+DRIVE_MODES = (RunMode.DRIVE, RunMode.LANE_CENTRE, RunMode.DRIVE_PAUSED)
 
 
 class Surface(Enum):

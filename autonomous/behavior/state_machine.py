@@ -24,7 +24,8 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
-has no judging pause. LANE_CENTRE (Station 3, decision 051) runs on DRIVE's
+has no judging pause. DRIVE_PAUSED (decision 057) is DRIVE with the same
+pause at each zone change, except those met in TURN. LANE_CENTRE (Station 3, decision 051) runs on DRIVE's
 path (DRIVE_MODES) with no signs read and DECIDE always CROSS. QUIZ_SIGNS and
 MANUAL_COURSE stay in IDLE. A lane lost in LANE_FOLLOW
 or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
@@ -40,13 +41,17 @@ _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
                   UiCommand.MODE_INTERSECTION: RunMode.QUIZ_INTERSECTION,
                   UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS,
                   UiCommand.MODE_MANUAL: RunMode.MANUAL_COURSE,
-                  UiCommand.MODE_LANE: RunMode.LANE_CENTRE}
+                  UiCommand.MODE_LANE: RunMode.LANE_CENTRE,
+                  UiCommand.MODE_DRIVE_PAUSED: RunMode.DRIVE_PAUSED}
 # Modes that never start a run: the robot stays in IDLE, driven by hand if at all.
 _NO_START_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE)
 # Modes with no location service: Behaviour.location is None.
 _NO_LOCATION_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE)
 
 _MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS, State.SEARCH)
+# Modes with a judging pause of ZONE_PAUSE_S at each zone change while moving;
+# DRIVE_PAUSED starts none in TURN (decision 057).
+_JUDGING_PAUSE_MODES = (RunMode.QUIZ_INTERSECTION, RunMode.DRIVE_PAUSED)
 # States that steer from IMU yaw: a stale IMU stops the robot only here.
 _IMU_STEER_STATES = (State.TURN, State.CROSS, State.FINISHED, State.SEARCH)
 # States where the end of the course is looked for (decision 041): never TURN,
@@ -245,7 +250,8 @@ class Behaviour:
             self._moving_s += max(0.0, now - self._last_step_t)
         self._last_step_t = now
         zone = self.location.zone if self.location is not None else None
-        if (self.mode == RunMode.QUIZ_INTERSECTION and self.state in _MOVING_STATES
+        if (self.mode in _JUDGING_PAUSE_MODES and self.state in _MOVING_STATES
+                and not (self.mode == RunMode.DRIVE_PAUSED and self.state == State.TURN)
                 and zone is not None and self._zone is not None and zone != self._zone):
             self._pause_until = now + self.cfg.ZONE_PAUSE_S
         self._zone = zone
@@ -387,8 +393,8 @@ class Behaviour:
         # advance to TURN_LEFT_PIVOT1_S_M, pivot to TURN_LEFT_PIVOT1_DEG,
         # drive the timed diagonal along it, pivot to the target. A pivot
         # ends when turn_done settles (017), within TURN_TIMEOUT_S of its
-        # start (010); the advance is capped by TURN_ADVANCE_MAX_S from TURN
-        # entry (007). With TURN_SIDE_ASSIST_ENABLED (assist (b), decision
+        # start (010); the advance is capped by TURN_ADVANCE_MAX_S of driving
+        # from TURN entry (007; DRIVE_PAUSED's Pause-zone stop runs into it, 057). With TURN_SIDE_ASSIST_ENABLED (assist (b), decision
         # 035) the advance ends on the side camera's line instead (_advance_end).
         # Then REACQUIRE, main turning road_yaw (after_turn).
         phase = self.turn_phase
@@ -415,7 +421,7 @@ class Behaviour:
             else:
                 self._set_phase("pivot", self.yaw_target_deg, now)
             print(f"TURN: {self.turn_phase} at s {s:+.2f} ({by})")
-        elif now - self.state_t > cfg.TURN_ADVANCE_MAX_S:
+        elif self._moving_s > cfg.TURN_ADVANCE_MAX_S:     # pauses not counted (057)
             self._fault = "advance did not reach the junction centre"
             return State.SAFE_STOP
         return State.TURN
@@ -668,7 +674,7 @@ class Behaviour:
             self._stop_done = False        # a new run or a new junction
         if state == State.IDLE:
             self._pass_sign, self._pass_decided = None, False
-        if state not in _MOVING_STATES:
+        if state not in _MOVING_STATES + (State.DECIDE,):   # DECIDE: the Pause zone's stop goes on (057)
             self._pause_until, self.paused = None, False
         if state in (State.LANE_FOLLOW, State.REACQUIRE):
             self._lane_seen_t = now        # fresh grace period on start and after CROSS
@@ -691,14 +697,15 @@ class Behaviour:
         # Signs are read all the time in QUIZ_SIGNS, and through a whole
         # intersection quiz run (READ_SIGN starts when the sign leaves the
         # view, so it must be watched from the start); in DRIVE over the
-        # reading window of each pass (_reading_signs, decision 024); never
+        # reading window of each pass (_reading_signs, decision 024; DRIVE_PAUSED
+        # too, 057); never
         # in the other modes (MANUAL_COURSE, LANE_CENTRE: decision 051).
         if self.mode == RunMode.QUIZ_SIGNS:
             on = True
         elif self.mode == RunMode.QUIZ_INTERSECTION:
             on = self.state in _MOVING_STATES
         else:
-            on = self.mode == RunMode.DRIVE and self._reading_signs()
+            on = self.mode in (RunMode.DRIVE, RunMode.DRIVE_PAUSED) and self._reading_signs()
         self._set_flag(self.signs_enabled, on)
 
     @staticmethod

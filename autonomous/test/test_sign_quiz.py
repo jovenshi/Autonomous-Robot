@@ -245,9 +245,9 @@ def test_mode_and_sign_changes_are_printed(model, capsys):
 def test_mode_keys_and_link_forwarding():
     screen, _ = screen_at(0.0)
     sent = [screen.handle_input([key(k)])
-            for k in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5)]
+            for k in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6)]
     assert sent == [UiCommand.MODE_DRIVE, UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS,
-                    UiCommand.MODE_MANUAL, UiCommand.MODE_LANE]
+                    UiCommand.MODE_MANUAL, UiCommand.MODE_LANE, UiCommand.MODE_DRIVE_PAUSED]
     q = queue.Queue()
     for command in sent + [UiCommand.NEXT_VIEW]:
         q.put(command)
@@ -263,6 +263,7 @@ def test_banner_names_the_mode_on_every_view(view):
     assert not np.array_equal(images[RunMode.QUIZ_SIGNS], images[RunMode.QUIZ_INTERSECTION])
     assert not np.array_equal(images[RunMode.MANUAL_COURSE], images[RunMode.LANE_CENTRE])
     assert not np.array_equal(images[RunMode.LANE_CENTRE], images[RunMode.DRIVE])
+    assert not np.array_equal(images[RunMode.DRIVE_PAUSED], images[RunMode.DRIVE])
     with_sign = screen.draw(bare_packet(mode=RunMode.QUIZ_SIGNS,
                                         sign_vote=SignVote(SignType.LEFT, None, 0.0)), view)
     assert not np.array_equal(with_sign[:BANNER_H, :640], images[RunMode.QUIZ_SIGNS])

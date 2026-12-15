@@ -10,17 +10,19 @@ Playback goes through the course's USB_SoundController (not modified).
 
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
-news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052). A voted sign is spoken whenever it appears or changes.
+news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052);
+Drive with Pauses speaks every zone, as the quiz does (057). A voted sign is spoken whenever it appears or changes.
 
 What the robot does is spoken on each state change, from STATE_PHRASES: the
 most specific key with a phrase, of TURN_LEFT / TURN_RIGHT (the turn's
 direction), <state>_FROM_<last state> and <state>. So TURN says which way,
 CROSS after STOP_HOLD says "Continuing" and plain CROSS "Going straight",
 REACQUIRE after TURN "Turn complete", LANE_FOLLOW after REACQUIRE "Lane
-reacquired" (not in DRIVE: DRIVE_SILENT_STATES, decision 056), and a state
+reacquired" (not in DRIVE or DRIVE_PAUSED: DRIVE_SILENT_STATES, decisions
+056, 057), and a state
 with no phrase (LANE_FOLLOW at a run's start) is silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
 reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
-spoken in DRIVE and LANE_CENTRE only (DRIVE_MODES), except SAFE_STOP and
+spoken in DRIVE, LANE_CENTRE and DRIVE_PAUSED only (DRIVE_MODES), except SAFE_STOP and
 FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
 / right past OFF_CENTRE_M, then Centred within CENTRED_M (decision 053). update()
 sees every packet (ui/screen.py), so no state change is missed.
@@ -141,7 +143,7 @@ class Announcer:
         self.last_state, self.last_recovering = state, packet.recovering
         if key is None or key not in self.clips:
             return
-        if packet.mode == RunMode.DRIVE and key[1] in self.cfg.DRIVE_SILENT_STATES:
+        if packet.mode in (RunMode.DRIVE, RunMode.DRIVE_PAUSED) and key[1] in self.cfg.DRIVE_SILENT_STATES:
             return
         if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
             self.pending.append(key)

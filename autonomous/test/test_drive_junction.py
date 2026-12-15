@@ -645,7 +645,7 @@ LEFT_PIVOT1_SHORT_M = 0.01 # ... and at the left turn's pivot 1 (decision 039: t
 
 
 def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, diagonal_factor=1.0,
-             turn_err_deg=0.0, start_x=-1.6, drive_on_s=0.0):
+             turn_err_deg=0.0, start_x=-1.6, drive_on_s=0.0, mode=UiCommand.MODE_DRIVE):
     # Closed loop through main.control_step on the measured robot model: the
     # camera sees the junction from the robot's true position and heading,
     # with the estimate short_m short; the IMU reads the true yaw (plus
@@ -653,7 +653,8 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     # the whole turn: a road_yaw error); yaw follows
     # tools/lane_sim's Plant; it moves along its heading at the commanded
     # speed (times diagonal_factor in the diagonal). Runs until REACQUIRE
-    # starts, then drive_on_s more (on along the new road). Returns (states, phases seen, poses [(x, y, yaw)], system):
+    # starts, then drive_on_s more (on along the new road). mode: the run
+    # mode's UiCommand. Returns (states, phases seen, poses [(x, y, yaw)], system):
     # x along the old road from the centre, y to its left, yaw + = left.
     import main
     from perception.pipeline import process_front_frame
@@ -663,7 +664,7 @@ def run_turn(sign, seconds=30.0, short_m=ESTIMATE_SHORT_M, pivot1_err_deg=0.0, d
     from tools.lane_sim import Plant
     sys_ = make_quiz_system(FixedVoter(sign))
     sys_.imu = object()                                       # an IMU is fitted
-    sys_.commands.put(UiCommand.MODE_DRIVE)
+    sys_.commands.put(mode)
     sys_.commands.put(UiCommand.START)
     dt = 1.0 / config.CONTROL_HZ
     plant, x, y, yaw, rate, states, phases, poses = Plant(config, dt), start_x, 0.0, 0.0, 0.0, [], [], []

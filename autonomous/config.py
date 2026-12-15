@@ -299,7 +299,7 @@ ZONE_REF_X_M = 0.0              # m ahead of the rear axle of the point whose po
 SIGN_CUT_EDGE_PX = 8            # px (full frame); a sign box this close to the view's edge is being cut off
 SIGN_CUT_READINGS = 2           # sign readings in a row with no box, after one at the edge, that mean the sign is cut off
 FLARE_TO_CENTRE_M = 0.18        # m; MEASURED with tools/replay on junction_1-3 (medians 0.175, 0.195, 0.173): from where the flare test fires to the junction centre (it fires ~0.1 m past where the widening starts at ~0.28 m)
-ZONE_PAUSE_S = 2.0              # s stopped at each zone change, for the judge
+ZONE_PAUSE_S = 2.0              # s stopped at each zone change, for the judge (intersection quiz; Drive with Pauses outside TURN)
 LOCATION_START_FRAMES = 3       # frames in a row with a camera fix before a junction pass begins
 LOCATION_PASS_END_M = 1.0       # m; s at which a pass ends and the tracker waits for the next junction (the quiz drives on in LANE_FOLLOW)
 LOCATION_DR_CONF_M = 0.5        # m travelled (dashes or learned speed) since the last camera fix at which LocationObs.conf reaches 0
@@ -623,6 +623,7 @@ PS5_BUTTONS = {
     "reqArrowUp": "MODE_LANE",       # Station 3
     "reqArrowRight": "MODE_DRIVE",   # Stations 4 and 5
     "reqArrowDown": "MODE_SIGNS",
+    "reqSquare": "MODE_DRIVE_PAUSED",  # Drive with Pauses (decision 057)
     "reqOptions": "NEXT_VIEW",
 }
 # Driving by hand while stopped (IDLE or SAFE_STOP, so in every mode, and all the time
@@ -677,6 +678,7 @@ MODE_LABELS = {                 # RunMode name -> banner on every view
     "QUIZ_SIGNS": "Sign Reading",
     "MANUAL_COURSE": "Manual Course",
     "LANE_CENTRE": "Lane Centering",
+    "DRIVE_PAUSED": "Drive with Pauses",
 }
 SIGN_PHRASES = {                # SignType name -> label shown and spoken
     "LEFT": "Left",
@@ -703,7 +705,7 @@ ZONE_STRIP_LABELS = {           # Zone name -> its cell in the banner's zone str
 DRIVE_SPOKEN_ZONES = ("ENTERING", "EXITING")   # Zone names spoken in DRIVE (every zone is still shown);
                                 # the owner's policy, decision 052. Other modes speak every zone
 DRIVE_SILENT_STATES = ("LANE_FOLLOW_FROM_REACQUIRE",)   # STATE_PHRASES keys not spoken in DRIVE
-                                # (the owner's policy, decision 056); LANE_CENTRE still speaks them
+                                # or DRIVE_PAUSED (the owner's policy, decisions 056, 057); LANE_CENTRE still speaks them
 STATE_PHRASES = {               # spoken on a state change (decisions 041, 045): the most specific key of TURN_LEFT /
                                 # TURN_RIGHT, <state>_FROM_<last state>, <state>; RECOVERING as the pivot back starts.
                                 # DRIVE_MODES only, except SAFE_STOP and FINISHED (ui/announcer.py)

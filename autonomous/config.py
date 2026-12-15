@@ -651,6 +651,22 @@ AUDIO_GAP_S = 0.2               # s; silence between two queued phrases
 # a recording (Triangle); in the loop log, lateral_err_m over time shows how far and how
 # long it is off and when it settles; set the limits so every offset start speaks
 # Correcting once and Centred once, and a plain centred start says neither.
+# Station 2's F1 sounds (decision 054): while Manual Course is selected and the robot is in
+# IDLE, one of F1_FILES at a random moment F1_INTERVAL_S after the last (never the same one
+# twice in a row), never over a phrase. Made at start-up into AUDIO_DIR/F1_DIR (ui/f1_sounds.py)
+# unless the file is already there: a WAV of the same name dropped in is used instead.
+# THE OWNER'S POLICY VALUES, not measurements.
+F1_INTERVAL_S = (10.0, 25.0)    # s; (shortest, longest) from one sound's start to the next
+F1_DIR = "f1"                   # subfolder of AUDIO_DIR
+F1_FILES = {                    # sound -> file name in F1_DIR
+    "ENGINE_FLYBY": "engine_flyby.wav",
+    "GEAR_UPSHIFTS": "gear_upshifts.wav",
+    "WHEEL_GUN": "wheel_gun.wav",
+    "BOX_BOX": "box_box.wav",
+    "START_LIGHTS": "start_lights.wav",
+}
+F1_BOX_BOX_TEXT = "Box box"     # the radio call, spoken by text2wave
+F1_VOLUME = 0.7                 # 0-1, the player's volume for these (phrases: AUDIO_VOLUME); to set by ear
 OFF_CENTRE_M = 0.05             # m; START VALUE
 OFF_CENTRE_S = 0.3              # s; START VALUE
 CENTRED_M = 0.025               # m; START VALUE

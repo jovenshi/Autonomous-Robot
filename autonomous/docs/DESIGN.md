@@ -513,7 +513,7 @@ finds.
 | DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (the banner's zone strip) and printed, as in the quiz, with no judging pause; only Entering and Exiting are spoken (`DRIVE_SPOKEN_ZONES`, decisions 047, 052) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
-| MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050). An F1 sound at a random moment every 10-25 s (decision 054) |
+| MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050). An F1 sound at a random moment every 8-15 s (decision 054) |
 | LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's path (`DRIVE_MODES`): lane following, APPROACH's hold, SEARCH, the recovery pivot and the end of the course as in DRIVE, but no signs read and DECIDE always CROSS (as for a STRAIGHT sign, whatever was read, an empty junction too). No judging pause. Each zone shown, spoken and printed, and what the robot does spoken, as in DRIVE, and an offset from the line: Correcting left / right, then Centred (decisions 050, 051, 053) |
 
 Modes change only in IDLE; DRIVE, Sign Reading and the two station modes are
@@ -1014,13 +1014,15 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 
 **F1 sounds** (Station 2, decision 054): while Manual Course is selected and
 the robot is in IDLE, one of five sounds plays at a random moment
-`F1_INTERVAL_S` (10-25 s) after the last one started, or after the mode was
+`F1_INTERVAL_S` (8-15 s) after the last one started, or after the mode was
 picked, never the same twice in a row: an engine fly-by (Doppler, 3.0 s), three
 gear upshifts (2.3 s), a pit-stop wheel gun (1.1 s), a radio beep and "Box box"
 (1.4 s) and five start-light beeps then a launch (7.3 s). They are made at
 start-up (about 0.4 s, mostly text2wave) into `AUDIO_DIR/F1_DIR`, unless the
 file is there already: one made on an earlier start, or a WAV of the same name
-(`F1_FILES`) dropped in by hand, which is then used instead. They play through
+(`F1_FILES`) dropped in by hand, which is then used instead. A name added to
+`F1_FILES` with no generator is played once its WAV is dropped in, and left out
+until then. They play through
 the announcer's player at `F1_VOLUME` (the phrases' volume is set back straight
 after), only when no phrase is playing or waiting; a phrase that comes during
 one waits for its end. A mode change cuts a sound that is playing.
@@ -1216,7 +1218,7 @@ or the course; start values are marked; `None` means not measured.
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
 | `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
-| `F1_INTERVAL_S`, `F1_DIR`, `F1_FILES`, `F1_BOX_BOX_TEXT`, `F1_VOLUME` | (10, 25) s; "f1"; the five file names; "Box box"; 0.7. The owner's policy values (decision 054) | Station 2's F1 sounds |
+| `F1_INTERVAL_S`, `F1_DIR`, `F1_FILES`, `F1_BOX_BOX_TEXT`, `F1_VOLUME` | (8, 15) s; "f1"; the five file names (more can be added, played only once dropped in); "Box box"; 0.7. The owner's policy values (decision 054) | Station 2's F1 sounds |
 | `OFF_CENTRE_M`, `OFF_CENTRE_S`, `CENTRED_M`, `CENTRED_S` | 0.05 m for 0.3 s; 0.025 m for 0.5 s: Lane Centering's offset phrases. Start values, not measured (decision 053) | speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
 | Annotation colours (`*_COLOUR`) | BGR | overlays |

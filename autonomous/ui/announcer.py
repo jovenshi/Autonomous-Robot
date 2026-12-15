@@ -44,7 +44,7 @@ import zlib
 
 from robot_types import DRIVE_MODES, RunMode, State
 from ui.course import course_module
-from ui.f1_sounds import F1Schedule, make_sound
+from ui.f1_sounds import GENERATED, F1Schedule, make_sound
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
@@ -210,10 +210,14 @@ class Announcer:
     def _prepare_f1(self, folder):
         # Station 2 (decision 054): each F1_FILES sound, made if it isn't in
         # folder yet; a file there already (an earlier start's, or one
-        # dropped in by hand) is used as it is. Failures leave that one out.
+        # dropped in by hand) is used as it is. A name with no generator is
+        # used only once dropped in. Failures leave that one out.
         os.makedirs(folder, exist_ok=True)
         for name, file_name in self.cfg.F1_FILES.items():
             path = os.path.join(folder, file_name)
+            if not os.path.exists(path) and name not in GENERATED:
+                print(f"Announcer: F1 sound {file_name} not in {folder}; drop it in to play it")
+                continue
             try:
                 if not os.path.exists(path):
                     make_sound(name, path, self.cfg, self._render)

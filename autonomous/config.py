@@ -656,9 +656,10 @@ AUDIO_GAP_S = 0.2               # s; silence between two queued phrases
 # twice in a row), never over a phrase. Made at start-up into AUDIO_DIR/F1_DIR (ui/f1_sounds.py)
 # unless the file is already there: a WAV of the same name dropped in is used instead.
 # THE OWNER'S POLICY VALUES, not measurements.
-F1_INTERVAL_S = (10.0, 25.0)    # s; (shortest, longest) from one sound's start to the next
+F1_INTERVAL_S = (8.0, 15.0)     # s; (shortest, longest) from one sound's start to the next
 F1_DIR = "f1"                   # subfolder of AUDIO_DIR
-F1_FILES = {                    # sound -> file name in F1_DIR
+F1_FILES = {                    # sound -> file name in F1_DIR (a WAV). A name with no generator in
+                                # ui/f1_sounds.py is played only if its file is dropped in
     "ENGINE_FLYBY": "engine_flyby.wav",
     "GEAR_UPSHIFTS": "gear_upshifts.wav",
     "WHEEL_GUN": "wheel_gun.wav",

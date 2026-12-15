@@ -21,7 +21,8 @@ reacquired", and a state with no phrase (LANE_FOLLOW at a run's start) is
 silent. RECOVERING is spoken as the recovery pivot starts. SAFE_STOP speaks its
 reason's STOP_REASON_PHRASES entry, else STATE_PHRASES' SAFE_STOP. These are
 spoken in DRIVE and LANE_CENTRE only (DRIVE_MODES), except SAFE_STOP and
-FINISHED (every mode). update()
+FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
+/ right past OFF_CENTRE_M, then Centred within CENTRED_M (decision 053). update()
 sees every packet (ui/screen.py), so no state change is missed.
 
 One phrase at a time: USB_SoundController starts each sound at once on a free
@@ -57,6 +58,8 @@ class Announcer:
         self.busy_until = 0.0
         self.last = {"zone": None, "sign": None}
         self.last_state, self.last_recovering = None, False
+        self.offset = None               # Lane Centering: +1 / -1 once Correcting was said, None when centred
+        self._offset_t = None            # when the lateral first met the limit now waited for
 
     def prepare(self):
         # Renders missing WAVs, then opens the sound player. Any failure is
@@ -90,6 +93,7 @@ class Announcer:
             self._note("zone", location.zone if in_pass else None, speak_first=False, only=only)
             self._note("sign", vote.sign if vote is not None else None, speak_first=True)
             self._note_action(packet)
+            self._note_offset(packet)
         self._play_next(now)
 
     def close(self):
@@ -126,6 +130,40 @@ class Announcer:
         if key is None or key not in self.clips:
             return
         if packet.mode in DRIVE_MODES or key[0] == "stop" or key[1] in _EVERY_MODE:
+            self.pending.append(key)
+
+    def _note_offset(self, packet):
+        # Lane Centering (decision 053): Correcting left / right once the lane
+        # lateral is past OFF_CENTRE_M for OFF_CENTRE_S (+ = right of the line:
+        # it steers left), then Centred once within CENTRED_M for CENTRED_S.
+        # Only in LANE_FOLLOW outside a pass and not pivoting back; anywhere
+        # else it starts again, silent. A packet with no lateral changes nothing.
+        cfg, loc, lane = self.cfg, packet.location, packet.lane
+        if (packet.mode != RunMode.LANE_CENTRE or packet.state != State.LANE_FOLLOW
+                or packet.recovering or (loc is not None and loc.dist_to_centre_m is not None)):
+            self.offset, self._offset_t = None, None
+            return
+        x = lane.lateral_err_m if lane is not None else None
+        if x is None:
+            return
+        if self.offset is None:
+            met, hold = abs(x) > cfg.OFF_CENTRE_M, cfg.OFF_CENTRE_S
+        else:
+            met, hold = abs(x) < cfg.CENTRED_M, cfg.CENTRED_S
+        if not met:
+            self._offset_t = None
+            return
+        if self._offset_t is None:
+            self._offset_t = packet.t
+        if packet.t - self._offset_t < hold:
+            return
+        self._offset_t = None
+        if self.offset is None:
+            self.offset = 1 if x > 0 else -1
+            key = ("state", "CORRECTING_LEFT" if x > 0 else "CORRECTING_RIGHT")
+        else:
+            self.offset, key = None, ("state", "CENTRED")
+        if key in self.clips:
             self.pending.append(key)
 
     def _state_key(self, packet, last):

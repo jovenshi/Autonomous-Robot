@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 import config  # noqa: E402
-from robot_types import LocationObs, RunMode, SignType, SignVote, State, UiCommand, Zone  # noqa: E402
+from robot_types import LaneEstimate, LocationObs, RunMode, SignType, SignVote, State, UiCommand, Zone  # noqa: E402
 from test_intersection_quiz import ORDER  # noqa: E402
 from test_ui import bare_packet, screen_at, tap  # noqa: E402
 from ui import announcer as announcer_mod  # noqa: E402
@@ -345,6 +345,53 @@ def test_actions_are_spoken_in_drive_modes_only(tmp_path, mode, spoken):
                                       (State.LANE_FOLLOW, {"recovering": True}), (State.SEARCH, {}),
                                       (State.LANE_FOLLOW, {}), (State.FINISHED, {})], mode)
     assert played == spoken
+
+
+def offsets_spoken(tmp_path, laterals, mode=RunMode.LANE_CENTRE, dt=1.0 / 30, **kw):
+    # One LANE_FOLLOW packet per lateral (m; None: no measurement), dt apart;
+    # then every queued phrase plays. Returns the offset phrases played.
+    ann, player = ready(tmp_path)
+    t = 10.0
+    for x in laterals:
+        ann.update(bare_packet(t=t, state=State.LANE_FOLLOW, mode=mode,
+                               lane=LaneEstimate(x, 0.0, 0.9, t), **kw), t)
+        t += dt
+    for i in range(10):
+        ann.update(None, t + 2.0 * (i + 1))
+    return [p for p in player.played if p in ("state_CORRECTING_LEFT", "state_CORRECTING_RIGHT",
+                                              "state_CENTRED")]
+
+
+def hold(x, seconds, dt=1.0 / 30):
+    return [x] * int(round(seconds / dt))
+
+
+@pytest.mark.parametrize("side, phrase", [(1, "state_CORRECTING_LEFT"), (-1, "state_CORRECTING_RIGHT")])
+def test_offset_start_speaks_correcting_then_centred_once(tmp_path, side, phrase):
+    # Decision 053: right of the line (+) steers left. A gap with no lateral
+    # changes nothing.
+    laterals = hold(side * 0.10, 0.5) + [None] * 3 + hold(side * 0.04, 0.5) + hold(side * 0.01, 1.0)
+    assert offsets_spoken(tmp_path, laterals) == [phrase, "state_CENTRED"]
+
+
+def test_no_chatter_at_either_limit(tmp_path):
+    # Wavering across OFF_CENTRE_M never holds past it for OFF_CENTRE_S, and
+    # across CENTRED_M never holds inside it for CENTRED_S; nor does a glitch.
+    off, near = config.OFF_CENTRE_M, config.CENTRED_M
+    waver = [off + 0.002, off - 0.002] * 30
+    glitch = [0.0] * 10 + hold(0.20, config.OFF_CENTRE_S - 0.1) + [0.0] * 10
+    settle = [near + 0.002, near - 0.002] * 30
+    laterals = waver + glitch + hold(0.08, 0.5) + settle + hold(0.0, config.CENTRED_S + 0.1) + waver
+    assert offsets_spoken(tmp_path, laterals) == ["state_CORRECTING_LEFT", "state_CENTRED"]
+
+
+@pytest.mark.parametrize("mode, kw", [(RunMode.DRIVE, {}), (RunMode.QUIZ_INTERSECTION, {}),
+                                      (RunMode.LANE_CENTRE, {"location": loc(Zone.CONTINUE, 1.0)}),
+                                      (RunMode.LANE_CENTRE, {"recovering": True})])
+def test_offsets_are_silent_outside_lane_centring_lane_follow(tmp_path, mode, kw):
+    # Other modes, a junction pass, the recovery pivot (SEARCH: a different state).
+    laterals = hold(0.10, 1.0) + hold(0.0, 1.0)
+    assert offsets_spoken(tmp_path, laterals, mode, **kw) == []
 
 
 def test_action_phrase_goes_before_a_waiting_zone(tmp_path):

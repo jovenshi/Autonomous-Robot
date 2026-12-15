@@ -124,3 +124,22 @@ def test_closed_lost_lane_is_searched():
     states, sys_, plant = run_straight(10.0, -18.0, knock_t=2.0, shove_m=0.2, mode=UiCommand.MODE_LANE)
     assert states == [State.LANE_FOLLOW, State.SEARCH, State.LANE_FOLLOW]
     assert abs(math.degrees(plant.heading)) < 5.0 and abs(plant.lateral) < 0.05
+
+
+@pytest.mark.parametrize("shove_m", [0.10, -0.10, 0.15, -0.15])
+def test_closed_offset_start_speaks_correcting_then_centred(tmp_path, shove_m):
+    # Decision 053: started off the line (+ = right of it), it steers back:
+    # one Correcting (the way it steers), then one Centred.
+    from test_main import drain
+    from test_operator import ready
+    ui_q = queue.Queue()
+    states, sys_, plant = run_straight(6.0, knock_t=1.0, shove_m=shove_m, mode=UiCommand.MODE_LANE, ui_q=ui_q)
+    assert states == [State.LANE_FOLLOW] and abs(plant.lateral) < 0.02
+    ann, player = ready(tmp_path)
+    packets = drain(ui_q)
+    for p in packets:
+        ann.update(p, p.t)
+    for i in range(10):
+        ann.update(None, packets[-1].t + 2.0 * (i + 1))
+    steer = "LEFT" if shove_m > 0 else "RIGHT"
+    assert player.played == [f"state_CORRECTING_{steer}", "state_CENTRED"]

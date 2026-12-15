@@ -14,7 +14,8 @@ from ui.screen import run_ui
 
 # Commands the control loop acts on; NEXT_VIEW stays in the UI.
 _MAIN_COMMANDS = (UiCommand.START, UiCommand.STOP, UiCommand.MODE_DRIVE,
-                  UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS, UiCommand.RECORD)
+                  UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS, UiCommand.MODE_MANUAL,
+                  UiCommand.MODE_LANE, UiCommand.RECORD)
 
 
 def start_ui(cfg):

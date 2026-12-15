@@ -201,12 +201,13 @@ junction centre.
 **Enums:** `SignType` NONE, PAUSE, LEFT, RIGHT, STRAIGHT · `Action` PAUSE, LEFT,
 RIGHT, STRAIGHT · `State` IDLE, LANE_FOLLOW, APPROACH, DECIDE, STOP_HOLD, TURN,
 CROSS, REACQUIRE, SAFE_STOP, FINISHED · `Zone` CONTINUE, READ_SIGN, PAUSE, ENTERING, TURN,
-EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS · `Surface` GRASS,
+EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS, MANUAL_COURSE, LANE_CENTRE · `Surface` GRASS,
 ROAD, YELLOW (YELLOW: the side camera seeing the crossing line, for assist b) ·
 `AnnotationKind` · `HealthWarning` IMU_INVALID, IMU_NOT_CALIBRATED,
 IMU_DRIFT_HIGH, ROAD_YAW_STALE, CAM_FPS_LOW, CAM_TOO_DARK, CAM_TOO_BRIGHT,
 LANE_CONF_LOW, LOOP_OVERRUN, MOTOR_SERIAL_ERROR, VISION_STALE · `UiCommand`
-START, STOP, NEXT_VIEW, MODE_DRIVE, MODE_INTERSECTION, MODE_SIGNS, RECORD.
+START, STOP, NEXT_VIEW, MODE_DRIVE, MODE_INTERSECTION, MODE_SIGNS, MODE_MANUAL, MODE_LANE,
+RECORD.
 
 **`LatestValue[T]`** holds one item behind a lock (slots `front`, `side`,
 `imu`). Three `threading.Event` flags carry decisions to other threads:
@@ -510,9 +511,13 @@ finds.
 | DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 047) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
+| MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050) |
+| LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's lane following, SEARCH, recovery pivot and end of the course, but no signs read and every junction straight on (DECIDE always CROSS), with no judging pause (decision 050) |
 
-Modes change only in IDLE. Signs are read through a whole intersection-quiz
-run and in QUIZ_SIGNS. In DRIVE they are read for the junction ahead: in
+Modes change only in IDLE; DRIVE, Sign Reading and the two station modes are
+picked with the D-pad, the intersection quiz on the keyboards only (decision 050).
+Signs are read through a whole intersection-quiz run and in QUIZ_SIGNS, never in
+MANUAL_COURSE or LANE_CENTRE. In DRIVE they are read for the junction ahead: in
 LANE_FOLLOW between passes and once a decided pass is past its junction (TURN
 zone on), and in a pass not yet decided in LANE_FOLLOW and APPROACH until
 DECIDE; never through the junction itself (DECIDE to LANE_FOLLOW). The newest
@@ -932,8 +937,12 @@ recovery pivot and the finish phase are on the robot's screen only.
 | --- | --- | --- | --- |
 | START (IDLE; SAFE_STOP and FINISHED → IDLE; ignored elsewhere) | Cross | Space | Enter |
 | STOP (any state; also locks out hand driving until both triggers are released) | R1 | `s`; STOP button on screen | `s` + Enter |
-| RECORD and START; again: STOP | D-pad Up | `r` | `r` + Enter |
-| Mode: Drive / Intersection / Signs (IDLE only) | Circle / Triangle / Square | 1 / 2 / 3 | 1 / 2 / 3 + Enter |
+| RECORD and START; again: STOP | Triangle | `r` | `r` + Enter |
+| Mode (IDLE only): Drive (Stations 4 and 5) | D-pad Right | 1 | 1 + Enter |
+| Mode: Intersection quiz | — | 2 | 2 + Enter |
+| Mode: Sign Reading | D-pad Down | 3 | 3 + Enter |
+| Mode: Manual Course (Station 2) | D-pad Left | 4 | 4 + Enter |
+| Mode: Lane Centering (Station 3) | D-pad Up | 5 | 5 + Enter |
 | Next view | Options | `v` | — |
 | Drive by hand (IDLE, SAFE_STOP) | R2 throttle, L2 reverse, left stick steer | — | — |
 
@@ -1129,7 +1138,7 @@ or the course; start values are marked; `None` means not measured.
 | `UI_VIEW_STALE_S`, `UI_CHART_S`, `UI_CHART_LAT_M`, `UI_CHART_GAP_S`, `UI_CMD_QUEUE_SIZE`, `UI_STOP_TIMEOUT_S`, `UI_FONT`, `UI_FONT_BOLD` | 1.0 s, 5.0 s, 0.10 m, 0.3 s, 8, 1.0 s, Piboto | display |
 | `CAM_FPS_MIN`, `STATUS_PRINT_S`, `OVERRUN_WINDOW_S` | 20 fps, 1.0 s, 1.0 s | health, terminal |
 | `LOOP_LOG_ENABLED`, `LOOP_LOG_DIR` | True, "logs" | `LoopLog` |
-| `PS5_BUTTONS` | Cross START, R1 STOP, Square/Triangle/Circle modes, Options next view, D-pad Up RECORD | `Gamepad` |
+| `PS5_BUTTONS` | Cross START, R1 STOP, Triangle RECORD, D-pad modes (Left Manual Course, Up Lane Centering, Right Drive, Down Sign Reading), Options next view; Circle and Square unused (decision 050) | `Gamepad` |
 | `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |

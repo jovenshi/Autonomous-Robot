@@ -19,10 +19,12 @@ def names(enum):
 
 def test_enums():
     assert names(Zone) == ["CONTINUE", "READ_SIGN", "PAUSE", "ENTERING", "TURN", "EXITING"]
-    assert names(RunMode) == ["DRIVE", "QUIZ_INTERSECTION", "QUIZ_SIGNS"]
+    assert names(RunMode) == ["DRIVE", "QUIZ_INTERSECTION", "QUIZ_SIGNS", "MANUAL_COURSE",
+                              "LANE_CENTRE"]
     assert names(Surface) == ["GRASS", "ROAD", "YELLOW"]
     assert names(AnnotationKind) == ["RECT", "LINE", "POINT", "TEXT"]
-    assert {"MODE_DRIVE", "MODE_INTERSECTION", "MODE_SIGNS"} <= set(names(UiCommand))
+    assert {"MODE_DRIVE", "MODE_INTERSECTION", "MODE_SIGNS", "MODE_MANUAL",
+            "MODE_LANE"} <= set(names(UiCommand))
     assert "VISION_STALE" in names(HealthWarning)
 
 
@@ -70,6 +72,8 @@ def test_zone_config():
 def test_labels_cover_their_enums():
     assert set(config.MODE_LABELS) == set(names(RunMode))
     assert config.MODE_LABELS["QUIZ_SIGNS"] == "Sign Reading"
+    assert config.MODE_LABELS["MANUAL_COURSE"] == "Manual Course"
+    assert config.MODE_LABELS["LANE_CENTRE"] == "Lane Centering"
     assert set(config.ZONE_PHRASES) == set(names(Zone))
     assert set(config.SIGN_PHRASES) == set(names(SignType)) - {"NONE"}
 
@@ -78,8 +82,13 @@ def test_ps5_buttons_name_real_commands():
     assert set(config.PS5_BUTTONS.values()) <= set(names(UiCommand))
     assert config.PS5_BUTTONS["reqCross"] == "START"     # decision 016
     assert config.PS5_BUTTONS["reqR1"] == "STOP"
-    for mode in ("MODE_DRIVE", "MODE_INTERSECTION", "MODE_SIGNS"):
-        assert mode in config.PS5_BUTTONS.values()
+    assert config.PS5_BUTTONS["reqTriangle"] == "RECORD"    # decision 050
+    assert {key: config.PS5_BUTTONS[key] for key in
+            ("reqArrowLeft", "reqArrowUp", "reqArrowRight", "reqArrowDown")} == {
+        "reqArrowLeft": "MODE_MANUAL", "reqArrowUp": "MODE_LANE",
+        "reqArrowRight": "MODE_DRIVE", "reqArrowDown": "MODE_SIGNS"}
+    assert "MODE_INTERSECTION" not in config.PS5_BUTTONS.values()   # keyboard and terminal only
+    assert "reqCircle" not in config.PS5_BUTTONS and "reqSquare" not in config.PS5_BUTTONS
 
 
 def test_sign_config():

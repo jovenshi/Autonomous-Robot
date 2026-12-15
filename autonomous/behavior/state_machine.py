@@ -24,7 +24,7 @@ behaviour state machine) APPROACH, CROSS and REACQUIRE, driven by the LocationOb
                    junction (the run goes on until STOP).
 At every zone change while moving, `paused` is set for ZONE_PAUSE_S
 (drive_for_state stops the robot) so the judge can check the zone; DRIVE
-has no judging pause. QUIZ_SIGNS stays in IDLE. A lane lost in LANE_FOLLOW
+has no judging pause. QUIZ_SIGNS and MANUAL_COURSE stay in IDLE. A lane lost in LANE_FOLLOW
 or REACQUIRE, with a fresh IMU and road_yaw, is searched for in SEARCH
 (decision 049: pivot to face road_yaw, wait for the lane, then LANE_FOLLOW).
 """
@@ -36,7 +36,14 @@ from robot_types import LANE_STATES, Action, RunMode, SignType, State, UiCommand
 
 _MODE_COMMANDS = {UiCommand.MODE_DRIVE: RunMode.DRIVE,
                   UiCommand.MODE_INTERSECTION: RunMode.QUIZ_INTERSECTION,
-                  UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS}
+                  UiCommand.MODE_SIGNS: RunMode.QUIZ_SIGNS,
+                  UiCommand.MODE_MANUAL: RunMode.MANUAL_COURSE,
+                  UiCommand.MODE_LANE: RunMode.LANE_CENTRE}
+# Modes that never start a run: the robot stays in IDLE, driven by hand if at
+# all. LANE_CENTRE until its driving is built (decision 050, plan step 2).
+_NO_START_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE, RunMode.LANE_CENTRE)
+# Modes with no location service: Behaviour.location is None.
+_NO_LOCATION_MODES = (RunMode.QUIZ_SIGNS, RunMode.MANUAL_COURSE)
 
 _MOVING_STATES = LANE_STATES + (State.TURN, State.CROSS, State.SEARCH)
 # States that steer from IMU yaw: a stale IMU stops the robot only here.
@@ -114,7 +121,7 @@ class Behaviour:
         # commands: list of UiCommand; motor_error: SabertoothDriver.serial_error;
         # sign: the SignVote (or None); location: LocationObs (DRIVE and the
         # intersection quiz), or None.
-        self.location = location if self.mode != RunMode.QUIZ_SIGNS else None
+        self.location = location if self.mode not in _NO_LOCATION_MODES else None
         self.turn_finished, self._fault, self.reacquire_s = None, None, None
         self._update_pause(now)
         if self._apply_commands(commands, now):
@@ -157,8 +164,8 @@ class Behaviour:
 
     def _apply_commands(self, commands, now):
         # STOP from any state -> IDLE. START in SAFE_STOP or FINISHED -> IDLE; START in
-        # IDLE is remembered for _on_idle, except in QUIZ_SIGNS, where the
-        # robot never moves. A mode command is obeyed only in IDLE. True if
+        # IDLE is remembered for _on_idle, except in _NO_START_MODES, where
+        # the robot never moves. A mode command is obeyed only in IDLE. True if
         # the state changed here.
         if UiCommand.STOP in commands and self.state != State.IDLE:
             self._enter(State.IDLE, now)
@@ -168,7 +175,7 @@ class Behaviour:
             if self.state in (State.SAFE_STOP, State.FINISHED):
                 self._enter(State.IDLE, now)
                 return True
-            if self.state == State.IDLE and self.mode != RunMode.QUIZ_SIGNS:
+            if self.state == State.IDLE and self.mode not in _NO_START_MODES:
                 self._start_requested = True
         return False
 

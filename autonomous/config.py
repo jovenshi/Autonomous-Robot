@@ -610,24 +610,26 @@ LOOP_LOG_DIR = "logs"            # relative to autonomous/; one file per run
 OVERRUN_WINDOW_S = 1.0          # s; overruns counted over this window for LOOP_OVERRUN
 
 # ---------------------------------------------------------------- operator: PS5 controller and audio
-# PS5_Controller.control_request key -> name of a UiCommand member (decision 016).
+# PS5_Controller.control_request key -> name of a UiCommand member (decisions 016, 050).
 # START is obeyed in IDLE and SAFE_STOP only; STOP works in every state and locks
-# out hand driving until both triggers are released (decision 012).
+# out hand driving until both triggers are released (decision 012). The D-pad picks
+# a final station's mode (IDLE only); the intersection quiz is on keys 2 only.
 PS5_BUTTONS = {
     "reqCross": "START",
     "reqR1": "STOP",
-    "reqSquare": "MODE_SIGNS",
-    "reqTriangle": "MODE_INTERSECTION",
-    "reqCircle": "MODE_DRIVE",
+    "reqTriangle": "RECORD",     # record the run and START it; again: STOP (ends both)
+    "reqArrowLeft": "MODE_MANUAL",   # Station 2
+    "reqArrowUp": "MODE_LANE",       # Station 3
+    "reqArrowRight": "MODE_DRIVE",   # Stations 4 and 5
+    "reqArrowDown": "MODE_SIGNS",
     "reqOptions": "NEXT_VIEW",
-    "reqArrowUp": "RECORD",      # record the run and START it; again: STOP (ends both)
 }
 # Driving by hand while stopped (IDLE or SAFE_STOP, so in every mode, and all the time
 # in Sign Reading): R2 = throttle, L2 = reverse, left stick X = steering, exactly as
 # manual/robot_controller.py (manual/manual_drive.py). Autonomous driving ignores them.
 MANUAL_DRIVE_ENABLED = True
 MANUAL_INPUT_TIMEOUT_S = 0.4    # s; no controller reading this recent -> motors stop at once
-# Run recordings (D-pad Up, r on the screen keyboard, r + Enter in the terminal): front
+# Run recordings (Triangle, r on the screen keyboard, r + Enter in the terminal): front
 # camera frames (and side, if running) in the tools/record.py format, so tools/replay.py
 # and the tuning tools read them. Frame times match the loop log's t column.
 RECORD_DIR = "recordings"       # relative to autonomous/; one folder per recording
@@ -643,6 +645,8 @@ MODE_LABELS = {                 # RunMode name -> banner on every view
     "DRIVE": "Drive",
     "QUIZ_INTERSECTION": "Intersection Detection",
     "QUIZ_SIGNS": "Sign Reading",
+    "MANUAL_COURSE": "Manual Course",
+    "LANE_CENTRE": "Lane Centering",
 }
 SIGN_PHRASES = {                # SignType name -> label shown and spoken
     "LEFT": "Left",

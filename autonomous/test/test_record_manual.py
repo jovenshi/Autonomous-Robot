@@ -1,4 +1,4 @@
-"""Recording a run (D-pad Up, UiCommand.RECORD) and driving by hand while
+"""Recording a run (PS5 Triangle, UiCommand.RECORD) and driving by hand while
 stopped (PS5 triggers and left stick). No hardware: fake Sabertooth, camera,
 controller and recording writer."""
 import json
@@ -139,15 +139,14 @@ def test_manual_drive_can_be_switched_off(monkeypatch):
 
 # ---------------------------------------------------------------- gamepad and link
 
-def test_dpad_up_sends_record_once_until_the_hat_is_centred(pad):
+def test_triangle_sends_record_once_until_released(pad):
     gamepad, ps5 = pad
-    ps5.control_request["reqArrowUp"] = False
-    ps5.held = {"reqArrowUp"}
+    ps5.held = {"reqTriangle"}
     assert gamepad.poll([]) == [UiCommand.RECORD]
     assert gamepad.poll([]) == []                 # still held
     ps5.held = set()
-    gamepad.poll([event(pygame.JOYHATMOTION, joy=0, instance_id=0, hat=0, value=(0, 0))])
-    ps5.held = {"reqArrowUp"}
+    gamepad.poll([event(pygame.JOYBUTTONUP, button=2, joy=0, instance_id=0)])
+    ps5.held = {"reqTriangle"}
     assert gamepad.poll([]) == [UiCommand.RECORD]
 
 

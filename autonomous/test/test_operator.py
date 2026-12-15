@@ -438,13 +438,13 @@ def test_every_safe_stop_reason_has_a_phrase():
     assert reasons <= set(config.STOP_REASON_PHRASES), reasons - set(config.STOP_REASON_PHRASES)
 
 
-EVERY_ZONE = RunMode.LANE_CENTRE         # a mode that speaks every zone (DRIVE: decision 052)
+EVERY_ZONE = RunMode.DRIVE_PAUSED        # a mode that speaks every zone (DRIVE: 052, LANE_CENTRE: 058)
 
 
-def test_drive_speaks_only_its_zones_but_every_mode_else_speaks_all(tmp_path):
+def test_drive_and_lane_centre_speak_only_their_zones_every_mode_else_all(tmp_path):
     # Decision 052: DRIVE speaks DRIVE_SPOKEN_ZONES (Entering and Exiting);
-    # the quiz and Lane Centering every zone.
-    for mode in (RunMode.DRIVE, RunMode.QUIZ_INTERSECTION, RunMode.LANE_CENTRE):
+    # 058: Lane Centering none; the quiz and Drive with Pauses every zone.
+    for mode in (RunMode.DRIVE, RunMode.LANE_CENTRE, RunMode.QUIZ_INTERSECTION, RunMode.DRIVE_PAUSED):
         ann, player = ready(tmp_path)
         for i, zone in enumerate(ORDER):
             ann.update(bare_packet(mode=mode, location=loc(zone)), 10.0 + 3 * i)
@@ -452,6 +452,8 @@ def test_drive_speaks_only_its_zones_but_every_mode_else_speaks_all(tmp_path):
         every = [f"zone_{z.name}" for z in ORDER[1:]]
         if mode == RunMode.DRIVE:
             assert player.played == ["zone_ENTERING", "zone_EXITING"]
+        elif mode == RunMode.LANE_CENTRE:
+            assert player.played == []
         else:
             assert player.played == every, mode
 

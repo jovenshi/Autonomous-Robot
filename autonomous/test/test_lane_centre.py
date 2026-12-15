@@ -18,7 +18,7 @@ from behavior.state_machine import Behaviour  # noqa: E402
 from robot_types import RunMode, SignType, State, UiCommand  # noqa: E402
 from test_drive_junction import FixedVoter, approach_step, drive_step, to_pause_zone  # noqa: E402
 from test_end_of_course import Run, side_reads_the_mat  # noqa: E402
-from test_intersection_quiz import ORDER, mid, run_quiz  # noqa: E402
+from test_intersection_quiz import mid, run_quiz, strips_shown, whole_pass_strips  # noqa: E402
 from test_lane_search import run_straight  # noqa: E402
 
 
@@ -83,7 +83,6 @@ def test_closed_straight_junction_run(capsys, tmp_path):
     # action phrases too.
     from test_main import drain
     from test_operator import ready
-    from ui.panels import zone_label
     ui_q, voter = queue.Queue(), FixedVoter(SignType.LEFT)
     zones, states, s_end, paused = run_quiz(-1.6, 40.0, capsys, mode=UiCommand.MODE_LANE,
                                             voter=voter, ui_q=ui_q)
@@ -92,9 +91,7 @@ def test_closed_straight_junction_run(capsys, tmp_path):
     assert paused == 0 and s_end >= config.LOCATION_PASS_END_M and voter.calls == 0
     assert "DECIDE: STRAIGHT" in capsys.readouterr().out
     packets = drain(ui_q)
-    shown = [zone_label(p, config) for p in packets]
-    shown = [z for i, z in enumerate(shown) if z is not None and (i == 0 or z != shown[i - 1])]
-    assert shown == [f"Zone: {config.ZONE_PHRASES[z.name]}" for z in ORDER]
+    assert strips_shown(packets) == whole_pass_strips()             # the banner's strip
     ann, player = ready(tmp_path)
     for p in packets:
         ann.update(p, p.t)

@@ -239,17 +239,40 @@ def test_quiz_run_reports_every_zone_in_place_then_drives_on(start_s, capsys):
 
 # ---------------------------------------------------------------- display
 
+def strips_shown(packets):
+    # The banner's zone strip (ui/panels.zone_strip) for each packet in a
+    # pass, consecutive repeats dropped.
+    from ui.panels import zone_strip
+    strips = [zone_strip(p.location.zone.name, -p.location.dist_to_centre_m) for p in packets
+              if p.location is not None and p.location.dist_to_centre_m is not None]
+    return [st for i, st in enumerate(strips) if i == 0 or st != strips[i - 1]]
+
+
+def whole_pass_strips():
+    # A whole pass in the strip: its start (nothing passed), then each zone current in turn.
+    from ui.panels import STRIP_ZONES, zone_strip
+    return [zone_strip("CONTINUE", -1.0)] + [zone_strip(z, 1.0) for z in STRIP_ZONES]
+
+
+def test_zone_strip_ticks_every_zone_passed():
+    # Decision 052: a zone skipped (a loop stall) or shown too briefly to read
+    # is still ticked once the robot is past it.
+    from ui.panels import zone_strip
+    assert zone_strip("CONTINUE", -1.2) == [(z, "todo") for z in
+                                            ("READ_SIGN", "PAUSE", "ENTERING", "TURN", "EXITING", "CONTINUE")]
+    assert zone_strip("ENTERING", -0.3) == [("READ_SIGN", "done"), ("PAUSE", "done"), ("ENTERING", "now"),
+                                           ("TURN", "todo"), ("EXITING", "todo"), ("CONTINUE", "todo")]
+    assert [st for _, st in zone_strip("CONTINUE", 0.5)] == ["done"] * 5 + ["now"]
+
+
 def test_display_shows_the_zone(tmp_path):
     import cv2
     import numpy as np
     from test_ui import bare_packet, screen_at
-    from ui.panels import quiz_rows, zone_label
+    from ui.panels import quiz_rows
     from ui.screen import VIEWS
     in_pass = bare_packet(state=State.CROSS, mode=RunMode.QUIZ_INTERSECTION, location=loc(mid(3)))
     no_pass = bare_packet(mode=RunMode.QUIZ_INTERSECTION, location=loc(None))
-    assert zone_label(in_pass, config) == "Zone: Entering intersection"
-    assert zone_label(no_pass, config) is None
-    assert zone_label(bare_packet(), config) is None                 # DRIVE: no location
     rows = dict((label, value) for label, value, _ in quiz_rows(in_pass, config))
     assert rows["zone"] == "Entering intersection"
     assert rows["s (from centre)"] == f"{mid(3):+.2f} m"

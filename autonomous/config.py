@@ -662,9 +662,19 @@ ZONE_PHRASES = {                # Zone name -> label shown and spoken
     "EXITING": "Exiting intersection",
     "CONTINUE": "Continue travel",
 }
+ZONE_STRIP_LABELS = {           # Zone name -> its cell in the banner's zone strip (decision 052)
+    "READ_SIGN": "Read",
+    "PAUSE": "Pause",
+    "ENTERING": "Enter",
+    "TURN": "Turn",
+    "EXITING": "Exit",
+    "CONTINUE": "Cont.",
+}
+DRIVE_SPOKEN_ZONES = ("ENTERING", "EXITING")   # Zone names spoken in DRIVE (every zone is still shown);
+                                # the owner's policy, decision 052. Other modes speak every zone
 STATE_PHRASES = {               # spoken on a state change (decisions 041, 045): the most specific key of TURN_LEFT /
                                 # TURN_RIGHT, <state>_FROM_<last state>, <state>; RECOVERING as the pivot back starts.
-                                # DRIVE only, except SAFE_STOP and FINISHED (ui/announcer.py)
+                                # DRIVE_MODES only, except SAFE_STOP and FINISHED (ui/announcer.py)
     "FINISHED": "End of the course",
     "STOP_HOLD": "Pausing",
     "TURN_LEFT": "Turning left",

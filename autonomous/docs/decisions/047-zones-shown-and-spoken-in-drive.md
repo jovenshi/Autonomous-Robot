@@ -1,7 +1,7 @@
 # 047: Zones are shown and spoken in DRIVE
 
 - **Date:** 2026-12-14
-- **Status:** decided (the owner's call; to revisit after listening on the course)
+- **Status:** decided; the speech part superseded by 052 (DRIVE speaks Entering and Exiting only)
 
 ## Decision
 

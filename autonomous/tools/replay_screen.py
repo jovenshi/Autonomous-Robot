@@ -56,7 +56,7 @@ from tools.recording import load_frame, read_index, read_meta  # noqa: E402
 from ui.overlay import (AMBER, BG, BLUE, GREEN, LINE, MUTED, PANEL, PURPLE, RED, TEXT,  # noqa: E402
                         YELLOW, draw_annotations, draw_behaviour, draw_front_overlay, draw_no_data,
                         draw_sign_overlay)
-from ui.panels import behaviour_lines, finish_frame, state_colour  # noqa: E402
+from ui.panels import behaviour_lines, draw_zone_strip, finish_frame, state_colour  # noqa: E402
 from ui.text import draw_text, text_width  # noqa: E402
 
 AUTONOMOUS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -325,15 +325,30 @@ class Playback:
         x, y, w, h = TELEMETRY_RECT
         img[y:y + h, x:x + w] = PANEL
         rows = self._telemetry_rows()
-        step = min(22, (h - 26) // max(1, len(rows)))
         draw_text(img, "ROBOT (loop log)" if self.row is not None else
                   ("REPLAY (no loop log)" if not self.log else "REPLAY (no log row here)"),
                   (x + 10, y + 18), 12, MUTED, bold=True)
+        top = 26
+        zone, s = self._zone_and_s()
+        if zone:                               # the robot's banner strip (decision 052)
+            draw_zone_strip(img, (x + 4, y + 24, w - 8, 20), zone, s, self.cfg)
+            top += 22
+        step = min(22, (h - top) // max(1, len(rows)))
         for i, (label, value, colour) in enumerate(rows):
-            ry = y + 26 + (i + 1) * step - 4
+            ry = y + top + (i + 1) * step - 4
             draw_text(img, label, (x + 10, ry), 14, MUTED)
             draw_text(img, clip_text(value, 14, w - 90), (x + w - 10, ry), 14, colour, bold=True,
                       align="right")
+
+    def _zone_and_s(self):
+        # The pass's zone name and s, from the loop log row (else the
+        # replayed location); ("", None) outside a pass.
+        if self.row is not None:
+            return self.row.get("zone", ""), _f(self.row, "s")
+        loc = self.location
+        if loc is None or loc.dist_to_centre_m is None:
+            return "", None
+        return loc.zone.name, -loc.dist_to_centre_m
 
     def _telemetry_rows(self):
         cfg, row = self.cfg, self.row

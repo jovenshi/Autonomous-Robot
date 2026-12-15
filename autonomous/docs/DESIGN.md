@@ -509,7 +509,7 @@ finds.
 
 | Mode | What the robot does |
 | --- | --- |
-| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (banner), spoken and printed, as in the quiz, with no judging pause (decision 047) |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (the banner's zone strip) and printed, as in the quiz, with no judging pause; only Entering and Exiting are spoken (`DRIVE_SPOKEN_ZONES`, decisions 047, 052) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 | MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050) |
@@ -527,6 +527,35 @@ the sign leaves the view, across a pass ending or being lost; DECIDE uses it
 up, and a new run clears it (decisions 024, 038). Some signs leave the view
 by about −1.17 m, soon after a pass starts (−1.30 to −1.34), so reading must
 start before the pass.
+
+**Lining up a one-junction run (Station 4).** After each run: STOP (R1), carry
+the robot back, START. A new run keeps nothing of the last: STOP clears the
+held sign, and START (IDLE → a moving state) resets the location tracker's
+pass and `road_yaw` (a test checks). Where to put it, from what is recorded:
+
+- *The pass:* the crossing line comes into view 1.29 m ahead, and a pass
+  starts `LOCATION_START_FRAMES` (3) fixes later; driving onto it, passes
+  start at −1.26 to −1.34 (decision 036). A run started closer than −1.29
+  starts its pass at once, wherever it stands; one started closer than −0.66
+  has no crossing line in view.
+- *The sign:* reading starts with LANE_FOLLOW, not in IDLE. The voter needs
+  `SIGN_VOTES_NEEDED` (3) readings in a row at `SIGN_HZ` (10), so at least
+  0.2-0.3 s (6-9 cm at 0.235-0.288 m/s), and one NONE reading starts the count
+  again. Some signs leave the view by about −1.17 m; 13 cm of reading before
+  that (4-5 readings) once missed a sign (decision 038). One recorded sign read
+  steadily from about −1.5 m.
+- *So:* start with the rear axle at least 1.5 m before the junction centre
+  (the robot's front at least 1.17 m before the cross road's centre line; the
+  front is 0.33 m ahead of the axle). That gives about 33 cm (1.1-1.4 s, 11-14
+  readings) before the earliest sign leaves the view, and the pass starts while
+  driving, as on the course.
+- *Not settled by the recordings:* how far back each of the four signs can
+  still be read, and where each leaves the view. To measure: for each sign,
+  START from −1.5, −1.8 and −2.1 m (rear axle, taped) in DRIVE with a recording
+  (Triangle); in the loop log, the `sign` column shows the vote and the
+  `zone` column's READ_SIGN start where it left the view (decision 038's sign
+  cut). The farthest start that votes the right sign on every try is the upper
+  limit.
 
 | State | Steering | Speed | Leaves when → next |
 | --- | --- | --- | --- |
@@ -905,12 +934,23 @@ step.
 
 ## Display and operator controls
 
-The 800 × 480 screen has a main area with a run-mode banner (with the zone
+The 800 × 480 screen has a main area with a run-mode banner (the zone strip
 during a pass, else the voted sign; REC and the time while recording) and a
 control column: START, REC, STOP (not an emergency stop), a warning light, VIEW.
 Views cycle DRIVE (lane gauge, steer bar, pre-flight list, strip chart) →
 CAMERA (front view with annotations, side inset, sign panel) → DIAGNOSTIC (every
 number, with a QUIZ section).
+
+**Zone strip** (decision 052): during a pass the banner's right side shows the
+pass's six zones, Read, Pause, Enter, Turn, Exit, Cont. (`ZONE_STRIP_LABELS`):
+the current one filled yellow, the passed ones green with a tick, the rest
+muted; before READ_SIGN (CONTINUE at s < 0) none is current or passed. The
+state comes from the current zone alone, as zones only move forward, so a
+zone shown too briefly to read (PAUSE: median 0.33 s in the December DRIVE
+logs, down to one 0.1 s frame at `UI_HZ`) or never shown (a loop stall of
+1.7-2 s skipped one twice; a pass that starts late) is still ticked once
+passed. `ui/panels.draw_zone_strip` draws it; replay draws the same at the
+top of its telemetry panel, from the loop log's zone and s.
 
 **CAMERA view, the behaviour box** (decision 048): top-left on the front
 image, on a darkened box sized to its text, first line 14 view px (26 px on
@@ -951,8 +991,8 @@ A screen STOP is a convenience, not an emergency stop: a physical switch on
 motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
-Spoken: each zone change during a pass (DRIVE and the intersection quiz,
-`ZONE_PHRASES`), each newly voted sign (`SIGN_PHRASES`) and what the robot
+Spoken: each zone change during a pass (`ZONE_PHRASES`; in DRIVE only
+`DRIVE_SPOKEN_ZONES`, Entering and Exiting, decision 052), each newly voted sign (`SIGN_PHRASES`) and what the robot
 does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 
 | Change | Spoken | Key |
@@ -980,14 +1020,16 @@ to the announcer, so a short state (REACQUIRE, from 0.17 s) is never missed.
 One phrase at a time. What the robot does is never dropped and plays before
 any waiting zone or sign; of zones and signs at most one waits per kind, and a
 newer one replaces it. The quiz's judging pause leaves time for each zone's
-phrase. DRIVE has none: on a straight pass at 0.3 the zone phrases (1.0-1.8 s)
-outlast the short zones (PAUSE 0.35 s, TURN 0.5 s, EXITING 1.0 s), so Entering
-is spoken about 1.3 s late and Turn zone and Exiting are often replaced
-unspoken (decision 047); "Going straight" comes about 0.3 s after CROSS starts
-(behind Read the sign), and "Lane reacquired" up to about 1.8 s late (behind
-Exiting or Continue travel). LANE_CENTRE is the same: every junction is a
-straight pass at 0.3 with no judging pause, so some zone phrases are replaced
-unspoken, and the action phrases still go first (decision 051).
+phrase. DRIVE has none, and speaks only Entering and Exiting, so neither is
+replaced: on a straight pass at 0.3, simulated with the robot's WAVs, "Going
+straight" starts with CROSS, "Entering intersection" about 1.0 s into its
+1.5 s zone and "Exiting intersection" about 0.8 s into its 1.0 s zone, then
+"Lane reacquired" about 1.7 s after the lane is back (decision 052).
+LANE_CENTRE speaks every zone with no judging pause: the zone phrases
+(1.0-1.8 s) outlast the short zones (PAUSE 0.35 s, TURN 0.5 s, EXITING 1.0 s),
+so Entering is spoken about 1.3 s late and Turn zone and Exiting are replaced
+unspoken (as decision 047 found for DRIVE), and the action phrases still go
+first (decision 051).
 
 ## Configuration variables
 
@@ -1146,6 +1188,8 @@ or the course; start values are marked; `None` means not measured.
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
+| `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
+| `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |
 | Annotation colours (`*_COLOUR`) | BGR | overlays |
 
@@ -1373,6 +1417,11 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
   largest seen on straights with nothing wrong, so ordinary weaving never
   pivots, and below where the push test shows the lane dropping. If the two
   overlap, it stays at 20°. Until then it is unchanged.
+- [ ] **Station 4 start distance:** at least 1.5 m (rear axle) from what is
+  recorded; how far back each sign still reads, and where each leaves the
+  view, is to measure (Run modes, Lining up a one-junction run).
+- [ ] **DRIVE speech:** Entering and Exiting only (decision 052); to hear on
+  the course over the motors, at 0.3.
 
 ### Sources
 

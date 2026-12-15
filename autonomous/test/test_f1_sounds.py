@@ -77,6 +77,15 @@ def test_a_dropped_in_wav_is_used_instead(tmp_path):
     assert open(mine, "rb").read() == original
 
 
+def test_an_added_name_plays_only_once_dropped_in(tmp_path):
+    files = {**config.F1_FILES, "ONBOARD": "onboard.wav"}            # no generator for it
+    ann, _ = ready(tmp_path, F1_FILES=files)
+    assert set(ann.f1) == set(config.F1_FILES)
+    tone(os.path.join(f1_folder(tmp_path), "onboard.wav"), seconds=2.0)
+    ann, _ = ready(tmp_path, F1_FILES=files)
+    assert ann.f1["ONBOARD"][1] == pytest.approx(2.0) and "ONBOARD" in ann.f1_schedule.names
+
+
 def test_a_sound_that_fails_is_left_out(tmp_path):
     ann, _ = ready(tmp_path, render=FakeRender(fail={config.F1_BOX_BOX_TEXT}))
     assert set(ann.f1) == set(config.F1_FILES) - {"BOX_BOX"}

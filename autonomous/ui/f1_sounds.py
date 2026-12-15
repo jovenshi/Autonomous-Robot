@@ -124,6 +124,7 @@ def start_lights():
 
 MAKERS = {"ENGINE_FLYBY": engine_flyby, "GEAR_UPSHIFTS": gear_upshifts,
           "WHEEL_GUN": wheel_gun, "START_LIGHTS": start_lights}   # BOX_BOX needs speech
+GENERATED = set(MAKERS) | {"BOX_BOX"}   # the F1_FILES names made here; any other is drop-in only
 
 
 # ---------------------------------------------------------------- files

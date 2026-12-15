@@ -10,7 +10,8 @@ Playback goes through the course's USB_SoundController (not modified).
 
 A zone is spoken when it changes from one zone to the next within a pass;
 the first zone of a pass (Continue travel, before Read the sign) is not
-news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052);
+news. In DRIVE only the zones in DRIVE_SPOKEN_ZONES are spoken (decision 052),
+in LANE_CENTRE only those in LANE_CENTRE_SPOKEN_ZONES, none (058);
 Drive with Pauses speaks every zone, as the quiz does (057). A voted sign is spoken whenever it appears or changes.
 
 What the robot does is spoken on each state change, from STATE_PHRASES: the
@@ -102,7 +103,8 @@ class Announcer:
         if packet is not None:
             location, vote = packet.location, packet.sign_vote
             in_pass = location is not None and location.dist_to_centre_m is not None
-            only = self.cfg.DRIVE_SPOKEN_ZONES if packet.mode == RunMode.DRIVE else None
+            only = {RunMode.DRIVE: self.cfg.DRIVE_SPOKEN_ZONES,
+                    RunMode.LANE_CENTRE: self.cfg.LANE_CENTRE_SPOKEN_ZONES}.get(packet.mode)
             self._note("zone", location.zone if in_pass else None, speak_first=False, only=only)
             self._note("sign", vote.sign if vote is not None else None, speak_first=True)
             self._note_action(packet)

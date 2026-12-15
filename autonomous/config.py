@@ -704,6 +704,8 @@ ZONE_STRIP_LABELS = {           # Zone name -> its cell in the banner's zone str
 }
 DRIVE_SPOKEN_ZONES = ("ENTERING", "EXITING")   # Zone names spoken in DRIVE (every zone is still shown);
                                 # the owner's policy, decision 052. Other modes speak every zone
+LANE_CENTRE_SPOKEN_ZONES = ()   # Zone names spoken in Lane Centering: none (every zone is still shown);
+                                # the owner's policy, decision 058
 DRIVE_SILENT_STATES = ("LANE_FOLLOW_FROM_REACQUIRE",)   # STATE_PHRASES keys not spoken in DRIVE
                                 # or DRIVE_PAUSED (the owner's policy, decisions 056, 057); LANE_CENTRE still speaks them
 STATE_PHRASES = {               # spoken on a state change (decisions 041, 045): the most specific key of TURN_LEFT /

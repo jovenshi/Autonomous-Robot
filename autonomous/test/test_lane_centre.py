@@ -79,8 +79,8 @@ def test_end_mat_finishes_and_stops():
 
 def test_closed_straight_junction_run(capsys, tmp_path):
     # A sign in view is never read (the voter is not asked); CROSS with no
-    # judging pause; every zone shown and spoken as in the quiz, and the
-    # action phrases too.
+    # judging pause; every zone shown but none spoken (decision 058), and
+    # the action phrases spoken.
     from test_main import drain
     from test_operator import ready
     ui_q, voter = queue.Queue(), FixedVoter(SignType.LEFT)
@@ -97,8 +97,7 @@ def test_closed_straight_junction_run(capsys, tmp_path):
         ann.update(p, p.t)
     for t in range(10):
         ann.update(packets[-1], packets[-1].t + 1 + t)
-    spoken = [z for z in player.played if z.startswith("zone_")]
-    assert spoken[0] == "zone_READ_SIGN" and spoken[-1] == "zone_CONTINUE"
+    assert not [z for z in player.played if z.startswith("zone_")]
     assert [p for p in player.played if p.startswith("state_")] == \
         ["state_CROSS", "state_LANE_FOLLOW_FROM_REACQUIRE"]
     assert not [p for p in player.played if p.startswith("sign_")]

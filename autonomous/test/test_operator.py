@@ -251,8 +251,7 @@ def test_prepare_renders_each_phrase_once_and_reuses_it(tmp_path):
     assert sorted(render.texts) == sorted([*config.SIGN_PHRASES.values(),
                                            *config.ZONE_PHRASES.values(),
                                            *config.STATE_PHRASES.values(),
-                                           *config.STOP_REASON_PHRASES.values(),
-                                           config.F1_BOX_BOX_TEXT])     # Station 2's radio call
+                                           *config.STOP_REASON_PHRASES.values()])
     again = FakeRender()
     ready(tmp_path, again)
     assert again.texts == []

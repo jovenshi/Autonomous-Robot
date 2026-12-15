@@ -1,7 +1,7 @@
 # 054: F1 sounds in the Manual Course mode
 
 - **Date:** 2026-12-15
-- **Status:** decided (the owner's call; interval, folder, names and volume are the owner's policy values)
+- **Status:** decided; the generated sounds superseded by 055 (the owner's own WAVs, nothing generated)
 
 ## Decision
 

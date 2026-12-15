@@ -573,7 +573,7 @@ pass and `road_yaw` (a test checks). Where to put it, from what is recorded:
 | REACQUIRE | lane controller | `REACQUIRE_SPEED` | Completion-update rule → LANE_FOLLOW (Turn service). Lane lost for `LANE_LOST_TIMEOUT_S` with a fresh IMU and `road_yaw` → SEARCH, which drives on holding `road_yaw` (decision 059) |
 | SEARCH | hold: `hold_steer` on `road_yaw`; then `turn_steer` to face `road_yaw` until `turn_done`; then none | hold: `APPROACH_SPEED`; then `TURN_SPEED` (0: a pivot in place); then 0 | Decisions 049, 059; three phases (`Behaviour.search_phase`): hold, pivot, wait. **Hold:** `SEARCH_HOLD_M`, timed at `APPROACH_SPEED` as the left turn's diagonal is (the learned speed, else `TURN_SPEED_FALLBACK_MPS_PER_UNIT`), or `SEARCH_HOLD_MAX_S` of driving if sooner, judging pauses not counted; the lane controller reset. A pass reaching READ_SIGN meanwhile → as LANE_FOLLOW would (APPROACH, whose own hold carries on, and DECIDE; never a pass already decided; quiz: its zone's state); the end mat seen → FINISHED; signs read as in LANE_FOLLOW. **Then** pivot and wait, with neither checked. The lane lined up (`lane_lined_up` at `REACQUIRE_CONF`) for `REACQUIRE_FRAMES` loops in a row, in any phase → LANE_FOLLOW, the lane controller reset (also when it came from REACQUIRE: no wrong-branch check after a search). `LANE_SEARCH_TIMEOUT_S` after the hold, judging pauses not counted → SAFE_STOP "lane lost". **Override on** (decision 059): the hold has no cap and never ends but by the above; switched on in the pivot or the wait, the hold starts again; switched off past the cap, the hold ends at once. IMU-steered: stops on a missing, invalid or stale IMU |
 | SAFE_STOP | none | 0 | START → IDLE. The reason is shown |
-| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS, REACQUIRE or SEARCH's hold when the front camera sees the end mat (End of the course). Onto the mat → stopped `END_EXTRA_M` after the side camera reads it; `END_ONTO_MAT_MAX_S` of driving before it reads it → SAFE_STOP "end mat not reached". START → IDLE |
+| FINISHED | onto the mat: `hold_steer` on `road_yaw`; then none | onto the mat: `APPROACH_SPEED`; then 0 | From LANE_FOLLOW, APPROACH, CROSS, REACQUIRE or SEARCH's hold when the front camera sees the end mat (End of the course). Onto the mat → stopped `END_EXTRA_M` after the side camera reads it (after reading grass); `END_ONTO_MAT_MAX_S` of driving before it reads it → SAFE_STOP "end mat not reached". START → IDLE |
 
 **Always:** STOP from any state → IDLE. Safety in moving states: motor serial
 error; IMU missing or invalid ("IMU invalid") or stale ("IMU data stale") in the
@@ -639,9 +639,13 @@ fault.
    does, since the lane on the mat is false. The front cue comes with the mat's
    near edge about 1.0-1.1 m ahead of the rear axle; the robot drives on until
    the side camera's band reads road (`road_frac` ≥ `SIDE_ROAD_MIN_FRAC`) on
-   `END_SIDE_FRAMES` new, fresh side frames in a row. The band runs along the
-   robot just ahead of the rear axle, and until then it sees the last mat's
-   grass (0.00-0.12); on the mat it reads 0.66-1.00. It then drives on for
+   `END_SIDE_FRAMES` new, fresh side frames in a row, counted only once the
+   band has read grass (`road_frac` ≤ `SIDE_GRASS_MAX_FRAC`) since the cue.
+   The band runs along the robot just ahead of the rear axle, and until then
+   it sees the last mat's grass (0.00-0.12); on the mat it reads 0.66-1.00. A
+   cue just after a turn comes with the junction's cross road still in the
+   band, which reads as road too; the grass after it is what says the mat is
+   next (decision 061). It then drives on for
    `END_EXTRA_M` (0.10 m), timed at `APPROACH_SPEED` as the left turn's
    diagonal is (the learned speed, else `TURN_SPEED_FALLBACK_MPS_PER_UNIT`).
    The side camera not reading the mat within `END_ONTO_MAT_MAX_S` of

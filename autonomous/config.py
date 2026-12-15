@@ -451,7 +451,9 @@ END_FAR_BANDS = 2               # farthest FRONT_BANDS the cue looks at (1.10-1.
                                 # on quiz_intersection_20261115_223531
 END_FRONT_FRAMES = 5            # front frames in a row (about 5 cm at APPROACH_SPEED). Start value: the mat gives 103-206 frames in a row
 END_SIDE_FRAMES = 3             # new side frames in a row with the band at SIDE_ROAD_MIN_FRAC or more. Start value; the mat reads 0.66-1.00
-                                # once the robot is on it (the last mat's grass beside the robot reads 0.00-0.12 before)
+                                # once the robot is on it (the last mat's grass beside the robot reads 0.00-0.12 before). Counted only
+                                # after a grass reading (SIDE_GRASS_MAX_FRAC) since the cue: after a turn the junction's road reads as
+                                # road too (decision 061)
 END_EXTRA_M = 0.10              # m driven on after the side camera reads the mat (the user, 2026-12-13), timed at APPROACH_SPEED as the
                                 # left turn's diagonal (learned speed, else TURN_SPEED_FALLBACK_MPS_PER_UNIT)
 END_ONTO_MAT_MAX_S = 7.0        # s in FINISHED before the side camera reads the mat -> SAFE_STOP 'end mat not reached'. Start value:

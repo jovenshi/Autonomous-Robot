@@ -197,6 +197,26 @@ def test_side_camera_on_the_mat_then_end_extra_m_stops_the_robot():
     assert run.loop(imu_valid=False) == State.FINISHED   # stopped: the IMU no longer matters
 
 
+def test_road_beside_the_robot_at_the_cue_is_not_the_mat():
+    # Decision 061, run_20261215_154012: the cue came 0.2 s after a right
+    # turn, with the junction's cross road still in the band. That road is
+    # not the mat: the count waits for the grass after it.
+    run = Run()
+    run.to_finished()
+    seq = 0
+    for frac in [0.9] * (3 * config.END_SIDE_FRAMES) + [0.4]:   # the cross road, then mixed
+        seq += 1
+        run.loop(side_r=side(seq, run.t + DT, frac))
+    assert run.b.finish_phase == "onto_mat" and run.b._finish_stop_s is None
+    seq += 1
+    run.loop(side_r=side(seq, run.t + DT, config.SIDE_GRASS_MAX_FRAC))   # the grass before the mat
+    for _ in range(config.END_SIDE_FRAMES):
+        assert run.b._finish_stop_s is None
+        seq += 1
+        run.loop(side_r=side(seq, run.t + DT, 0.9))                       # the mat
+    assert run.b._finish_stop_s is not None
+
+
 def test_onto_mat_limit_does_not_cut_the_extra_short():
     # The side reads the mat just inside END_ONTO_MAT_MAX_S: the extra is
     # still driven, not "end mat not reached".

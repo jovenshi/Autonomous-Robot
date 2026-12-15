@@ -201,13 +201,13 @@ junction centre.
 **Enums:** `SignType` NONE, PAUSE, LEFT, RIGHT, STRAIGHT · `Action` PAUSE, LEFT,
 RIGHT, STRAIGHT · `State` IDLE, LANE_FOLLOW, APPROACH, DECIDE, STOP_HOLD, TURN,
 CROSS, REACQUIRE, SAFE_STOP, FINISHED · `Zone` CONTINUE, READ_SIGN, PAUSE, ENTERING, TURN,
-EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS, MANUAL_COURSE, LANE_CENTRE · `Surface` GRASS,
+EXITING · `RunMode` DRIVE, QUIZ_INTERSECTION, QUIZ_SIGNS, MANUAL_COURSE, LANE_CENTRE, DRIVE_PAUSED · `Surface` GRASS,
 ROAD, YELLOW (YELLOW: the side camera seeing the crossing line, for assist b) ·
 `AnnotationKind` · `HealthWarning` IMU_INVALID, IMU_NOT_CALIBRATED,
 IMU_DRIFT_HIGH, ROAD_YAW_STALE, CAM_FPS_LOW, CAM_TOO_DARK, CAM_TOO_BRIGHT,
 LANE_CONF_LOW, LOOP_OVERRUN, MOTOR_SERIAL_ERROR, VISION_STALE · `UiCommand`
 START, STOP, NEXT_VIEW, MODE_DRIVE, MODE_INTERSECTION, MODE_SIGNS, MODE_MANUAL, MODE_LANE,
-RECORD. `DRIVE_MODES` = DRIVE, LANE_CENTRE: the modes on DRIVE's path
+MODE_DRIVE_PAUSED, RECORD. `DRIVE_MODES` = DRIVE, LANE_CENTRE, DRIVE_PAUSED: the modes on DRIVE's path
 (DECIDE at each junction, what the robot does spoken).
 
 **`LatestValue[T]`** holds one item behind a lock (slots `front`, `side`,
@@ -515,11 +515,13 @@ finds.
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 | MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050). One of the owner's F1 recordings at a random moment every 8-15 s (decisions 054, 055) |
 | LANE_CENTRE (Station 3, "Lane Centering") | DRIVE's path (`DRIVE_MODES`): lane following, APPROACH's hold, SEARCH, the recovery pivot and the end of the course as in DRIVE, but no signs read and DECIDE always CROSS (as for a STRAIGHT sign, whatever was read, an empty junction too). No judging pause. Each zone shown, spoken and printed, and what the robot does spoken, as in DRIVE, and an offset from the line: Correcting left / right, then Centred (decisions 050, 051, 053) |
+| DRIVE_PAUSED ("Drive with Pauses") | DRIVE (`DRIVE_MODES`, signs read and acted on as in DRIVE) with the intersection quiz's judging pause of `ZONE_PAUSE_S` at each zone change while moving, except a change met in TURN: on a turn it stops at Read the sign, Pause zone (that stop runs on into the advance; `TURN_ADVANCE_MAX_S` counts only driving) and Continue travel, on a straight pass at all six. At a PAUSE sign the Pause zone's stop runs inside STOP_HOLD. Every zone shown, spoken and printed, as in the quiz; what the robot does spoken as in DRIVE, without "Lane reacquired" (decision 057) |
 
 Modes change only in IDLE; DRIVE, Sign Reading and the two station modes are
-picked with the D-pad, the intersection quiz on the keyboards only (decision 050).
+picked with the D-pad, Drive with Pauses with Square (decision 057), the
+intersection quiz on the keyboards only (decision 050).
 Signs are read through a whole intersection-quiz run and in QUIZ_SIGNS, never in
-MANUAL_COURSE or LANE_CENTRE. In DRIVE they are read for the junction ahead: in
+MANUAL_COURSE or LANE_CENTRE. In DRIVE (and DRIVE_PAUSED) they are read for the junction ahead: in
 LANE_FOLLOW between passes and once a decided pass is past its junction (TURN
 zone on), and in a pass not yet decided in LANE_FOLLOW and APPROACH until
 DECIDE; never through the junction itself (DECIDE to LANE_FOLLOW). The newest
@@ -707,7 +709,8 @@ line about 36 cm down the arm in the closed-loop sim (decisions 039, 040).
    by hand, Location service, Accuracy), so the pivot starts 8 cm before s
    reaches 0 (decision 018). Capped by
    `TURN_ADVANCE_MAX_S` (4.0 s, start value: 0.65 m at the slower measured
-   0.235 m/s plus a margin), counted from TURN entry. With
+   0.235 m/s plus a margin) of driving, counted from TURN entry (judging
+   pauses not counted: Drive with Pauses' Pause-zone stop runs into it). With
    `TURN_SIDE_ASSIST_ENABLED` (assist (b), on) the advance ends on the side
    camera's line instead: `SIDE_AXLE_LINE_FRAMES` (2) new side
    frames in a row with `axle_line_x_m` at or below `SIDE_AXLE_LINE_TOL_M`
@@ -787,7 +790,7 @@ that leaves it.
 | Heading data unusable in REACQUIRE | Handoff refused while it lasts; the REACQUIRE timeout ends it | "lane not reacquired" |
 | No plausible outgoing lane | REACQUIRE for at most `REACQUIRE_TIMEOUT_S` of driving | "lane not reacquired"; no lane at all for `LANE_LOST_TIMEOUT_S`: SEARCH, then "lane lost" after `LANE_SEARCH_TIMEOUT_S` (at once without a fresh IMU or `road_yaw`) |
 | Lane locked but facing the wrong way | IMU check fails `REACQUIRE_FRAMES` in a row | "wrong branch" |
-| Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S`, from TURN entry | "advance did not reach the junction centre" |
+| Advance never reaches the pivot point | `TURN_ADVANCE_MAX_S` of driving from TURN entry (judging pauses not counted) | "advance did not reach the junction centre" |
 | Pivot overshoots or stops progressing | `turn_steer` corrects in either direction within ±1, and restarts a pivot stopped outside the band at `TURN_BREAKAWAY_STEER` (decision 044); `TURN_TIMEOUT_S`, from the start of each pivot only | "turn timeout"; "first pivot timeout" for a left turn's pivot 1 |
 | Left turn's diagonal timed implausibly long (speed too low) | Checked when it is timed, against `TURN_DIAGONAL_MAX_S` | "diagonal over its time limit" |
 | Junction pass lost during the advance (s becomes None) | Stop | "junction position lost" |
@@ -986,6 +989,7 @@ recovery pivot and the finish phase are on the robot's screen only.
 | Mode: Sign Reading | D-pad Down | 3 | 3 + Enter |
 | Mode: Manual Course (Station 2) | D-pad Left | 4 | 4 + Enter |
 | Mode: Lane Centering (Station 3) | D-pad Up | 5 | 5 + Enter |
+| Mode: Drive with Pauses | Square | 6 | 6 + Enter |
 | Next view | Options | `v` | — |
 | Drive by hand (IDLE, SAFE_STOP) | R2 throttle, L2 reverse, left stick steer | — | — |
 
@@ -994,7 +998,7 @@ motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
 Spoken: each zone change during a pass (`ZONE_PHRASES`; in DRIVE only
-`DRIVE_SPOKEN_ZONES`, Entering and Exiting, decision 052), each newly voted sign (`SIGN_PHRASES`) and what the robot
+`DRIVE_SPOKEN_ZONES`, Entering and Exiting, decision 052; Drive with Pauses speaks every zone), each newly voted sign (`SIGN_PHRASES`) and what the robot
 does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 
 | Change | Spoken | Key |
@@ -1004,7 +1008,7 @@ does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 | → CROSS (STRAIGHT, as it drives on) | Going straight | `CROSS` |
 | STOP_HOLD → CROSS | Continuing | `CROSS_FROM_STOP_HOLD` |
 | TURN → REACQUIRE | Turn complete | `REACQUIRE_FROM_TURN` |
-| REACQUIRE → LANE_FOLLOW (not in DRIVE: `DRIVE_SILENT_STATES`, decision 056) | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
+| REACQUIRE → LANE_FOLLOW (not in DRIVE or DRIVE_PAUSED: `DRIVE_SILENT_STATES`, decisions 056, 057) | Lane reacquired | `LANE_FOLLOW_FROM_REACQUIRE` |
 | the recovery pivot starts (`UiPacket.recovering`) | Recovering to centre | `RECOVERING` |
 | → SEARCH | Searching for the lane | `SEARCH` |
 | SEARCH → LANE_FOLLOW | Lane found | `LANE_FOLLOW_FROM_SEARCH` |
@@ -1038,8 +1042,8 @@ peaks at 5.0 cm and says neither.
 
 A state change speaks the most specific key with a phrase (direction, then
 `<state>_FROM_<last state>`, then the state), so LANE_FOLLOW at a run's start
-and REACQUIRE after CROSS are silent. These are spoken in DRIVE and LANE_CENTRE
-only (`DRIVE_MODES`, decision 051), except SAFE_STOP and FINISHED (every mode):
+and REACQUIRE after CROSS are silent. These are spoken in DRIVE, LANE_CENTRE and
+DRIVE_PAUSED only (`DRIVE_MODES`, decisions 051, 057), except SAFE_STOP and FINISHED (every mode):
 the intersection quiz speaks its zones as before. Every SAFE_STOP reason in `behavior/state_machine.py` has a
 `STOP_REASON_PHRASES` entry (a test checks). The display passes every packet
 to the announcer, so a short state (REACQUIRE, from 0.17 s) is never missed.
@@ -1110,7 +1114,7 @@ or the course; start values are marked; `None` means not measured.
 | `READ_SIGN_LATEST_M`, `ZONE_BOUNDS_M`, `ZONE_REF_X_M` | −0.93; (−0.93, −0.65, −0.55, −0.10, 0.05, 0.35); 0 (MEASURED with a tape) | zones |
 | `SIGN_CUT_EDGE_PX`, `SIGN_CUT_READINGS` | 8, 2 | READ_SIGN from the sign leaving view |
 | `LOCATION_START_FRAMES`, `LOCATION_PASS_END_M`, `LOCATION_DR_CONF_M`, `LOCATION_SPEED_FRAMES`, `LOCATION_SPEED_MIN_CMD`, `LOCATION_BACK_MAX_M`, `LOCATION_HISTORY_FRAMES`, `LOCATION_SPEED_STALE_S` | 3, 1.0 m, 0.5 m, 30, 0.05, 0.1 m, 30, 5.0 s | `LocationTracker` |
-| `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz) |
+| `ZONE_PAUSE_S` | 2.0 s | judging pause (quiz; Drive with Pauses outside TURN) |
 | `JUNCTION_CORNER_M` | 0.28 m (course diagram) | reference: the tests' synthetic junction; the robot reads none |
 | `SIDE_BOX` | (0, 150, 240, 40) in upright px (P4, decision 031) | `classify_surface`, `side_v_cut` |
 | `SIDE_TWO_TONE_GAP_V`, `SIDE_GRASS_REL` | 70, 0.75 (TUNED on the six new-mount recordings) | `side_v_cut` |
@@ -1164,7 +1168,7 @@ or the course; start values are marked; `None` means not measured.
 | Variable | Value | Used by |
 | --- | --- | --- |
 | `TURN_ANGLE_DEG`, `TURN_SPEED` | 90°, 0.0 (pivot) | TURN |
-| `TURN_ADVANCE_MAX_S` | 4.0 s from TURN entry (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
+| `TURN_ADVANCE_MAX_S` | 4.0 s of driving from TURN entry, judging pauses not counted (start value: 0.65 m at 0.235 m/s plus a margin) | advance cap |
 | `TURN_KP`, `TURN_MAX_STEER`, `TURN_MIN_STEER` | 0.008 per deg, 0.3 (decision 026), 0.053 (MEASURED on the floor; decision 032) | `turn_steer` |
 | `TURN_STALL_DPS`, `TURN_BREAKAWAY_STEER` | 2°/s, 0.2 (start values, decision 044: the mat steering test's lowest step that turned both ways from rest) | `turn_steer` |
 | `TURN_TOL_DEG`, `TURN_SETTLE_FRAMES`, `TURN_SETTLE_MAX_DPS` | 3°, 3 loops (start value), 15°/s (decision 026) | `turn_done` |
@@ -1210,14 +1214,14 @@ or the course; start values are marked; `None` means not measured.
 | `UI_VIEW_STALE_S`, `UI_CHART_S`, `UI_CHART_LAT_M`, `UI_CHART_GAP_S`, `UI_CMD_QUEUE_SIZE`, `UI_STOP_TIMEOUT_S`, `UI_FONT`, `UI_FONT_BOLD` | 1.0 s, 5.0 s, 0.10 m, 0.3 s, 8, 1.0 s, Piboto | display |
 | `CAM_FPS_MIN`, `STATUS_PRINT_S`, `OVERRUN_WINDOW_S` | 20 fps, 1.0 s, 1.0 s | health, terminal |
 | `LOOP_LOG_ENABLED`, `LOOP_LOG_DIR` | True, "logs" | `LoopLog` |
-| `PS5_BUTTONS` | Cross START, R1 STOP, Triangle RECORD, D-pad modes (Left Manual Course, Up Lane Centering, Right Drive, Down Sign Reading), Options next view; Circle and Square unused (decision 050) | `Gamepad` |
+| `PS5_BUTTONS` | Cross START, R1 STOP, Triangle RECORD, D-pad modes (Left Manual Course, Up Lane Centering, Right Drive, Down Sign Reading), Square Drive with Pauses (decision 057), Options next view; Circle unused (decision 050) | `Gamepad` |
 | `MANUAL_DRIVE_ENABLED`, `MANUAL_INPUT_TIMEOUT_S` | True, 0.4 s | `ManualControl` |
 | `RECORD_DIR`, `RECORD_PNG_LEVEL`, `RECORD_QUEUE` | "recordings", 1, 60 | `RunRecorder` |
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
 | `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
-| `DRIVE_SILENT_STATES` | LANE_FOLLOW_FROM_REACQUIRE: `STATE_PHRASES` keys not spoken in DRIVE; the owner's policy (decision 056) | speech |
+| `DRIVE_SILENT_STATES` | LANE_FOLLOW_FROM_REACQUIRE: `STATE_PHRASES` keys not spoken in DRIVE or DRIVE_PAUSED; the owner's policy (decisions 056, 057) | speech |
 | `F1_INTERVAL_S`, `F1_DIR`, `F1_FILES`, `F1_VOLUME` | (8, 15) s; "f1"; the owner's WAVs by name; 0.7. The owner's policy values (decisions 054, 055) | Station 2's F1 sounds |
 | `OFF_CENTRE_M`, `OFF_CENTRE_S`, `CENTRED_M`, `CENTRED_S` | 0.05 m for 0.3 s; 0.025 m for 0.5 s: Lane Centering's offset phrases. Start values, not measured (decision 053) | speech |
 | `VISION_WORKER_ENABLED`, `VISION_STALE_S`, `VISION_WAIT_S`, `VISION_STOP_TIMEOUT_S` | False, 0.5 s, 0.2 s, 1.0 s | vision worker |

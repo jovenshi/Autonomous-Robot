@@ -11,7 +11,8 @@ Modes: DRIVE (the course: each junction's sign acted on, each zone
 reported), QUIZ_INTERSECTION (straight through every junction, reporting each
 zone with a judging pause; docs/DESIGN.md, Run modes and the behaviour state
 machine), QUIZ_SIGNS, MANUAL_COURSE (Station 2: hand driving only) and
-LANE_CENTRE (Station 3; decision 050).
+LANE_CENTRE (Station 3; decision 050) and DRIVE_PAUSED (DRIVE with a judging
+pause at each zone change outside TURN; decision 057).
 
 RECORD (PS5 Triangle, r) records the run's camera frames (run_recorder.py)
 and STARTs it in the selected mode; RECORD again (or STOP, or the run ending)
@@ -23,8 +24,8 @@ Run from the autonomous/ folder:  python main.py
     Enter            START  (again after SAFE_STOP: once to IDLE, once to drive)
     s then Enter     STOP   (back to IDLE)
     r then Enter     RECORD (record and START; again: STOP and end the recording)
-    1-5 then Enter   mode: drive / intersection quiz / sign quiz / manual course /
-                     lane centring (only in IDLE)
+    1-6 then Enter   mode: drive / intersection quiz / sign quiz / manual course /
+                     lane centring / drive with pauses (only in IDLE)
     Ctrl-C           quit; motors are stopped first (further Ctrl-C ignored while it shuts down)
 """
 import math
@@ -231,13 +232,13 @@ def _build_side_camera(cfg, slot, recorder=None):
 
 _KEYS = {"s": UiCommand.STOP, "r": UiCommand.RECORD, "1": UiCommand.MODE_DRIVE,
          "2": UiCommand.MODE_INTERSECTION, "3": UiCommand.MODE_SIGNS,
-         "4": UiCommand.MODE_MANUAL, "5": UiCommand.MODE_LANE}
+         "4": UiCommand.MODE_MANUAL, "5": UiCommand.MODE_LANE, "6": UiCommand.MODE_DRIVE_PAUSED}
 
 
 def _start_keyboard(commands):
     # Terminal stand-in for the display: Enter = START, "s" + Enter = STOP,
-    # "r" + Enter = RECORD, 1-5 + Enter = drive / intersection quiz / sign quiz /
-    # manual course / lane centring mode.
+    # "r" + Enter = RECORD, 1-6 + Enter = drive / intersection quiz / sign quiz /
+    # manual course / lane centring / drive with pauses mode.
     def read_keys():
         while True:
             try:
@@ -594,9 +595,10 @@ def main():
         system = build_system(config)
         print("Ready. Enter = START, s + Enter = STOP, r + Enter = RECORD and START, Ctrl-C = quit")
         print("Modes: 1 + Enter = drive, 2 = intersection quiz, 3 = sign quiz, "
-              "4 = manual course, 5 = lane centring")
+              "4 = manual course, 5 = lane centring, 6 = drive with pauses")
         print("PS5: Cross = START, R1 = STOP, Triangle = RECORD and START (again: STOP); "
               "D-pad: Left manual course, Up lane centring, Right drive, Down sign reading; "
+              "Square drive with pauses; "
               "stopped: R2 / L2 + left stick drive by hand")
         run(system)
     except KeyboardInterrupt:

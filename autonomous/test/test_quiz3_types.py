@@ -20,11 +20,11 @@ def names(enum):
 def test_enums():
     assert names(Zone) == ["CONTINUE", "READ_SIGN", "PAUSE", "ENTERING", "TURN", "EXITING"]
     assert names(RunMode) == ["DRIVE", "QUIZ_INTERSECTION", "QUIZ_SIGNS", "MANUAL_COURSE",
-                              "LANE_CENTRE"]
+                              "LANE_CENTRE", "DRIVE_PAUSED"]
     assert names(Surface) == ["GRASS", "ROAD", "YELLOW"]
     assert names(AnnotationKind) == ["RECT", "LINE", "POINT", "TEXT"]
     assert {"MODE_DRIVE", "MODE_INTERSECTION", "MODE_SIGNS", "MODE_MANUAL",
-            "MODE_LANE"} <= set(names(UiCommand))
+            "MODE_LANE", "MODE_DRIVE_PAUSED"} <= set(names(UiCommand))
     assert "VISION_STALE" in names(HealthWarning)
 
 
@@ -88,7 +88,8 @@ def test_ps5_buttons_name_real_commands():
         "reqArrowLeft": "MODE_MANUAL", "reqArrowUp": "MODE_LANE",
         "reqArrowRight": "MODE_DRIVE", "reqArrowDown": "MODE_SIGNS"}
     assert "MODE_INTERSECTION" not in config.PS5_BUTTONS.values()   # keyboard and terminal only
-    assert "reqCircle" not in config.PS5_BUTTONS and "reqSquare" not in config.PS5_BUTTONS
+    assert config.PS5_BUTTONS["reqSquare"] == "MODE_DRIVE_PAUSED"   # decision 057
+    assert "reqCircle" not in config.PS5_BUTTONS
 
 
 def test_sign_config():

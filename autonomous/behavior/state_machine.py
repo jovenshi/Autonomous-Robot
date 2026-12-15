@@ -122,6 +122,7 @@ class Behaviour:
         self._end_front_run = 0            # front frames in a row showing the end mat
         self._end_front_seq = None         # the last front frame counted
         self._end_side_run = 0             # FINISHED: new side frames in a row reading the band as road
+        self._end_grass_seen = False       # FINISHED: the side has read grass since the cue (the mat counts after it)
         self._end_side_seq = None          # the last side frame counted
         self._fault = None                 # SAFE_STOP reason a handler gives with its next state
         self._enter(State.IDLE, 0.0)
@@ -644,7 +645,7 @@ class Behaviour:
         # FINISHED, driving onto the mat on road_yaw; with no road direction
         # anchored this run there is nothing to hold, so stopped at once.
         self._enter(State.FINISHED, now)
-        self._finish_stop_s = None
+        self._finish_stop_s, self._end_grass_seen = None, False
         if road_yaw is None or not road_yaw.valid:
             self.finish_phase = "stopped"
             print("FINISHED: end mat ahead; no road direction to drive onto it by, stopped here")
@@ -677,13 +678,19 @@ class Behaviour:
     def _on_end_mat(self, side, now):
         # END_SIDE_FRAMES new, fresh side frames in a row with the band's
         # road fraction at SIDE_ROAD_MIN_FRAC or more: the mat beside the
-        # robot. A stale or missing side frame restarts the count.
+        # robot. Counted only once the band has read grass
+        # (SIDE_GRASS_MAX_FRAC or less) since the cue: a cue right after a
+        # turn comes with the junction's cross road still beside the robot,
+        # which reads as road too (decision 061). A stale or missing side
+        # frame restarts the count.
         if not is_fresh(side, now, self.cfg) or side.road_frac is None:
             self._end_side_run = 0
             return False
         if side.seq != self._end_side_seq:
             self._end_side_seq = side.seq
-            on_mat = side.road_frac >= self.cfg.SIDE_ROAD_MIN_FRAC
+            if side.road_frac <= self.cfg.SIDE_GRASS_MAX_FRAC:
+                self._end_grass_seen = True
+            on_mat = self._end_grass_seen and side.road_frac >= self.cfg.SIDE_ROAD_MIN_FRAC
             self._end_side_run = self._end_side_run + 1 if on_mat else 0
         return self._end_side_run >= self.cfg.END_SIDE_FRAMES
 

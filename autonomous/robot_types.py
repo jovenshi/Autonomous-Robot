@@ -86,6 +86,8 @@ class UiCommand(Enum):
     MODE_DRIVE = auto()
     MODE_INTERSECTION = auto()
     MODE_SIGNS = auto()
+    MODE_MANUAL = auto()       # Station 2: Manual Course
+    MODE_LANE = auto()         # Station 3: Lane Centering
     RECORD = auto()            # not recording: record and START; recording: STOP (ends both)
 
 
@@ -104,6 +106,8 @@ class RunMode(Enum):
     DRIVE = auto()
     QUIZ_INTERSECTION = auto()
     QUIZ_SIGNS = auto()
+    MANUAL_COURSE = auto()     # Station 2: hand driving only (decision 050)
+    LANE_CENTRE = auto()       # Station 3: lane centring and the end mat (decision 050)
 
 
 class Surface(Enum):

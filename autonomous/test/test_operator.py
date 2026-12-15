@@ -89,11 +89,27 @@ def press(gamepad, ps5, key):
 
 def test_each_button_sends_its_command(pad):
     gamepad, ps5 = pad
-    assert press(gamepad, ps5, "reqSquare") == [UiCommand.MODE_SIGNS]
-    assert press(gamepad, ps5, "reqTriangle") == [UiCommand.MODE_INTERSECTION]
-    assert press(gamepad, ps5, "reqCircle") == [UiCommand.MODE_DRIVE]
+    assert press(gamepad, ps5, "reqTriangle") == [UiCommand.RECORD]     # decision 050
     assert press(gamepad, ps5, "reqOptions") == [UiCommand.NEXT_VIEW]
-    assert press(gamepad, ps5, "reqL1") == []                    # not in PS5_BUTTONS
+    for freed in ("reqCircle", "reqSquare", "reqL1"):           # not in PS5_BUTTONS
+        assert press(gamepad, ps5, freed) == []
+
+
+def test_dpad_picks_a_station_mode(pad):
+    # Decision 050: Left Station 2, Up Station 3, Right DRIVE (Stations 4
+    # and 5), Down Sign Reading; each once until the hat is back at centre.
+    gamepad, ps5 = pad
+    centre = event(pygame.JOYHATMOTION, joy=0, instance_id=0, hat=0, value=(0, 0))
+    for key, command in (("reqArrowLeft", UiCommand.MODE_MANUAL),
+                         ("reqArrowUp", UiCommand.MODE_LANE),
+                         ("reqArrowRight", UiCommand.MODE_DRIVE),
+                         ("reqArrowDown", UiCommand.MODE_SIGNS)):
+        ps5.held = {key}
+        assert gamepad.poll([]) == [command]
+        assert gamepad.poll([]) == []                 # still held
+        ps5.held = set()
+        gamepad.poll([centre])
+    assert UiCommand.MODE_INTERSECTION not in [UiCommand[c] for c in config.PS5_BUTTONS.values()]
 
 
 def test_cross_is_start_and_r1_is_stop(pad):
@@ -137,7 +153,7 @@ def test_lost_controller_is_dropped_then_reattached(pad, monkeypatch):
     monkeypatch.setattr(pygame.joystick, "get_count", lambda: 0)
     gamepad.poll([event(pygame.JOYDEVICEREMOVED, instance_id=0)])
     assert ps5.joystick is None
-    ps5.held = {"reqSquare"}
+    ps5.held = {"reqArrowDown"}
     assert gamepad.poll([event(pygame.JOYDEVICEADDED, device_index=0)]) == \
         [UiCommand.MODE_SIGNS]
     assert ps5.joystick.index == 0
@@ -156,7 +172,7 @@ def test_taps_and_ps5_buttons_both_reach_main(pad):
     screen, _ = screen_at(0.0)
     screen.update(bare_packet(state=State.IDLE))
     cmd_q = queue.Queue()
-    ps5.held = {"reqSquare"}
+    ps5.held = {"reqArrowDown"}
     _read_input([tap("start")], screen, gamepad, cmd_q)
     assert read_commands(cmd_q) == [UiCommand.START, UiCommand.MODE_SIGNS]
     view = screen.view

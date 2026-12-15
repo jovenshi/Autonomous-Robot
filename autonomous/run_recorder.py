@@ -1,4 +1,4 @@
-"""Records a run's camera frames while main.py drives (D-pad Up, UiCommand.RECORD).
+"""Records a run's camera frames while main.py drives (PS5 Triangle, UiCommand.RECORD).
 
 One folder per recording under RECORD_DIR, named run_<date>_<time>, in
 the tools/record.py format (front frames, side frames in side/), so

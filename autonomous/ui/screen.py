@@ -51,7 +51,8 @@ GAP = 16                                            # px; margin inside the main
 BANNER_H = 30                                       # px; run-mode banner along the top
 SIGN_PANEL = (250, 112)                             # px; crop, label and scores in the camera view
 MODE_KEYS = {"K_1": UiCommand.MODE_DRIVE, "K_2": UiCommand.MODE_INTERSECTION,
-             "K_3": UiCommand.MODE_SIGNS}          # pygame key name -> command
+             "K_3": UiCommand.MODE_SIGNS, "K_4": UiCommand.MODE_MANUAL,
+             "K_5": UiCommand.MODE_LANE}            # pygame key name -> command
 
 
 def make_layout(display_size):

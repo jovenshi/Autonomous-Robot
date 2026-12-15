@@ -18,8 +18,8 @@ from behavior.sign_voter import SignVoter  # noqa: E402
 from behavior.state_machine import Behaviour  # noqa: E402
 from perception import signs  # noqa: E402
 from perception.pipeline import SignPacer, process_front_frame  # noqa: E402
-from robot_types import (RunMode, SignObs, SignType, SignVote, State,  # noqa: E402
-                         UiCommand)
+from robot_types import (LocationObs, RunMode, SignObs, SignType, SignVote, State,  # noqa: E402
+                         UiCommand, Zone)
 from test_main import make_system  # noqa: E402
 from test_signs import CARD, model, model_path, near_card, sign_frame  # noqa: E402,F401
 from test_ui import bare_packet, key, screen_at  # noqa: E402
@@ -148,6 +148,23 @@ def test_sign_quiz_stays_idle_with_signs_on(beh):
     assert b.mode == RunMode.DRIVE and not signs_on.is_set()
 
 
+@pytest.mark.parametrize("command, mode", [(UiCommand.MODE_MANUAL, RunMode.MANUAL_COURSE),
+                                           (UiCommand.MODE_LANE, RunMode.LANE_CENTRE)])
+def test_station_modes_stay_idle_with_signs_off(beh, command, mode):
+    # Decision 050: the Manual Course never starts a run (hand driving only)
+    # and has no location; Lane Centering ignores START until its driving is
+    # built (plan step 2).
+    b, signs_on = beh
+    step(b, 1.0, [command])
+    assert b.mode == mode and not signs_on.is_set()
+    for t in (1.1, 1.2, 5.0):
+        assert step(b, t, START) == State.IDLE
+    obs = LocationObs(Zone.READ_SIGN, False, False, 1.0, 0.8, "crossing", 0.0)
+    b.step(None, None, None, None, None, None, [], False, 6.0, obs)
+    assert (b.location is None) == (mode == RunMode.MANUAL_COURSE)
+    assert not signs_on.is_set()
+
+
 def test_mode_changes_only_in_idle(beh):
     b, _ = beh
     step(b, 1.0, START)
@@ -231,8 +248,10 @@ def test_mode_and_sign_changes_are_printed(model, capsys):
 
 def test_mode_keys_and_link_forwarding():
     screen, _ = screen_at(0.0)
-    sent = [screen.handle_input([key(k)]) for k in (pygame.K_1, pygame.K_2, pygame.K_3)]
-    assert sent == [UiCommand.MODE_DRIVE, UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS]
+    sent = [screen.handle_input([key(k)])
+            for k in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5)]
+    assert sent == [UiCommand.MODE_DRIVE, UiCommand.MODE_INTERSECTION, UiCommand.MODE_SIGNS,
+                    UiCommand.MODE_MANUAL, UiCommand.MODE_LANE]
     q = queue.Queue()
     for command in sent + [UiCommand.NEXT_VIEW]:
         q.put(command)
@@ -246,6 +265,8 @@ def test_banner_names_the_mode_on_every_view(view):
               for mode in RunMode}
     assert not np.array_equal(images[RunMode.DRIVE], images[RunMode.QUIZ_SIGNS])
     assert not np.array_equal(images[RunMode.QUIZ_SIGNS], images[RunMode.QUIZ_INTERSECTION])
+    assert not np.array_equal(images[RunMode.MANUAL_COURSE], images[RunMode.LANE_CENTRE])
+    assert not np.array_equal(images[RunMode.LANE_CENTRE], images[RunMode.DRIVE])
     with_sign = screen.draw(bare_packet(mode=RunMode.QUIZ_SIGNS,
                                         sign_vote=SignVote(SignType.LEFT, None, 0.0)), view)
     assert not np.array_equal(with_sign[:BANNER_H, :640], images[RunMode.QUIZ_SIGNS])

@@ -570,10 +570,11 @@ def test_drive_run_crosses_a_straight_junction(capsys, tmp_path):
         ann.update(p, p.t)
     for t in range(10):
         ann.update(packets[-1], packets[-1].t + 1 + t)          # let the last phrase play
-    # decision 052: only Entering and Exiting are spoken in DRIVE, neither replaced;
-    # what it does (decision 045): straight on as it drives; the lane back is silent (056)
+    # decision 052: only Entering and Exiting are spoken in DRIVE, neither replaced,
+    # without "intersection" (060); what it does (decision 045): straight on as it
+    # drives; the lane back is silent (056)
     assert [p for p in player.played if not p.startswith("sign_")] == \
-        ["state_CROSS", "zone_ENTERING", "zone_EXITING"]
+        ["state_CROSS", "drive_zone_ENTERING", "drive_zone_EXITING"]
 
 
 def test_drive_run_pauses_at_the_pause_zone_then_crosses(capsys):

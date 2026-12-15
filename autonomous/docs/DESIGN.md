@@ -510,7 +510,7 @@ finds.
 
 | Mode | What the robot does |
 | --- | --- |
-| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (the banner's zone strip) and printed, as in the quiz, with no judging pause; only Entering and Exiting are spoken (`DRIVE_SPOKEN_ZONES`, decisions 047, 052) |
+| DRIVE (start-up default, `START_MODE`) | Lane following; at each junction the location service places the robot, DECIDE acts on the voted sign: PAUSE, TURN or CROSS (turn service). Each zone is shown (the banner's zone strip) and printed, as in the quiz, with no judging pause; only Entering and Exiting are spoken, as "Entering" and "Exiting" (`DRIVE_SPOKEN_ZONES`, decisions 047, 052, 060) |
 | QUIZ_INTERSECTION | Straight through every junction: APPROACH in READ_SIGN and PAUSE, CROSS from ENTERING to the end of EXITING, REACQUIRE, LANE_FOLLOW on to the next junction. A judging pause of `ZONE_PAUSE_S` at every zone change; each zone is shown, spoken and printed |
 | QUIZ_SIGNS | Stays in IDLE with signs read all the time; shown and spoken |
 | MANUAL_COURSE (Station 2, "Manual Course") | Stays in IDLE: START is ignored, the robot is driven by hand. No signs read, no location (decision 050). One of the owner's F1 recordings at a random moment every 8-15 s (decisions 054, 055) |
@@ -1009,7 +1009,7 @@ motor power is still needed, and the Sabertooth serial timeout covers a crashed
 program. A held button counts once (`Gamepad` waits for the release).
 
 Spoken: each zone change during a pass (`ZONE_PHRASES`; in DRIVE only
-`DRIVE_SPOKEN_ZONES`, Entering and Exiting, decision 052; in LANE_CENTRE none, `LANE_CENTRE_SPOKEN_ZONES`, decision 058; Drive with Pauses speaks every zone), each newly voted sign (`SIGN_PHRASES`) and what the robot
+`DRIVE_SPOKEN_ZONES`, Entering and Exiting, decision 052, in its own words, "Entering" and "Exiting" without "intersection", decision 060; in LANE_CENTRE none, `LANE_CENTRE_SPOKEN_ZONES`, decision 058; Drive with Pauses speaks every zone), each newly voted sign (`SIGN_PHRASES`) and what the robot
 does (`STATE_PHRASES`, `STOP_REASON_PHRASES`; decision 045):
 
 | Change | Spoken | Key |
@@ -1066,9 +1066,9 @@ any waiting zone or sign; of zones and signs at most one waits per kind, and a
 newer one replaces it. The quiz's judging pause leaves time for each zone's
 phrase. DRIVE has none, and speaks only Entering and Exiting, so neither is
 replaced: on a straight pass at 0.3, simulated with the robot's WAVs, "Going
-straight" starts with CROSS, "Entering intersection" about 1.0 s into its
-1.5 s zone and "Exiting intersection" about 0.8 s into its 1.0 s zone
-(decision 052); the lane coming back is silent in DRIVE (decision 056).
+straight" starts with CROSS, Entering about 1.0 s into its 1.5 s zone and
+Exiting about 0.8 s into its 1.0 s zone (decision 052, timed with the longer
+"... intersection" phrases; DRIVE's "Entering" and "Exiting" end sooner, 060); the lane coming back is silent in DRIVE (decision 056).
 LANE_CENTRE speaks no zone (decision 058): only what the robot does, its
 offset from the line and the end of the course.
 
@@ -1231,7 +1231,7 @@ or the course; start values are marked; `None` means not measured.
 | `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_DIR`, `AUDIO_TTS_SCALE`, `AUDIO_RENDER_TIMEOUT_S`, `AUDIO_GAP_S` | True, 0.7, "audio", 2.0, 10 s, 0.2 s | `Announcer` |
 | `MODE_LABELS`, `SIGN_PHRASES`, `ZONE_PHRASES`, `STATE_PHRASES`, `STOP_REASON_PHRASES` | text (decision 045: the state keys and the reasons) | banner, speech |
 | `ZONE_STRIP_LABELS` | the banner's zone strip cells (decision 052) | banner, replay |
-| `DRIVE_SPOKEN_ZONES` | ENTERING, EXITING: the zones spoken in DRIVE; the owner's policy (decision 052) | speech |
+| `DRIVE_SPOKEN_ZONES` | ENTERING "Entering", EXITING "Exiting": the zones spoken in DRIVE and their words; the owner's policy (decisions 052, 060) | speech |
 | `LANE_CENTRE_SPOKEN_ZONES` | none: the zones spoken in Lane Centering; the owner's policy (decision 058) | speech |
 | `DRIVE_SILENT_STATES` | LANE_FOLLOW_FROM_REACQUIRE: `STATE_PHRASES` keys not spoken in DRIVE or DRIVE_PAUSED; the owner's policy (decisions 056, 057) | speech |
 | `F1_INTERVAL_S`, `F1_DIR`, `F1_FILES`, `F1_VOLUME` | (8, 15) s; "f1"; the owner's WAVs by name; 0.7. The owner's policy values (decisions 054, 055) | Station 2's F1 sounds |
@@ -1474,7 +1474,7 @@ numbers; with `--log` it scores a real run's first lane-following stretch.
   speaks Correcting once and Centred once and a centred start says neither (a
   5 cm start sits at the 5 cm limit and may say nothing).
 - [ ] **F1 sounds:** `F1_VOLUME` to set by ear over the motors, in the room.
-- [ ] **DRIVE speech:** Entering and Exiting only (decision 052); to hear on
+- [ ] **DRIVE speech:** "Entering" and "Exiting" only (decisions 052, 060); to hear on
   the course over the motors, at 0.3.
 
 ### Sources

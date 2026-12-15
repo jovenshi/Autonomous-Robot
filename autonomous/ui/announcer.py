@@ -26,7 +26,8 @@ FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
 sees every packet (ui/screen.py), so no state change is missed.
 
 Station 2 (decision 054): while Manual Course is selected and the robot is in
-IDLE, an F1 sound (ui/f1_sounds.py) plays at a random moment every
+IDLE, one of the owner's F1 WAVs (F1_FILES; ui/f1_sounds.py times them) plays
+at a random moment every
 F1_INTERVAL_S, at F1_VOLUME, only when no phrase is playing or waiting; it is
 cut when the mode changes.
 
@@ -44,7 +45,7 @@ import zlib
 
 from robot_types import DRIVE_MODES, RunMode, State
 from ui.course import course_module
-from ui.f1_sounds import GENERATED, F1Schedule, make_sound
+from ui.f1_sounds import F1Schedule
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
@@ -208,22 +209,14 @@ class Announcer:
         self.busy_until = now + seconds + self.cfg.AUDIO_GAP_S
 
     def _prepare_f1(self, folder):
-        # Station 2 (decision 054): each F1_FILES sound, made if it isn't in
-        # folder yet; a file there already (an earlier start's, or one
-        # dropped in by hand) is used as it is. A name with no generator is
-        # used only once dropped in. Failures leave that one out.
-        os.makedirs(folder, exist_ok=True)
+        # Station 2 (decisions 054, 055): each F1_FILES sound, the owner's
+        # WAV in folder; one missing or unreadable is left out, with a message.
         for name, file_name in self.cfg.F1_FILES.items():
             path = os.path.join(folder, file_name)
-            if not os.path.exists(path) and name not in GENERATED:
-                print(f"Announcer: F1 sound {file_name} not in {folder}; drop it in to play it")
-                continue
             try:
-                if not os.path.exists(path):
-                    make_sound(name, path, self.cfg, self._render)
                 self.f1[name] = (path, wav_seconds(path))
             except _RENDER_ERRORS as e:
-                print(f"Announcer: F1 sound {file_name} not made ({e}); it will not be played")
+                print(f"Announcer: F1 sound {file_name} not played ({e}); put the WAV in {folder}")
         self.f1_schedule.names = list(self.f1)
 
     def _note_f1(self, packet, now):

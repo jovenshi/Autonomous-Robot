@@ -653,20 +653,18 @@ AUDIO_GAP_S = 0.2               # s; silence between two queued phrases
 # Correcting once and Centred once, and a plain centred start says neither.
 # Station 2's F1 sounds (decision 054): while Manual Course is selected and the robot is in
 # IDLE, one of F1_FILES at a random moment F1_INTERVAL_S after the last (never the same one
-# twice in a row), never over a phrase. Made at start-up into AUDIO_DIR/F1_DIR (ui/f1_sounds.py)
-# unless the file is already there: a WAV of the same name dropped in is used instead.
-# THE OWNER'S POLICY VALUES, not measurements.
+# twice in a row), never over a phrase. The sounds are the owner's own WAVs in AUDIO_DIR/F1_DIR
+# (16-bit PCM; nothing is generated, decision 055); one missing is left out, with a message.
+# AUDIO_DIR is git-ignored: the WAVs live on the robot only. THE OWNER'S POLICY VALUES.
 F1_INTERVAL_S = (8.0, 15.0)     # s; (shortest, longest) from one sound's start to the next
 F1_DIR = "f1"                   # subfolder of AUDIO_DIR
-F1_FILES = {                    # sound -> file name in F1_DIR (a WAV). A name with no generator in
-                                # ui/f1_sounds.py is played only if its file is dropped in
+F1_FILES = {                    # sound -> its WAV in F1_DIR
     "ENGINE_FLYBY": "engine_flyby.wav",
     "GEAR_UPSHIFTS": "gear_upshifts.wav",
     "WHEEL_GUN": "wheel_gun.wav",
     "BOX_BOX": "box_box.wav",
     "START_LIGHTS": "start_lights.wav",
 }
-F1_BOX_BOX_TEXT = "Box box"     # the radio call, spoken by text2wave
 F1_VOLUME = 0.7                 # 0-1, the player's volume for these (phrases: AUDIO_VOLUME); to set by ear
 OFF_CENTRE_M = 0.05             # m; START VALUE
 OFF_CENTRE_S = 0.3              # s; START VALUE

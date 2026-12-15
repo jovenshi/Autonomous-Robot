@@ -208,12 +208,17 @@ class FakeRender:
 class FakePlayer:
     def __init__(self):
         self.played, self.closed = [], False
+        self.log = []                    # every call in order: ("play", path), ("volume", v), ("stop",)
 
     def play_audio(self, path):
         self.played.append(os.path.basename(path).rsplit("_", 1)[0])
+        self.log.append(("play", path))
+
+    def set_volume(self, volume):
+        self.log.append(("volume", volume))
 
     def stop_sound(self):
-        pass
+        self.log.append(("stop",))
 
     def close(self):
         self.closed = True
@@ -224,10 +229,10 @@ def cfg_in(folder, **kw):
                                     "AUDIO_DIR": str(folder), **kw})
 
 
-def ready(tmp_path, render=None, **kw):
+def ready(tmp_path, render=None, rng=None, **kw):
     player = FakePlayer()
     ann = Announcer(cfg_in(tmp_path, **kw), make_player=lambda cfg: player,
-                    render=render or FakeRender())
+                    render=render or FakeRender(), rng=rng)
     ann.prepare()
     return ann, player
 
@@ -246,7 +251,8 @@ def test_prepare_renders_each_phrase_once_and_reuses_it(tmp_path):
     assert sorted(render.texts) == sorted([*config.SIGN_PHRASES.values(),
                                            *config.ZONE_PHRASES.values(),
                                            *config.STATE_PHRASES.values(),
-                                           *config.STOP_REASON_PHRASES.values()])
+                                           *config.STOP_REASON_PHRASES.values(),
+                                           config.F1_BOX_BOX_TEXT])     # Station 2's radio call
     again = FakeRender()
     ready(tmp_path, again)
     assert again.texts == []

@@ -25,6 +25,11 @@ FINISHED (every mode). In LANE_CENTRE an offset is spoken too: Correcting left
 / right past OFF_CENTRE_M, then Centred within CENTRED_M (decision 053). update()
 sees every packet (ui/screen.py), so no state change is missed.
 
+Station 2 (decision 054): while Manual Course is selected and the robot is in
+IDLE, an F1 sound (ui/f1_sounds.py) plays at a random moment every
+F1_INTERVAL_S, at F1_VOLUME, only when no phrase is playing or waiting; it is
+cut when the mode changes.
+
 One phrase at a time: USB_SoundController starts each sound at once on a free
 channel, so two phrases asked for together would talk over each other. The
 announcer queues them and starts the next once the last one's length plus
@@ -39,6 +44,7 @@ import zlib
 
 from robot_types import DRIVE_MODES, RunMode, State
 from ui.course import course_module
+from ui.f1_sounds import F1Schedule, make_sound
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # autonomous/
 _RENDER_ERRORS = (OSError, subprocess.SubprocessError, wave.Error, EOFError)
@@ -47,7 +53,7 @@ _ACTION_KINDS = ("state", "stop")         # never dropped, played before zones a
 
 
 class Announcer:
-    def __init__(self, cfg, make_player=None, render=None):
+    def __init__(self, cfg, make_player=None, render=None, rng=None):
         self.cfg = cfg
         self.enabled = cfg.AUDIO_ENABLED
         self._make_player = make_player or _course_player
@@ -58,6 +64,9 @@ class Announcer:
         self.busy_until = 0.0
         self.last = {"zone": None, "sign": None}
         self.last_state, self.last_recovering = None, False
+        self.f1 = {}                     # Station 2: F1_FILES name -> (path, seconds)
+        self.f1_schedule = F1Schedule(cfg, (), rng)
+        self._f1_on, self._f1_until = False, 0.0   # Manual Course in IDLE; the sound playing ends
         self.offset = None               # Lane Centering: +1 / -1 once Correcting was said, None when centred
         self._offset_t = None            # when the lateral first met the limit now waited for
 
@@ -75,6 +84,7 @@ class Announcer:
                 clip = self._clip(folder, kind, name, text)
                 if clip is not None:
                     self.clips[(kind, name)] = clip
+        self._prepare_f1(os.path.join(folder, self.cfg.F1_DIR))
         try:
             self.player = self._make_player(self.cfg)
         except Exception as e:
@@ -94,6 +104,7 @@ class Announcer:
             self._note("sign", vote.sign if vote is not None else None, speak_first=True)
             self._note_action(packet)
             self._note_offset(packet)
+            self._note_f1(packet, now)
         self._play_next(now)
 
     def close(self):
@@ -179,12 +190,53 @@ class Announcer:
         return next((("state", n) for n in names if ("state", n) in self.clips), None)
 
     def _play_next(self, now):
-        if not self.pending or now < self.busy_until:
+        # A waiting phrase first; else an F1 sound if one is due (Station 2).
+        if now < self.busy_until:
             return
-        first = next((i for i, p in enumerate(self.pending) if p[0] in _ACTION_KINDS), 0)
-        path, seconds = self.clips[self.pending.pop(first)]
-        self.player.play_audio(path)
+        if self.pending:
+            first = next((i for i, p in enumerate(self.pending) if p[0] in _ACTION_KINDS), 0)
+            path, seconds = self.clips[self.pending.pop(first)]
+            self.player.play_audio(path)
+        elif self._f1_on and self.f1_schedule.due(now):
+            path, seconds = self.f1[self.f1_schedule.take(now)]
+            self.player.set_volume(self.cfg.F1_VOLUME)     # queued: this sound only
+            self.player.play_audio(path)
+            self.player.set_volume(self.cfg.AUDIO_VOLUME)
+            self._f1_until = now + seconds
+        else:
+            return
         self.busy_until = now + seconds + self.cfg.AUDIO_GAP_S
+
+    def _prepare_f1(self, folder):
+        # Station 2 (decision 054): each F1_FILES sound, made if it isn't in
+        # folder yet; a file there already (an earlier start's, or one
+        # dropped in by hand) is used as it is. Failures leave that one out.
+        os.makedirs(folder, exist_ok=True)
+        for name, file_name in self.cfg.F1_FILES.items():
+            path = os.path.join(folder, file_name)
+            try:
+                if not os.path.exists(path):
+                    make_sound(name, path, self.cfg, self._render)
+                self.f1[name] = (path, wav_seconds(path))
+            except _RENDER_ERRORS as e:
+                print(f"Announcer: F1 sound {file_name} not made ({e}); it will not be played")
+        self.f1_schedule.names = list(self.f1)
+
+    def _note_f1(self, packet, now):
+        # F1 sounds while Manual Course is selected and the robot is in IDLE:
+        # timed from when that starts; when it ends, a sound playing is cut.
+        on = packet.mode == RunMode.MANUAL_COURSE and packet.state == State.IDLE
+        if on == self._f1_on:
+            return
+        self._f1_on = on
+        if on:
+            self.f1_schedule.start(now)
+            return
+        self.f1_schedule.stop()
+        if now < self._f1_until:
+            self.player.stop_sound()
+            self.player.set_volume(self.cfg.AUDIO_VOLUME)   # stop_sound drops the queued reset
+            self.busy_until = self._f1_until = now
 
     def _clip(self, folder, kind, name, text):
         # (path, seconds) for one phrase, rendering it if missing; None on failure.

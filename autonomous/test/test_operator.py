@@ -93,7 +93,8 @@ def test_each_button_sends_its_command(pad):
     assert press(gamepad, ps5, "reqTriangle") == [UiCommand.RECORD]     # decision 050
     assert press(gamepad, ps5, "reqOptions") == [UiCommand.NEXT_VIEW]
     assert press(gamepad, ps5, "reqSquare") == [UiCommand.MODE_DRIVE_PAUSED]   # decision 057
-    for freed in ("reqCircle", "reqL1"):                        # not in PS5_BUTTONS
+    assert press(gamepad, ps5, "reqCircle") == [UiCommand.OVERRIDE]            # decision 059
+    for freed in ("reqL1",):                                    # not in PS5_BUTTONS
         assert press(gamepad, ps5, freed) == []
 
 
@@ -328,6 +329,29 @@ def test_lane_search_is_spoken_on_entry_and_recovery(tmp_path):
                                       (State.REACQUIRE, {}), (State.SEARCH, {}),
                                       (State.SAFE_STOP, {"stop_reason": "lane lost"})])
     assert played == ["state_SEARCH", "state_LANE_FOLLOW_FROM_SEARCH", "state_SEARCH", "stop_lane_lost"]
+
+
+def test_search_hold_and_its_end_are_spoken(tmp_path):
+    # Decision 059: SEARCH says it holds heading on entry; the hold ending
+    # without the lane says the stopped search has begun; the pivot ending
+    # is silent; the override restarting the hold says SEARCH again.
+    played = states_spoken(tmp_path, [(State.LANE_FOLLOW, {}), (State.SEARCH, {"search_phase": "hold"}),
+                                      (State.SEARCH, {"search_phase": "hold"}),
+                                      (State.SEARCH, {"search_phase": "pivot"}),
+                                      (State.SEARCH, {"search_phase": "wait"}),
+                                      (State.SEARCH, {"search_phase": "hold", "override": True}),
+                                      (State.LANE_FOLLOW, {"override": True})])
+    assert played == ["state_SEARCH", "state_SEARCH_PIVOT", "state_OVERRIDE_ON", "state_SEARCH",
+                      "state_LANE_FOLLOW_FROM_SEARCH"]
+    assert config.STATE_PHRASES["SEARCH"] == "Lane lost, holding heading"
+    assert config.STATE_PHRASES["SEARCH_PIVOT"] == "Searching for the lane"
+
+
+@pytest.mark.parametrize("mode", list(RunMode))
+def test_override_is_spoken_in_every_mode(tmp_path, mode):
+    played = states_spoken(tmp_path, [(State.IDLE, {}), (State.IDLE, {"override": True}),
+                                      (State.IDLE, {"override": True}), (State.IDLE, {})], mode)
+    assert played == ["state_OVERRIDE_ON", "state_OVERRIDE_OFF"]
 
 
 def test_safe_stop_speaks_its_reason_in_every_mode(tmp_path):

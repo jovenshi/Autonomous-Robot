@@ -89,7 +89,7 @@ def test_ps5_buttons_name_real_commands():
         "reqArrowRight": "MODE_DRIVE", "reqArrowDown": "MODE_SIGNS"}
     assert "MODE_INTERSECTION" not in config.PS5_BUTTONS.values()   # keyboard and terminal only
     assert config.PS5_BUTTONS["reqSquare"] == "MODE_DRIVE_PAUSED"   # decision 057
-    assert "reqCircle" not in config.PS5_BUTTONS
+    assert config.PS5_BUTTONS["reqCircle"] == "OVERRIDE"            # decision 059
 
 
 def test_sign_config():

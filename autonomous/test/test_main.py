@@ -265,8 +265,9 @@ def test_control_step_logs_yaw_off_road(with_imu):
     with_imu.imu_slot.set(imu_sample(1.05, yaw=25.0))                 # knocked 25 deg left
     publish(with_imu, 1.05, line_offset_px=20)
     main.control_step(with_imu, 1.05)
-    assert written[0][-1] is None
-    assert written[-1][-1] == pytest.approx(25.0)
+    assert written[0][-2] is None
+    assert written[-1][-2] == pytest.approx(25.0)
+    assert written[-1][-1] is False                                   # the override, off (decision 059)
 
 
 class FakeLog:

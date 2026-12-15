@@ -66,7 +66,8 @@ def test_rows_hold_the_loop_values(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["12.3457", "LANE_FOLLOW", "0.012", "-0.03", "0.9",
-                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", "", "", ""]
+                       "4.5", "-12.25", "1", "-0.125", "0.7", "", "", "", "", "", "", "", "", "", "", "", "",
+                       "0"]
 
 
 def test_missing_values_are_empty_cells(tmp_path):
@@ -77,7 +78,7 @@ def test_missing_values_are_empty_cells(tmp_path):
     log.close()
     _, rows = read(log.path)
     assert rows[1] == ["1.0000", "LANE_FOLLOW", "", "", "0", "", "", "0", "0", "0.3",
-                       "", "", "", "", "", "", "", "", "", "", "", ""]
+                       "", "", "", "", "", "", "", "", "", "", "", "", "0"]
     assert rows[2][7] == "0"                       # invalid sample: imu_valid 0
 
 
@@ -98,7 +99,7 @@ def test_quiz_columns(tmp_path):
         ("QUIZ_INTERSECTION", "PAUSE", "-0.25", "dashes", "LEFT")
     later = dict(zip(COLUMNS, rows[2]))
     assert [later[c] for c in COLUMNS[COLUMNS.index("mode"):]] == \
-        ["DRIVE", "", "", "", "", "ROAD", "", "", "", "", "", ""]
+        ["DRIVE", "", "", "", "", "ROAD", "", "", "", "", "", "", "0"]
     assert named["side_surface"] == "" and named["side_edge"] == "" and named["side_err_m"] == ""
 
 
@@ -156,9 +157,19 @@ def test_yaw_off_road_column(tmp_path):
     log.write(1.1, State.LANE_FOLLOW, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.DRIVE)
     log.close()
     _, rows = read(log.path)
-    assert COLUMNS[-1] == "yaw_off_road_deg"
     assert dict(zip(COLUMNS, rows[1]))["yaw_off_road_deg"] == "-12.5"
     assert dict(zip(COLUMNS, rows[2]))["yaw_off_road_deg"] == ""
+
+
+def test_override_column(tmp_path):
+    # Decision 059: 1 while the operator's override is on.
+    log = LoopLog(str(tmp_path), config, start=START)
+    log.write(1.0, State.SEARCH, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.DRIVE, override=True)
+    log.write(1.1, State.SEARCH, lane(), imu(), DriveCmd(0.3, 0.0), RunMode.DRIVE)
+    log.close()
+    _, rows = read(log.path)
+    assert COLUMNS[-1] == "override"
+    assert [dict(zip(COLUMNS, r))["override"] for r in rows[1:]] == ["1", "0"]
 
 
 def test_rows_are_buffered_until_close(tmp_path):

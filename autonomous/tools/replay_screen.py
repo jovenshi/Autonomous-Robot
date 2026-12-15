@@ -295,8 +295,9 @@ class Playback:
 
     def _behaviour_lines(self, state):
         # What the loop log has: the state (since when, for the pause's
-        # countdown), the stop reason, the zone and s. The turn's direction
-        # and phase, the recovery pivot and the finish phase aren't logged.
+        # countdown), the stop reason, the zone and s, and SEARCH's hold
+        # (speed > 0, decision 059). The turn's direction and phase, the
+        # recovery pivot and the finish phase aren't logged.
         row = self.row
         i = bisect.bisect_left(self.log_times, row["t"])
         while i > 0 and self.log[i - 1].get("state") == row.get("state"):
@@ -305,7 +306,8 @@ class Playback:
         return behaviour_lines(state, row["t"], self.cfg, state_t=self.log_times[i],
                                stop_reason=row.get("stop_reason") or None,
                                zone=ZoneName[zone] if zone in ZoneName.__members__ else None,
-                               s=_f(row, "s"))
+                               s=_f(row, "s"),
+                               search_phase="hold" if state == State.SEARCH and (_f(row, "speed") or 0) > 0 else None)
 
     def _side_image(self, size):
         img = np.zeros((size[1], size[0], 3), np.uint8)

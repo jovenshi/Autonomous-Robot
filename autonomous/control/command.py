@@ -4,9 +4,11 @@ During the Behaviour's judging pause (intersection quiz, every zone change)
 and in DECIDE and STOP_HOLD the robot stands still. CROSS holds the road's
 direction across the junction with hold_steer on road_yaw (steer 0 without a
 valid IMU or road yaw). TURN advances on road_yaw, then pivots by the IMU to
-its target (Turn service). SEARCH stands still and pivots to face road_yaw
-until the Behaviour finds the pivot done (decision 049). FINISHED drives onto the end mat like CROSS, at
-APPROACH_SPEED, then stands still (decision 041).
+its target (Turn service). SEARCH first holds road_yaw at APPROACH_SPEED, as
+APPROACH's hold does, then stands still and pivots to face road_yaw until the
+Behaviour finds the pivot done (Behaviour.search_phase; decisions 049, 059).
+FINISHED drives onto the end mat like CROSS, at APPROACH_SPEED, then stands
+still (decision 041).
 """
 from control.speed_governor import target_speed
 from control.turn_controller import hold_steer, turn_steer
@@ -40,8 +42,12 @@ def drive_for_state(state, est, imu, behaviour, lane_ctrl, front, cfg, road_yaw=
         steer = lane_ctrl.update(est, _yaw_rate(imu), 1.0 / cfg.CONTROL_HZ, speed)
         return DriveCmd(speed=speed, steer=_arc_limit(steer, speed, cfg))
     if state == State.SEARCH:
-        if behaviour is None or not behaviour.search_pivot or off is None:
+        phase = behaviour.search_phase if behaviour is not None else None
+        if phase not in ("hold", "pivot") or off is None:
             return DriveCmd(speed=0.0, steer=0.0)
+        if phase == "hold":
+            lane_ctrl.reset()
+            return DriveCmd(speed=cfg.APPROACH_SPEED, steer=hold_steer(imu.yaw_deg, road_yaw.yaw_deg, cfg))
         return DriveCmd(speed=cfg.TURN_SPEED,
                         steer=turn_steer(imu.yaw_deg, road_yaw.yaw_deg, imu.yaw_rate_dps, cfg))
     if state == State.CROSS:

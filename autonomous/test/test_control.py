@@ -290,6 +290,30 @@ def test_approach_hold_steers_on_road_yaw(no_smoothing):
     assert lane_only.speed == target_speed(State.APPROACH, bad, config)     # no road_yaw: lane control
 
 
+def test_search_hold_steers_on_road_yaw_and_resets_the_lane_controller(no_smoothing):
+    # Decision 059: SEARCH's hold drives at APPROACH_SPEED with hold_steer on
+    # road_yaw (as APPROACH's hold); the pivot and the wait stand still; no
+    # road_yaw: stopped. The lane controller is reset, so lane following
+    # starts fresh when the lane is back.
+    imu = ImuSample(-5.0, 0.0, True, 3, 0.0, 0.0)
+    road = RoadYaw(0.0, 0.0, True)
+    ctrl = LaneController(config)
+    ctrl.update(est(lateral=0.1), 0.0, 1.0 / config.CONTROL_HZ, 0.3)
+    hold = types.SimpleNamespace(paused=False, recovering=False, search_phase="hold")
+    cmd = drive_for_state(State.SEARCH, est(conf=0.0), imu, hold, ctrl, None, config, road)
+    assert cmd == DriveCmd(config.APPROACH_SPEED, hold_steer(-5.0, 0.0, config)) and cmd.steer > 0
+    assert ctrl.update(est(), 0.0, 1.0 / config.CONTROL_HZ, 0.3) == 0.0      # no smoothing carried over
+    assert drive_for_state(State.SEARCH, est(conf=0.0), imu, hold, ctrl, None, config, None) \
+        == DriveCmd(0.0, 0.0)
+    pivot = types.SimpleNamespace(paused=False, recovering=False, search_phase="pivot")
+    assert drive_for_state(State.SEARCH, est(conf=0.0), imu, pivot, ctrl, None, config, road).speed \
+        == config.TURN_SPEED
+    wait = types.SimpleNamespace(paused=False, recovering=False, search_phase="wait")
+    assert drive_for_state(State.SEARCH, est(conf=0.0), imu, wait, ctrl, None, config, road) == DriveCmd(0.0, 0.0)
+    paused = types.SimpleNamespace(paused=True, recovering=False, search_phase="hold")
+    assert drive_for_state(State.SEARCH, est(conf=0.0), imu, paused, ctrl, None, config, road) == DriveCmd(0.0, 0.0)
+
+
 def test_judging_pause_stops_every_moving_state(no_smoothing):
     paused = types.SimpleNamespace(paused=True)
     for state in (State.LANE_FOLLOW, State.APPROACH, State.CROSS, State.REACQUIRE):

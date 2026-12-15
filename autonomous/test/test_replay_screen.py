@@ -135,6 +135,18 @@ def test_front_image_carries_the_robots_behaviour_box(tmp_path):
     assert pb.draw().shape == (480, 800, 3)
 
 
+def test_replay_tells_searchs_hold_by_its_speed(tmp_path):
+    # Decision 059: SEARCH rows driving (speed > 0) are the hold.
+    from robot_types import State
+    pb = rs.Playback(make_recording(tmp_path), config, clock=Clock())
+    pb.index = 15
+    pb._process()
+    pb.row = dict(pb.row, state="SEARCH", speed="0.3")
+    assert [t for t, _ in pb._behaviour_lines(State.SEARCH)][0] == "HOLDING HEADING"
+    pb.row = dict(pb.row, speed="0.0")
+    assert [t for t, _ in pb._behaviour_lines(State.SEARCH)][0] == "SEARCHING"
+
+
 def test_telemetry_draws_the_robots_zone_strip(tmp_path):
     # Decision 052: the banner's zone strip, from the loop log's zone and s.
     pb = rs.Playback(make_recording(tmp_path), config, clock=Clock())

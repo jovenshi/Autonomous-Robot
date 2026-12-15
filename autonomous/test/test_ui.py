@@ -141,10 +141,22 @@ def test_road_yaw_row_value_and_age():
 
 # ---------------------------------------------------------------- screen
 
+def test_override_shows_on_the_banner_and_its_button():
+    # Decision 059: OVERRIDE on the banner after the mode, the button filled amber.
+    from ui.overlay import AMBER
+    screen, _ = screen_at(1.0)
+    x, y, w, h = screen.layout["override"]
+    for on in (False, True):
+        img = screen.draw(bare_packet(override=on), "drive")
+        filled = (img[y + 10, x + 10] == AMBER).all()
+        banner_amber = (img[:30, :640] == AMBER).all(axis=2).any()
+        assert filled == on and banner_amber == on
+
+
 def test_layout_letterboxes_into_640_plus_160_column():
     layout = make_layout((800, 480))
     assert layout["main"] == (0, 0, 640, 480)
-    column = [layout[z] for z in ("start", "rec", "stop", "light", "next")]
+    column = [layout[z] for z in ("start", "rec", "stop", "light", "override", "next")]
     assert all(x == 640 and w == 160 for x, _, w, _ in column)
     assert column[0][1] == 0 and sum(h for *_, h in column) == 480
 
@@ -199,6 +211,8 @@ def test_behaviour_box_says_what_the_robot_is_doing():
     assert lines_for(State.CROSS) == ["CROSS · straight on"]
     assert lines_for(State.REACQUIRE) == ["REACQUIRE · finding the lane"]
     assert lines_for(State.SEARCH) == ["SEARCHING"]
+    assert lines_for(State.SEARCH, search_phase="hold") == ["HOLDING HEADING"]     # decision 059
+    assert lines_for(State.SEARCH, search_phase="wait") == ["SEARCHING"]
     assert lines_for(State.LANE_FOLLOW, recovering=True) == ["RECOVERING TO CENTRE"]
     assert lines_for(State.SAFE_STOP, stop_reason="lane lost") == ["SAFE STOP", "lane lost"]
     assert lines_for(State.FINISHED, finish_phase="onto_mat") == ["END MAT · driving onto it"]
@@ -284,6 +298,8 @@ def test_taps_and_keys():
     assert screen.handle_input([tap("rec")]) == UiCommand.RECORD
     assert screen.handle_input([key(pygame.K_r)]) == UiCommand.RECORD
     assert screen.handle_input([tap("next")]) == UiCommand.NEXT_VIEW
+    assert screen.handle_input([tap("override")]) == UiCommand.OVERRIDE      # decision 059
+    assert screen.handle_input([key(pygame.K_o)]) == UiCommand.OVERRIDE
     assert screen.handle_input([tap("light")]) is None
     assert screen.handle_input([key(pygame.K_v)]) == UiCommand.NEXT_VIEW
     # Decision 016: Space is START in every state (as PS5 Cross; obeyed in
@@ -325,6 +341,7 @@ class FakeSys:
     class behaviour:
         state, stop_reason, mode = State.LANE_FOLLOW, None, RunMode.QUIZ_SIGNS
         state_t, turn_direction, turn_phase, recovering, finish_phase = 0.0, None, None, False, None
+        search_phase, override = None, False
 
 
 def test_make_ui_packet_views_only_when_asked():

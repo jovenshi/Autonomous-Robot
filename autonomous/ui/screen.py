@@ -10,7 +10,8 @@ Layout (800 x 480): a main area (640 x 480) with the run-mode banner along
 its top in every view (camera views are letterboxed under it, never
 stretched; a red REC and the recording time while recording) and a 160 px
 control column on the right in every view: START, REC (record and START;
-again: STOP), STOP (not an e-stop), the warning light and VIEW.
+again: STOP), STOP (not an e-stop), the warning light, OVERRIDE (a toggle,
+decision 059) and VIEW.
 Views cycle DRIVE (glanceable, default) -> CAMERA -> DIAGNOSTIC (every number).
 
 The PS5 controller (ui/gamepad.py) is read from the same pygame events as the
@@ -41,10 +42,10 @@ from ui.panels import (History, behaviour_lines, draw_status_banner, draw_chart,
 from ui.text import draw_text
 
 VIEWS = ("drive", "camera", "diagnostic")
-COLUMN_ZONES = ("start", "rec", "stop", "light", "next")
-COLUMN_SPLITS = (0.0, 0.24, 0.42, 0.66, 0.85, 1.0)  # fractions of screen height
+COLUMN_ZONES = ("start", "rec", "stop", "light", "override", "next")
+COLUMN_SPLITS = (0.0, 0.205, 0.355, 0.555, 0.7, 0.85, 1.0)  # fractions of screen height
 TAP_COMMANDS = {"start": UiCommand.START, "rec": UiCommand.RECORD, "stop": UiCommand.STOP,
-                "next": UiCommand.NEXT_VIEW}
+                "override": UiCommand.OVERRIDE, "next": UiCommand.NEXT_VIEW}
 REC_FILL = (30, 30, 150)                            # BGR; REC button while recording
 INSET_FRAC = 0.33                                   # side-camera inset, fraction of main width
 GAP = 16                                            # px; margin inside the main area
@@ -56,7 +57,7 @@ MODE_KEYS = {"K_1": UiCommand.MODE_DRIVE, "K_2": UiCommand.MODE_INTERSECTION,
 
 
 def make_layout(display_size):
-    # {'main': rect, 'start' | 'rec' | 'stop' | 'light' | 'next': rect}
+    # {'main': rect, 'start' | 'rec' | 'stop' | 'light' | 'override' | 'next': rect}
     w, h = display_size
     main_w = min(w, h * 4 // 3)
     bounds = [int(round(f * h)) for f in COLUMN_SPLITS]
@@ -203,7 +204,7 @@ class Screen:
                                packet.turn_direction, packet.turn_phase, packet.recovering,
                                packet.finish_phase, packet.stop_reason,
                                loc.zone if in_pass else None,
-                               -loc.dist_to_centre_m if in_pass else None)
+                               -loc.dist_to_centre_m if in_pass else None, packet.search_phase)
 
     # ---------------------------------------------------------------- control column
 
@@ -219,6 +220,9 @@ class Screen:
                     TEXT, size=22)
         _button(frame, self.layout["stop"], (40, 40, 170), "STOP", "not an e-stop", TEXT)
         self._draw_light(frame, packet)
+        on = packet is not None and packet.override
+        _button(frame, self.layout["override"], AMBER if on else PANEL, "OVERRIDE ON" if on else "OVERRIDE",
+                "" if on else "off", BG if on else AMBER, size=20)
         _button(frame, self.layout["next"], PANEL, "VIEW", view.upper(), TEXT, size=22)
 
     def _draw_light(self, frame, packet):
@@ -245,6 +249,8 @@ class Screen:
             return UiCommand.NEXT_VIEW
         if key == pygame.K_r:
             return UiCommand.RECORD
+        if key == pygame.K_o:
+            return UiCommand.OVERRIDE          # as PS5 Circle (decision 059)
         for name, command in MODE_KEYS.items():
             if key == getattr(pygame, name):
                 return command

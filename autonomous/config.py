@@ -418,7 +418,11 @@ LANE_CONF_WARN = 0.4            # fused lane conf below this -> LANE_CONF_LOW
 RECOVER_DEG = 20                # deg off the road's direction (IMU) at which the robot pivots back
 RECOVER_TIMEOUT_S = 3.0         # s; SAFE_STOP if the pivot back takes longer
 RECOVER_KP = 0.02               # steer per deg for the pivot back (TURN_KP's value until decision 026 gave turns their own)
-LANE_SEARCH_TIMEOUT_S = 5.0     # s in SEARCH (judging pauses not counted) without the lane back -> SAFE_STOP 'lane lost'. START VALUE: the owner's policy (decision 049), not a measurement
+LANE_SEARCH_TIMEOUT_S = 5.0     # s of the stopped search after the hold (judging pauses not counted) without the lane back -> SAFE_STOP 'lane lost'. START VALUE: the owner's policy (decision 049), not a measurement
+SEARCH_HOLD_M = 0.50            # m; SEARCH first holds road_yaw at APPROACH_SPEED this far (timed as the left turn's diagonal: the learned
+                                # speed, else TURN_SPEED_FALLBACK_MPS_PER_UNIT), then the stopped search. THE OWNER'S POLICY (decision 059), not a measurement
+SEARCH_HOLD_MAX_S = 2.5         # s of driving (judging pauses not counted) the hold lasts at most, if sooner than SEARCH_HOLD_M. THE OWNER'S POLICY
+                                # (decision 059), not a measurement: at 0.3, 0.50 m is 1.7-2.1 s, so the distance usually ends it
 
 # ---------------------------------------------------------------- end of the course (decision 041)
 # The course ends on a plain black mat: road-coloured, no line, no grass,
@@ -624,6 +628,7 @@ PS5_BUTTONS = {
     "reqArrowRight": "MODE_DRIVE",   # Stations 4 and 5
     "reqArrowDown": "MODE_SIGNS",
     "reqSquare": "MODE_DRIVE_PAUSED",  # Drive with Pauses (decision 057)
+    "reqCircle": "OVERRIDE",     # toggle, any state: no 'lane lost' stop, the lost-lane hold uncapped (decision 059)
     "reqOptions": "NEXT_VIEW",
 }
 # Driving by hand while stopped (IDLE or SAFE_STOP, so in every mode, and all the time
@@ -719,13 +724,16 @@ STATE_PHRASES = {               # spoken on a state change (decisions 041, 045):
     "CROSS_FROM_STOP_HOLD": "Continuing",
     "REACQUIRE_FROM_TURN": "Turn complete",
     "LANE_FOLLOW_FROM_REACQUIRE": "Lane reacquired",
-    "SEARCH": "Searching for the lane",
+    "SEARCH": "Lane lost, holding heading",   # entering SEARCH: the hold (decision 059)
+    "SEARCH_PIVOT": "Searching for the lane", # the hold ended without the lane: the stopped search
     "LANE_FOLLOW_FROM_SEARCH": "Lane found",
     "RECOVERING": "Recovering to centre",
     "CORRECTING_LEFT": "Correcting left",    # Lane Centering's offset phrases (decision 053):
     "CORRECTING_RIGHT": "Correcting right",  # the way it steers back (right of the line -> left)
     "CENTRED": "Centred",
     "SAFE_STOP": "Safe stop",       # a reason with no STOP_REASON_PHRASES entry
+    "OVERRIDE_ON": "Override on",   # the override switched (decision 059), every mode
+    "OVERRIDE_OFF": "Override off",
 }
 STOP_REASON_PHRASES = {         # SAFE_STOP reason (Behaviour.stop_reason) -> spoken on entering it, every mode
     "motor serial error": "Safe stop, motor error",
